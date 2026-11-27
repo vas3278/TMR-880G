@@ -1,0 +1,2 @@
+# v0.1.15 display
+128x64 page-major framebuffer; status row shows global AUTO/SYL. Three 18-pixel rows; selected row has a one-pixel perimeter drawn before full-row RX/TX XOR. SIG and RSSI are independent of RX history. Disabled rows retain RX age. View adapter accepts actual RX/TX indices, not requests. No LCD or backlight hook yet. Host display test checks frame inversion, isolation, global mode and age mapping. Layout and battery input are provisional; hardware validation pending.

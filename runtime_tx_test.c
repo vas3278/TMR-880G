@@ -1,0 +1,15 @@
+#include "runtime.h"
+#include <assert.h>
+static bool on,muted;static unsigned starts;
+static void mute(void*p,bool m){(void)p;muted=m;}
+static bool tune(void*p,uint32_t h,TrMod m){(void)p;(void)m;return h!=0;}
+static bool sample(void*p,TrProbeSample*s){(void)p;*s=(TrProbeSample){200,5,10,0};return true;}
+static bool start(void*p,unsigned i,TrPower w){(void)p;(void)w;assert(i==0&&muted);starts++;on=true;return true;}
+static bool active(void*p){(void)p;return on;}
+static void stop(void*p){(void)p;on=false;}
+int main(void){TrRuntime r;TrState s;tr_init(&s);tr_runtime_init(&r);s.slot[0].profile[0]=(TrProfile){145000000,145000000,true};TrRxIO rx={mute,tune,sample,0,0};TrTxIO tx={0,start,active,stop};
+for(unsigned t=0;t<100;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,0,false);
+for(unsigned t=100;t<130;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,1,false);
+assert(on&&starts==1&&r.tx.phase==TX_ACTIVE&&r.rx.phase==TR_IDLE);
+tr_runtime_tick_tx(&r,&s,&rx,&tx,130000,130,KNONE,2,false);assert(!on);
+for(unsigned t=131;t<170;t++){tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,2,false);}assert(starts==1&&!on);return 0;}

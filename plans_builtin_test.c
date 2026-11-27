@@ -1,0 +1,3 @@
+#include "plans.h"
+#include <assert.h>
+int main(void){TrState s;tr_init(&s);assert(tr_install_builtin_plans(&s));assert(!tr_install_builtin_plans(&s));for(unsigned m=0;m<3;m++){assert(s.plans[m].count==(m==0?46:m==1?27:2));for(unsigned j=0;j<s.plans[m].count;j++){const TrChannel *p=&s.plans[m].entries[j];assert(tr_channel_select(&s,p->number));assert(s.slot[0].profile[m].rx_hz==p->rx_hz);assert(tr_ptt_down(&s,0)==-1);assert(tr_tune(&s,1));assert(s.slot[0].channel[m]==(j+1)%s.plans[m].count);}assert(tr_mode_short(&s));}assert(tr_mode_short(&s));assert(tr_channel_select(&s,22));assert(s.slot[0].profile[1].rx_hz==336050000);assert(tr_channel_select(&s,6));assert(s.slot[0].profile[1].rx_hz==336250000);assert(s.slot[0].profile[1].tx_hz==300250000);return 0;}

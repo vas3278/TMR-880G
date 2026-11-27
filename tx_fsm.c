@@ -1,0 +1,12 @@
+#include "tx_fsm.h"
+void tr_tx_init(TrTx *t){*t=(TrTx){TX_RX,-1,0};}
+void tr_tx_tick(TrTx *t,const TrTxIO *io,int request,TrPower power,bool inhibit,uint32_t now){
+ if(inhibit||request>=TR_COUNT||request< -1){io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;return;}
+ switch(t->phase){
+ case TX_RX: if(request>=0){t->owner=request;t->since=now;t->phase=TX_REQUEST;if(!io->start(io->ctx,(unsigned)request,power)){io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;}}break;
+ case TX_REQUEST: case TX_ACTIVE:
+  if(request!=t->owner){io->stop(io->ctx);t->phase=TX_RETURN;t->owner=-1;break;}
+  if(io->active(io->ctx)){t->phase=TX_ACTIVE;}else if(t->phase==TX_ACTIVE||now-t->since>=100u){io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;}break;
+ case TX_RETURN: case TX_FAULT: io->stop(io->ctx);if(request==-1&&!io->active(io->ctx))t->phase=TX_RX;break;
+ }
+}

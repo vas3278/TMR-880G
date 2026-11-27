@@ -1,0 +1,4 @@
+#include "triple.h"
+#include "plans.h"
+#include <assert.h>
+int main(void){TrState s;tr_init(&s);assert(tr_install_builtin_plans(&s));for(unsigned i=0;i<3;i++){assert(tr_select(&s,i));for(unsigned m=0;m<3;m++){assert(s.slot[i].mode==m);assert(tr_mod(&s.slot[i])==(m==TR_AVIA?TR_AM:TR_FMW));for(unsigned j=0;j<s.plans[m].count;j++){assert(tr_channel_select(&s,s.plans[m].entries[j].number));assert(tr_ptt_down(&s,i)==-1);if(m==TR_AVIA)assert(!s.slot[i].profile[m].tx_hz);}assert(tr_mode_short(&s));}assert(tr_direct_commit(&s,145500000));assert(tr_mod(&s.slot[i])==TR_FMN);assert(tr_cycle_mod(&s));assert(tr_mod(&s.slot[i])==TR_FMW);assert(tr_cycle_mod(&s));assert(tr_mod(&s.slot[i])==TR_AM);assert(tr_tune(&s,1));assert(tr_mod(&s.slot[i])==TR_AM);assert(tr_cycle_mod(&s));assert(tr_mod(&s.slot[i])==TR_FMN);assert(tr_cycle_mod(&s));assert(tr_mode_short(&s));assert(tr_direct_commit(&s,145500000));assert(tr_mod(&s.slot[i])==TR_FMN);}return 0;}
