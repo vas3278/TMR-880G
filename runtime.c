@@ -2,7 +2,7 @@
 #include <string.h>
 void tr_runtime_init(TrRuntime *r){memset(r,0,sizeof *r);tr_sched_init(&r->rx);tr_controls_init(&r->keys);r->monitor=-1;tr_ptt_init(&r->ptt);tr_ptt_input_init(&r->input);tr_tx_init(&r->tx);}
 TrEvent tr_runtime_tick(TrRuntime *r,TrState *s,const TrRxIO *io,uint32_t us,uint32_t ms,TrKey key,uint8_t raw_ptt){
- /* Never call TX arbiter in RX-only mode. Any PTT or input fault mutes RX. */
+ /* RX-only path never calls the TX arbiter. */
  s->tx_owner=-1;
  TrEvent ev=tr_controls_tick(&r->keys,s,raw_ptt?KNONE:key,ms);
  if(ev==EV_MON_ON)r->monitor=s->selected;
@@ -10,12 +10,15 @@ TrEvent tr_runtime_tick(TrRuntime *r,TrState *s,const TrRxIO *io,uint32_t us,uin
  tr_sched_tick(&r->rx,s,r->q,io,us,ms,r->monitor,raw_ptt!=0);
  return ev;
 }
-void tr_runtime_view(TrRuntime *r,const TrState *s,uint32_t ms,unsigned battery,TrDisplayView *v){tr_display_view(v,s,r->q,ms,r->rx.phase==TR_ACTIVE?r->rx.slot:-1,-1,battery);}
+void tr_runtime_view(TrRuntime *r,const TrState *s,uint32_t ms,unsigned battery,TrDisplayView *v){tr_display_view(v,s,r->q,ms,r->rx.phase==TR_ACTIVE?r->rx.slot:-1,r->tx.phase==TX_ACTIVE?r->tx.owner:-1,battery);}
 
 TrEvent tr_runtime_tick_tx(TrRuntime *r,TrState *s,const TrRxIO *rx,const TrTxIO *tx,uint32_t us,uint32_t ms,TrKey key,uint8_t raw,bool inhibit){
  uint8_t mask=tr_ptt_input_tick(&r->input,raw,ms);
- int request=tr_ptt_tick(&r->ptt,&r->keys,s,mask,inhibit);
- bool busy=raw!=0||request>=0||r->tx.phase!=TX_RX;
+ /* Do not rearm after an RF fault or release until all physical PTT
+  * inputs have been released. A fault never authorizes a new key-down. */
+ bool blocked=inhibit||raw>7||r->tx.phase==TX_FAULT;
+ int request=tr_ptt_tick(&r->ptt,&r->keys,s,mask,blocked);
+ bool busy=raw!=0||mask!=0||request>=0||r->tx.phase!=TX_RX;
  if(busy){r->monitor=-1;r->keys.held=KNONE;r->keys.fired=true;}
  tr_sched_tick(&r->rx,s,r->q,rx,us,ms,r->monitor,busy);
  tr_tx_tick(&r->tx,tx,request,s->power,inhibit||raw>7,ms);
