@@ -11,7 +11,7 @@ typedef enum { TR_FMN, TR_FMW, TR_AM } TrMod;
 typedef struct { uint32_t rx_hz, tx_hz; bool tx_allowed; } TrProfile;
 typedef struct { TrMode mode, last_ship; TrProfile profile[4]; TrMod direct_mod; bool rx_enabled; uint16_t channel[3]; uint32_t step_hz; } TrSlot;
 typedef enum { TR_LOW, TR_MID, TR_HIGH } TrPower;
-typedef struct { TrSlot slot[TR_COUNT]; uint8_t selected, cursor; bool syl; int8_t tx_owner; TrPlan plans[3]; uint8_t sql_level; TrPower power; uint16_t settle_ms, window_ms, auto_hang_ms, syl_hang_ms; } TrState;
+typedef struct { TrSlot slot[TR_COUNT]; uint8_t selected, cursor; bool syl; int8_t tx_owner; TrPlan plans[3]; uint8_t sql_level; TrPower power; uint16_t settle_ms, window_ms, auto_hang_ms, syl_hang_ms, tot_s; } TrState;
 TrMod tr_mod(const TrSlot *v);
 bool tr_cycle_mod(TrState *s);
 bool tr_set_plan(TrState *s, TrMode mode, const TrChannel *entries, unsigned count);
