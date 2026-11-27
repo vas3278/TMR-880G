@@ -4,7 +4,7 @@
 #include "squelch.h"
 #include "detector.h"
 typedef enum { TR_IDLE, TR_SETTLE, TR_PROBE, TR_ACTIVE, TR_MONITOR, TR_ZERO } TrRxPhase;
-typedef struct { TrRxPhase phase; int slot; uint32_t since,next,last_good; uint32_t hz[3]; unsigned mode[3],channel[3]; TrMod mod[3]; TrDetector detector[3]; TrWindow window; uint16_t previous; uint8_t scanned, zero_cursor, level; bool zero_pending; } TrScheduler;
+typedef struct { TrRxPhase phase; int slot; uint32_t since,next,last_good; uint32_t hz[3]; unsigned mode[3],channel[3]; TrMod mod[3]; TrDetector detector[3]; TrWindow window; TrProbeSample diag_raw[3]; uint32_t diag_ms[3],diag_seq[3]; uint16_t previous; uint8_t scanned, zero_cursor, level; bool zero_pending; } TrScheduler;
 /* Clock domains: monotonic wrapping us for acquisition, independent ms for UI. */
 typedef struct { void (*mute)(void *,bool); bool (*tune)(void *,uint32_t,TrMod); bool (*sample)(void *,TrProbeSample *); void *ctx; bool (*carrier)(void *,const TrProbeSample *,uint8_t *strength); } TrRxIO;
 void tr_sched_init(TrScheduler *r);
