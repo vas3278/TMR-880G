@@ -48,9 +48,9 @@ static TrKey keymap(KEY_Code_t k){if(k<=KEY_9)return (TrKey)k;switch(k){case KEY
 _Noreturn void TRIPLE_RunRxOnly(void){
  TRIPLE_InitOnce();tr_runtime_init(&runtime);tr_probe_hw_init(&hw,&probe);
  mute(0,true);BK4819_SetupPowerAmplifier(0,0);BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE,false);BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE,true);
- const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0xff;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool lit=false;unsigned page=8;
+ const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool lit=false;unsigned page=8;
  for(;;){uint32_t us=probe.clock_us(probe.ctx);uint32_t delta=us-last;last=us;ms+=delta/1000;rem+=delta%1000;ms+=rem/1000;rem%=1000;
- if(us-keys>=5000u){keys=us;TrKey k=keymap(KEYBOARD_PollTriple(&raw));if(k!=candidate){candidate=k;key_since=ms;}else if(ms-key_since>=20u)key=candidate;}
+ if(us-keys>=5000u){keys=us;TrKey k=keymap(KEYBOARD_Poll());if(k!=candidate){candidate=k;key_since=ms;}else if(ms-key_since>=20u)key=candidate;}
  int oldslot=runtime.rx.slot;TrRxPhase oldphase=runtime.rx.phase;uint32_t t=probe.clock_us(probe.ctx);
  tr_runtime_tick(&runtime,&gTriple,&io,t,ms,key,raw);
  tr_timing_add(&tr_diag_tick,probe.clock_us(probe.ctx)-t);
@@ -60,7 +60,7 @@ _Noreturn void TRIPLE_RunRxOnly(void){
  if(runtime.rx.phase==TR_SETTLE && (oldslot!=runtime.rx.slot||oldphase!=TR_SETTLE) && runtime.rx.slot==0){if(have_a)tr_timing_add(&tr_diag_cycle,t-last_a);last_a=t;have_a=true;}
  if(runtime.rx.phase==TR_IDLE||runtime.rx.phase==TR_MONITOR)have_sample=false;
  bool active=runtime.rx.phase==TR_ACTIVE;if(active!=lit){lit=active;BACKLIGHT_SetBrightness(lit?5:0);}
- if(runtime.rx.phase==TR_IDLE || runtime.rx.phase==TR_MONITOR || (runtime.rx.phase==TR_ACTIVE && us==runtime.rx.window.start) || (runtime.rx.phase==TR_SETTLE && us-runtime.rx.since<2000u)){
+ if(runtime.rx.phase==TR_IDLE || runtime.rx.phase==TR_MONITOR || (runtime.rx.phase==TR_ACTIVE && (uint32_t)(t-runtime.rx.window.start)<500u) || (runtime.rx.phase==TR_SETTLE && us-runtime.rx.since<2000u)){
  if(page==8 && ms-draw>=100u){draw=ms;TrDisplayView v;tr_runtime_view(&runtime,&gTriple,ms,gBatteryDisplayLevel,&v);tr_display_split(gStatusLine,gFrameBuffer,&v);page=0;}
  if(page<8){uint32_t lcd_start=probe.clock_us(probe.ctx);if(page==0)ST7565_BlitStatusLine();else ST7565_BlitLine(page-1);page++;tr_timing_add(&tr_diag_lcd,probe.clock_us(probe.ctx)-lcd_start); }
  }
