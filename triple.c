@@ -12,7 +12,7 @@ void tr_ptt_up(TrState *s,unsigned i) { if(s->tx_owner==(int)i)s->tx_owner=-1; }
 
 static void load_channel(TrState *s, unsigned slot, unsigned mode, unsigned index){
  TrSlot *v=&s->slot[slot]; const TrChannel *e=&s->plans[mode].entries[index];
- v->channel[mode]=index; v->profile[mode]=(TrProfile){e->rx_hz,e->tx_hz,false};
+ v->channel[mode]=index; v->profile[mode]=(TrProfile){e->rx_hz,e->tx_hz,tr_voice_tx_allowed(mode,e->tx_hz)};
 }
 bool tr_set_plan(TrState *s, TrMode mode,const TrChannel *entries,unsigned count){
  if((unsigned)mode>=3||!entries||!count||count>TR_PLAN_MAX||s->tx_owner>=0||s->plans[mode].count)return false;

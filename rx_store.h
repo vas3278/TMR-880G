@@ -24,7 +24,7 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  if(t.settle_ms<5||t.settle_ms>20||t.window_ms<5||t.window_ms>20||t.auto_hang_ms<50||t.auto_hang_ms>2000||t.syl_hang_ms<50||t.syl_hang_ms>2000)return false;
  for(unsigned i=0;i<3;i++){const uint8_t *p=b+24+i*12;TrSlot *v=&t.slot[i];uint32_t hz=tr_store_get(p+8,4);
  if(p[0]>TR_DIRECT||p[1]>TR_AVIA||p[2]>TR_AM||p[3]>1||(hz&&!tr_rx_frequency_valid(hz))||(p[0]==TR_DIRECT&&!hz))return false;
- for(unsigned j=0;j<3;j++){if(p[4+j]>=t.plans[j].count)return false;const TrChannel *e=&t.plans[j].entries[p[4+j]];v->channel[j]=p[4+j];v->profile[j]=(TrProfile){e->rx_hz,e->tx_hz,false};}
+ for(unsigned j=0;j<3;j++){if(p[4+j]>=t.plans[j].count)return false;const TrChannel *e=&t.plans[j].entries[p[4+j]];v->channel[j]=p[4+j];v->profile[j]=(TrProfile){e->rx_hz,e->tx_hz,tr_voice_tx_allowed(j,e->tx_hz)};}
  v->mode=p[0];v->last_ship=p[1];v->direct_mod=p[2];v->rx_enabled=p[3];v->profile[TR_DIRECT]=(TrProfile){hz,0,false};
  }
  t.tot_s=b[31]?b[31]:60;if(t.tot_s<15||t.tot_s>180||t.tot_s%15)return false;

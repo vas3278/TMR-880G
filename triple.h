@@ -7,6 +7,13 @@
 typedef struct { uint16_t number; uint32_t rx_hz, tx_hz; } TrChannel;
 typedef struct { const TrChannel *entries; uint16_t count; } TrPlan;
 typedef enum { TR_MARINE, TR_RIVER, TR_AVIA, TR_DIRECT } TrMode;
+static inline bool tr_voice_tx_allowed(unsigned mode,uint32_t hz){
+#ifdef ENABLE_TRIPLE_BENCH_TX
+ return (mode==TR_MARINE||mode==TR_RIVER)&&hz!=0;
+#else
+ (void)mode;(void)hz;return false;
+#endif
+}
 typedef enum { TR_FMN, TR_FMW, TR_AM } TrMod;
 typedef struct { uint32_t rx_hz, tx_hz; bool tx_allowed; } TrProfile;
 typedef struct { TrMode mode, last_ship; TrProfile profile[4]; TrMod direct_mod; bool rx_enabled; uint16_t channel[3]; uint32_t step_hz; } TrSlot;
