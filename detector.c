@@ -12,7 +12,6 @@ bool tr_detector_push(TrDetector *d,const TrWindow *w,bool quiet){
  unsigned raw_delta=cap(f[1]),raw_span=cap(f[2]/2u);
  unsigned raw=(raw_delta+raw_span)/2u;
  bool candidate=f[1]<=2u && f[2]<=4u;
- if(d->valid && w->end-d->last>250000u)d->quiet_run=0;
  if(candidate){if(d->quiet_run<8)d->quiet_run++;}else d->quiet_run=0;
  bool learn=quiet || (d->quiet_run>=8 && raw<=2u);
  /* Evaluate against the previous background, not the current observation. */
@@ -21,11 +20,10 @@ bool tr_detector_push(TrDetector *d,const TrWindow *w,bool quiet){
  unsigned sum=0,weight=0,variation=0;uint32_t prev=f[0];
  for(unsigned i=0;i<d->history.count;i++){
  TrWindow item;tr_window_get(&d->history,(d->history.next+TR_WINDOW_DEPTH-1-i)%TR_WINDOW_DEPTH,&item);const TrWindow *p=&item;
- uint32_t age=w->end-p->end;if(age>TR_WINDOW_AGE_US)break;
- uint32_t g[TR_FEATURES];tr_features(p,g);unsigned wt=1+(TR_WINDOW_AGE_US-age)/250000u;
+ uint32_t g[TR_FEATURES];tr_features(p,g);unsigned wt=1;
  unsigned evidence=(tr_env_excess(&d->env,1,g[1])+tr_env_excess(&d->env,2,g[2]))/2;
  sum+=wt*evidence;weight+=wt;
- if(i&&age<=500000u){uint32_t diff=prev>g[0]?prev-g[0]:g[0]-prev;unsigned v=cap(diff*8u/(1+d->env.dev[0]/256u));if(v>variation)variation=v;}prev=g[0];
+ if(i){uint32_t diff=prev>g[0]?prev-g[0]:g[0]-prev;unsigned v=cap(diff*8u/(1+d->env.dev[0]/256u));if(v>variation)variation=v;}prev=g[0];
  }
  unsigned hist=weight?sum/weight:0;
  unsigned x=(2*a+3*b+2*c+hist)/8, y=(a+2*b+2*c+2*hist+variation)/8;
