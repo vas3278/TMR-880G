@@ -5,7 +5,7 @@ uint8_t tr_ptt_input_tick(TrPttInput *p,uint8_t raw,uint32_t now){
  if(raw!=p->candidate){p->candidate=raw;p->since=now;}
  /* A released owner bit is removed immediately. Adding other keys must
   * not interrupt the owner; debounce only additions for 20 ms. */
- if(p->stable<=7 && (p->stable & raw)!=p->stable)p->stable&=raw;
+ if(p->stable<=7)p->stable&=raw;
  if((uint32_t)(now-p->since)>=20u)p->stable=raw;
  return p->stable;
 }
