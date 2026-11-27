@@ -1,3 +1,5 @@
+HISTORICAL DOCUMENT - not current build instructions. See docs/CURRENT_BUILD.md for the sole supported target.
+
 # v0.1.9 — RX timing investigation
 Driver audit: bk4819.c reads RSSI 0x67 & 0x1ff, glitch 0x63 & 0xff, noise 0x65 & 0x7f, voice 0x64 (raw). SetFrequency writes 0x38/39; stock frequency units are 10 Hz. radio.c also selects RX filter path and configures RX. SysTick is 10 ms (480000 ticks at 48 MHz). No measured settling time is available.
 

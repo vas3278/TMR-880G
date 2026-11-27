@@ -1,2 +1,4 @@
+HISTORICAL DOCUMENT - not current build instructions. See docs/CURRENT_BUILD.md for the sole supported target.
+
 # v0.1.20 diagnostic RX-only build
 Debugger-readable volatile symbols tr_diag_tune/read/gap/tick/lcd/cycle contain count/min/max in microseconds. Tune measures command execution, not RF settling. Tick measures entire runtime tick, not isolated detector. Cycle measures successive starts of slot A, including holds or disabled slots; use all three enabled and no signal for nominal scan. Gap excludes retunes and idle/monitor. Late counts gaps >1000 us, missed estimates floor(gap/1000)-1, not a hardware loss count. No UART output yet. Clock uses existing 10 ms interrupt epoch and SysTick counter; requires IRQs enabled and timely service, hardware verification needed. No changes to detector or TX policy. Build: make clean ENABLE_TRIPLE_RX_ONLY=1; make ENABLE_TRIPLE_RX_ONLY=1. GCC 14.2.1. Raw binary not bootloader-packed. No physical tests.

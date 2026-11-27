@@ -1,3 +1,5 @@
+HISTORICAL DOCUMENT - not current build instructions. See docs/CURRENT_BUILD.md for the sole supported target.
+
 # v0.2.0 STAND — PTT safety integration checkpoint
 
 Source of requirements: [FULL_TZ](../docs/UV-K6_TRIPLE_STAND_v0.2.0_FULL_TZ.md).

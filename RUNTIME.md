@@ -1,3 +1,9 @@
-# 0.1.18 experimental RX-only runtime
-Opt-in ENABLE_TRIPLE_RX_ONLY=1. Enters exclusive loop after normal register/calibration initialization, before boot-mode dispatch. Stock loop remains default (including stock TX). No TX arbiter or TX calls in experimental loop; PA disabled at entry. Not a verified safety guarantee or flashable release.
-Host runtime integrates scheduler, controls, display view. Raw PTT or input fault pauses RX; PTT editing confirmation intentionally deferred. Hardware adapter maps keyboard, BK4819 probe, audio and LCD; provisional RSSI threshold 100, FM only, fixed brightness 5. Key debounce for ordinary keys, live battery updates, edit/menu display, power management, RF bandwidth and hardware squelch configuration remain pending. SysTick clock requires polling under 10 ms including LCD transfer; measure on hardware. Display refresh limited to idle/active/monitor phases, 100 ms nominal. ARM build and memory map unverified. Host tests runtime, scheduler, display. Do not flash.
+# Triple runtime — current target
+
+The only supported firmware target is Triple v0.3.0 RX-TX. The experimental receive-only build described by this file in earlier commits is retired. Its original description remains available in Git history.
+
+The runtime integrates the RX scheduler, controls, display, PTT arbitration and TX state machine. See `runtime.c`, `runtime_hw.c`, `scheduler.c`, `tx_fsm.c` and `ptt_input.c` for the actual implementation. Preserve the frequency restrictions, TX fault handling and timeout protection. Receive-only channels remain supported as a channel policy, not a separate firmware image.
+
+Run `make host-test` in a suitable build environment. The GitHub Actions workflow builds the single RX-TX target. Hardware timing, RF behavior, emergency TX shutdown and stack margin must still be verified on a bench.
+
+See [current build policy](../docs/CURRENT_BUILD.md).

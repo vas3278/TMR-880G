@@ -1,3 +1,5 @@
+HISTORICAL DOCUMENT - not current build instructions. See docs/CURRENT_BUILD.md for the sole supported target.
+
 # UV-K6 Triple Radio — integration checkpoint 0.1.1
 
 Base: supplied F4HWN 4.3 archive. This is a source-only integration scaffold, NOT a receive-only firmware and NOT suitable for flashing. Stock radio behavior, including TX, remains unchanged. No new RF control is wired up.

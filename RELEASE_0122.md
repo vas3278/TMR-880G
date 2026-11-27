@@ -1,1 +1,3 @@
+HISTORICAL DOCUMENT - not current build instructions. See docs/CURRENT_BUILD.md for the sole supported target.
+
 RX-only experimental build. UART sends 88-byte little-endian TRD1 frames every second, at most one byte per runtime iteration if FIFO not full. Capture binary stream and run python triple/read_diag.py capture.bin. No frame CRC; diagnostic only. Front key debounce 20 ms, PTT raw inhibit unchanged. Packer uses crc_hqx XMODEM. Battery refresh, detector timing, physical TX safety and hardware validation pending. Build with make clean then make ENABLE_TRIPLE_RX_ONLY=1 using ARM GCC 14.2.1. Packed image is untested on hardware; do not flash yet.
