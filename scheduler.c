@@ -5,19 +5,38 @@
 #define SAMPLE_US 1000u
 #define WATCHDOG_US 30000u
 void tr_sched_init(TrScheduler *r){memset(r,0,sizeof *r);r->slot=-1;}
-static void stop(TrScheduler *r,TrSquelch q[3],const TrRxIO *io,uint32_t ms){io->mute(io->ctx,true);if(r->slot>=0)tr_sq_leave(&q[r->slot],ms);r->slot=-1;r->phase=TR_IDLE;r->zero_pending=false;}
+static void clear_history(TrScheduler *r,TrSquelch q[3],bool keep_env){
+ for(unsigned i=0;i<3;i++){
+  TrEnvironment env=r->detector[i].env;
+  tr_detector_reset(&r->detector[i],r->hz[i]);
+  if(keep_env)r->detector[i].env=env;
+  q[i].signal=false;q[i].strength=0;q[i].pending=false;
+  if(!keep_env)q[i].floor_valid=false;
+  r->diag_seq[i]=0;
+ }
+ r->scanned=0;r->zero_pending=false;r->history_dirty=false;
+}
+static void stop(TrScheduler *r,TrSquelch q[3],const TrRxIO *io,uint32_t ms){if(r->phase==TR_ACTIVE||r->phase==TR_MONITOR||r->phase==TR_ZERO)r->history_dirty=true;io->mute(io->ctx,true);if(r->slot>=0)tr_sq_leave(&q[r->slot],ms);r->slot=-1;r->phase=TR_IDLE;r->zero_pending=false;}
 static void begin(TrScheduler *r,uint32_t us){tr_window_begin(&r->window,r->hz[r->slot],us);r->next=us;r->previous=0;}
 void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uint32_t us,uint32_t ms,int monitor,bool tx_request){
+ if(!r->norm_valid||memcmp(r->norm_gain,s->norm_gain,sizeof r->norm_gain)||memcmp(r->norm_offset,s->norm_offset,sizeof r->norm_offset)){
+  if(r->slot>=0)stop(r,q,io,ms);
+  clear_history(r,q,false);
+  memcpy(r->norm_gain,s->norm_gain,sizeof r->norm_gain);
+  memcpy(r->norm_offset,s->norm_offset,sizeof r->norm_offset);
+  r->norm_valid=true;
+ }
  for(unsigned i=0;i<3;i++){
   TrSlot *v=&s->slot[i];unsigned m=v->mode;TrProfile *p=&v->profile[m];unsigned ch=m<3?v->channel[m]:0;
   if(r->hz[i]!=p->rx_hz||r->mode[i]!=m||r->channel[i]!=ch||r->mod[i]!=tr_mod(v)){if(r->slot==(int)i)stop(r,q,io,ms);tr_sq_reset(&q[i]);tr_detector_reset(&r->detector[i],p->rx_hz);r->diag_seq[i]=0;r->hz[i]=p->rx_hz;r->mode[i]=m;r->channel[i]=ch;r->mod[i]=tr_mod(v);}
   if(!v->rx_enabled){if(r->slot==(int)i&&monitor!=(int)i)stop(r,q,io,ms);tr_sq_disable(&q[i],ms);}tr_sq_expire(&q[i],ms);
  }
- if(tx_request||s->tx_owner>=0){if(r->slot>=0)stop(r,q,io,ms);return;}
+ if(tx_request||s->tx_owner>=0){r->history_dirty=true;if(r->slot>=0)stop(r,q,io,ms);return;}
  if(monitor<0||monitor>=3||!tr_rx_frequency_valid(r->hz[monitor]))monitor=-1;
  if(r->slot>=0&&r->level!=s->slot[r->slot].sql){stop(r,q,io,ms);r->scanned=0;r->zero_pending=false;}
  if(r->phase==TR_ZERO&&monitor<0){unsigned z=s->syl?s->syl_zero_s:s->auto_zero_s;if(z&&us-r->since>=z*1000000u){stop(r,q,io,ms);r->scanned=0;r->zero_pending=false;}}
  if(r->slot>=0&&((monitor>=0&&(r->slot!=monitor||r->phase==TR_ACTIVE||r->phase==TR_PROBE||r->phase==TR_ZERO))||(monitor<0&&r->phase==TR_MONITOR)))stop(r,q,io,ms);
+ if(r->slot<0&&monitor<0&&r->history_dirty)clear_history(r,q,true);
  if(r->slot<0){int i=monitor;if(i<0){unsigned enabled=0;for(unsigned j=0;j<3;j++)if(s->slot[j].rx_enabled&&tr_rx_frequency_valid(r->hz[j]))enabled|=1u<<j;if(enabled&&(r->scanned&enabled)==enabled){r->scanned=0;for(unsigned j=0;j<3;j++){unsigned k=(r->zero_cursor+j)%3;if((enabled&(1u<<k))&&!s->slot[k].sql){i=k;r->zero_cursor=(k+1)%3;r->zero_pending=true;break;}}}}if(i<0){for(unsigned n=0;n<3;n++){i=tr_next_rx(s);if(i<0||tr_rx_frequency_valid(r->hz[i]))break;i=-1;}}if(i<0)return;io->mute(io->ctx,true);if(!io->tune(io->ctx,r->hz[i],r->mod[i]))return;r->slot=i;r->level=s->slot[i].sql;r->phase=TR_SETTLE;r->since=us;return;}
  if(r->phase==TR_SETTLE){if(us-r->since<(uint32_t)(s->syl?s->syl_settle_ms:s->settle_ms)*1000u)return;if(monitor>=0){r->phase=TR_MONITOR;io->mute(io->ctx,false);return;}if(r->zero_pending){r->zero_pending=false;r->phase=TR_ZERO;r->since=us;io->mute(io->ctx,false);return;}r->phase=TR_PROBE;r->last_good=us;begin(r,us);}
  if(r->phase==TR_MONITOR||r->phase==TR_ZERO){if((int32_t)(us-r->next)>=0){TrProbeSample p;r->next=us+SAMPLE_US;if(io->sample(io->ctx,&p)){r->diag_raw[r->slot]=p;r->diag_ms[r->slot]=ms;r->diag_seq[r->slot]++;}}return;}
