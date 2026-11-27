@@ -13,6 +13,14 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  char status[]="RX 0/3";status[3]=(char)('0'+count);text(b,1,1,status,1);text(b,55,1,v->syl?"SYL":"AUTO",1);
  char sql[]="SQL0";sql[3]=(char)('0'+(v->row[0].sql_level>9?9:v->row[0].sql_level));text(b,83,1,sql,1);if(v->locked)text(b,30,1,"LOCK",1);
  for(unsigned x=114;x<126;x++){pixel(b,x,1);pixel(b,x,6);}for(unsigned y=1;y<=6;y++){pixel(b,114,y);pixel(b,125,y);}pixel(b,126,3);pixel(b,126,4);for(unsigned x=116;x<116+(v->battery>4?4:v->battery)*2u;x++)for(unsigned y=3;y<5;y++)pixel(b,x,y);
+ if(v->menu){
+  char val[8];text(b,2,10,"RX MENU",2);
+  text(b,2,26,"1 SQL",1);digits(val,v->row[0].sql_level,1);text(b,55,26,val,1);
+  text(b,2,36,"2 MODE",1);text(b,55,36,v->syl?"SYL":"AUTO",1);
+  text(b,2,46,"3 STEP",1);digits(val,v->step_hz,6);text(b,55,46,val,1);text(b,83,46,"HZ",1);
+  unsigned y=25+(v->menu-1)*10;for(unsigned x=0;x<128;x++)pixel(b,x,y);
+  text(b,2,57,"UP/DOWN  M/EXIT",1);return;
+ }
  for(unsigned i=0;i<3;i++){
  const TrDisplayRow *r=&v->row[i];unsigned y=8+i*18;char slot[]={(char)('A'+i),0};text(b,2,y+4,slot,2);char num[12];
  if(r->mode==TR_DIRECT){text(b,11,y+2,r->mod==TR_AM?"AM":r->mod==TR_FMW?"FMW":"FMN",1);if(r->hz&&r->hz<1000000000u){digits(num,r->hz/1000000,3);num[3]='.';digits(num+4,(r->hz%1000000)/10,5);text(b,11,y+7,num,2);}else text(b,11,y+7,"---",2);}
