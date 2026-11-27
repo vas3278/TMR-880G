@@ -13,6 +13,7 @@ static inline void tr_store_encode(uint8_t b[64],const TrState *s,uint32_t seq){
  tr_store_put(b+16,2,s->settle_ms);tr_store_put(b+18,2,s->window_ms);
  tr_store_put(b+20,2,s->auto_hang_ms);tr_store_put(b+22,2,s->syl_hang_ms);
  for(unsigned i=0;i<3;i++){const TrSlot *v=&s->slot[i];uint8_t *p=b+24+i*12;p[0]=v->mode;p[1]=v->last_ship;p[2]=v->direct_mod;p[3]=v->rx_enabled;for(unsigned j=0;j<3;j++)p[4+j]=(uint8_t)v->channel[j];tr_store_put(p+8,4,v->profile[TR_DIRECT].rx_hz);}
+ b[31]=(uint8_t)s->tot_s;
  tr_store_put(b+60,4,tr_store_crc(b));
 }
 static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
@@ -26,6 +27,7 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  for(unsigned j=0;j<3;j++){if(p[4+j]>=t.plans[j].count)return false;const TrChannel *e=&t.plans[j].entries[p[4+j]];v->channel[j]=p[4+j];v->profile[j]=(TrProfile){e->rx_hz,e->tx_hz,false};}
  v->mode=p[0];v->last_ship=p[1];v->direct_mod=p[2];v->rx_enabled=p[3];v->profile[TR_DIRECT]=(TrProfile){hz,0,false};
  }
+ t.tot_s=b[31]?b[31]:60;if(t.tot_s<15||t.tot_s>180||t.tot_s%15)return false;
  t.selected=b[8];t.sql_level=b[9];t.syl=b[10];t.power=b[11];*s=t;return true;
 }
 #endif
