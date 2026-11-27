@@ -20,10 +20,10 @@ int main(void){
  TrDisplayView v;tr_runtime_view(&r,&s,700,4,&v);assert(v.rx==s.selected);
  for(unsigned t=700;t<900;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,KNONE,0,false);
  assert(muted&&s.sql_level==3&&s.syl==syl);
- s.sql_level=0;
- for(unsigned t=900;t<950;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,KNONE,0,false);
- assert(r.rx.phase==TR_MONITOR&&!muted);
- tr_runtime_tick_tx(&r,&s,&io,&tx,950000,950,KNONE,1,false);
+ s.slot[s.selected].sql=0;
+ for(unsigned t=900;t<1200;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,KNONE,0,false);
+ assert(r.rx.phase==TR_ZERO&&!muted);
+ tr_runtime_tick_tx(&r,&s,&io,&tx,1200000,1200,KNONE,1,false);
  assert(muted);
  }
  return 0;
