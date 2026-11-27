@@ -12,5 +12,9 @@ int main(void){
  assert(b.auto_zero_s==0&&b.syl_zero_s==60&&b.slot[1].sql==7);assert(b.syl_settle_ms==17&&b.syl_window_ms==95&&b.power==TR_MID&&b.default_power==TR_MID);tr_store_encode(out,&b,42);assert(!memcmp(data,out,64));
  data[24]^=1;assert(!tr_store_decode(data,&b));data[24]^=1;
  data[9]=10;tr_store_put(data+60,4,tr_store_crc(data));assert(!tr_store_decode(data,&b));assert(b.sql_level==7);
+ a.window_ms=100;a.syl_window_ms=10;tr_store_encode(data,&a,43);assert(tr_store_decode(data,&b)&&b.window_ms==100&&b.syl_window_ms==10);
+ a.window_ms=5;tr_store_encode(data,&a,44);assert(tr_store_decode(data,&b)&&b.window_ms==10);
+ a.window_ms=13;tr_store_encode(data,&a,45);assert(tr_store_decode(data,&b)&&b.window_ms==15);
+ a.window_ms=105;tr_store_encode(data,&a,46);assert(!tr_store_decode(data,&b));
  return 0;
 }
