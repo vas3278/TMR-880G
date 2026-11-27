@@ -11,13 +11,13 @@ static void digits(char *s,unsigned n,unsigned width){s[width]=0;while(width){s[
 static void render(uint8_t *b[8],const TrDisplayView *v){
  for(unsigned page=0;page<8;page++){memset(b[page],0,128);} unsigned count=0; for(unsigned i=0;i<3;i++)count+=v->row[i].enabled;
  char status[]="RX 0/3";status[3]=(char)('0'+count);text(b,1,1,status,1);text(b,55,1,v->syl?"SYL":"AUTO",1);
- text(b,83,1,v->power==TR_HIGH?"HIGH":v->power==TR_MID?"MID":"LOW",1);
+ char sql[]="SQL0";sql[3]=(char)('0'+(v->row[0].sql_level>9?9:v->row[0].sql_level));text(b,83,1,sql,1);
  for(unsigned x=114;x<126;x++){pixel(b,x,1);pixel(b,x,6);}for(unsigned y=1;y<=6;y++){pixel(b,114,y);pixel(b,125,y);}pixel(b,126,3);pixel(b,126,4);for(unsigned x=116;x<116+(v->battery>4?4:v->battery)*2u;x++)for(unsigned y=3;y<5;y++)pixel(b,x,y);
  for(unsigned i=0;i<3;i++){
  const TrDisplayRow *r=&v->row[i];unsigned y=8+i*18;char slot[]={(char)('A'+i),0};text(b,2,y+4,slot,2);char num[12];
  if(r->mode==TR_DIRECT){text(b,11,y+2,r->mod==TR_AM?"AM":r->mod==TR_FMW?"FMW":"FMN",1);if(r->hz&&r->hz<1000000000u){digits(num,r->hz/1000000,3);num[3]='.';digits(num+4,(r->hz%1000000)/10,5);text(b,11,y+7,num,2);}else text(b,11,y+7,"---",2);}
  else {text(b,11,y+4,r->mode==TR_RIVER?"PEh":r->mode==TR_AVIA?"ABI":"MOP",2);if(r->channel&&r->channel<=9999)digits(num,r->channel,r->channel>999?4:r->channel>99?3:2);else strcpy(num,"--");text(b,36,y+2,num,r->channel>999?2:3);}
- char level[]="SQL0";level[3]=(char)('0'+(r->sql_level>9?9:r->sql_level));text(b,110,y+2,level,1);
+
  bool tx=v->tx==(int)i,rx=r->enabled&&v->rx==(int)i;
  if(r->enabled&&r->signal&&!rx&&!tx){text(b,85,y+2,"SIG",1);for(unsigned k=0;k<4;k++)if(r->strength>k*25u)for(unsigned h=0;h<2+k;h++)pixel(b,99+k*2,y+6-h);}
  if(tx)text(b,87,y+10,"TX",1);else if(rx)text(b,87,y+10,"RX",1);else {if(!r->enabled)text(b,87,y+2,"OFF",1);if(r->age>=0&&r->age<60){char age[]="RX 00m";age[3]=(char)('0'+r->age/10);age[4]=(char)('0'+r->age%10);text(b,87,y+10,age,1);}}
