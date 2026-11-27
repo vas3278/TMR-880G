@@ -14,6 +14,8 @@ void tr_tx_tick(TrTx *t,const TrTxIO *io,int request,TrPower power,bool inhibit,
   }
   break;
  case TX_REQUEST: case TX_ACTIVE:
+  /* Bench safety timeout: measured from initial TX request. */
+  if((uint32_t)(now-t->since)>=60000u){io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;break;}
   if(request!=t->owner){
    io->stop(io->ctx);t->phase=TX_RETURN;t->owner=-1;break;
   }
