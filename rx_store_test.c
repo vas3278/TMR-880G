@@ -1,0 +1,16 @@
+#include "rx_store.h"
+#include "plans.h"
+#include <assert.h>
+int main(void){
+ TrState a,b;tr_init(&a);tr_init(&b);
+ assert(tr_install_builtin_plans(&a));assert(tr_install_builtin_plans(&b));
+ assert(tr_channel_select(&a,16));assert(tr_select(&a,1));assert(tr_mode_short(&a));assert(tr_channel_select(&a,5));
+ assert(tr_select(&a,2));assert(tr_direct_commit(&a,156625000));a.slot[2].rx_enabled=false;
+ a.sql_level=7;a.syl=true;a.settle_ms=12;a.window_ms=15;a.auto_hang_ms=200;a.syl_hang_ms=700;
+ assert(tr_set_step(&a,25000));
+ uint8_t data[64],out[64];tr_store_encode(data,&a,42);assert(tr_store_decode(data,&b));
+ tr_store_encode(out,&b,42);assert(!memcmp(data,out,64));
+ data[24]^=1;assert(!tr_store_decode(data,&b));data[24]^=1;
+ data[9]=10;tr_store_put(data+60,4,tr_store_crc(data));assert(!tr_store_decode(data,&b));assert(b.sql_level==7);
+ return 0;
+}
