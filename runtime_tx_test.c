@@ -23,5 +23,13 @@ int main(void){
  for(unsigned t=190;t<215;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,0,false);
  for(unsigned t=215;t<245;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,1,false);
  assert(starts==2&&on);
+ /* Direct A-to-B transition, without a stable overlap or release. */
+ s.slot[1].profile[0]=(TrProfile){145000000,145000000,true};
+ for(unsigned t=245;t<280;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,2,false);
+ assert(!on&&starts==2&&!r.ptt.armed);
+ for(unsigned t=280;t<305;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,0,false);
+ assert(r.ptt.armed);
+ for(unsigned t=305;t<335;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,1,false);
+ assert(on&&starts==3);
  return 0;
 }
