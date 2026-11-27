@@ -167,7 +167,7 @@ _Noreturn void TRIPLE_Run(void){
  if(runtime.rx.phase==TR_SETTLE && (oldslot!=runtime.rx.slot||oldphase!=TR_SETTLE) && runtime.rx.slot==0){if(have_a)tr_timing_add(&tr_diag_cycle,t-last_a);last_a=t;have_a=true;}
  if(runtime.rx.phase==TR_IDLE||runtime.rx.phase==TR_MONITOR)have_sample=false;
  bool active=runtime.tx.phase==TX_ACTIVE||runtime.rx.phase==TR_ACTIVE||runtime.rx.phase==TR_MONITOR||runtime.keys.diagnostic||runtime.keys.menu||runtime.keys.edit||key!=KNONE||(runtime.notice&&ms-runtime.notice_since<1500u);if(active!=lit){lit=active;BACKLIGHT_SetBrightness(lit?5:0);}
- if(runtime.rx.phase==TR_IDLE || runtime.rx.phase==TR_MONITOR || (runtime.rx.phase==TR_ACTIVE && (uint32_t)(t-runtime.rx.window.start)<500u) || (runtime.rx.phase==TR_SETTLE && us-runtime.rx.since<2000u)){
+ if(runtime.rx.phase==TR_IDLE || runtime.rx.phase==TR_ZERO || runtime.rx.phase==TR_MONITOR || (runtime.rx.phase==TR_ACTIVE && (uint32_t)(t-runtime.rx.window.start)<500u) || (runtime.rx.phase==TR_SETTLE && us-runtime.rx.since<2000u)){
  if(page==8 && ms-draw>=100u){draw=ms;TrDisplayView v;tr_runtime_view(&runtime,&gTriple,ms,gBatteryDisplayLevel,&v);tr_display_split(gStatusLine,gFrameBuffer,&v);page=0;}
  if(page<8){uint32_t lcd_start=probe.clock_us(probe.ctx);if(page==0)ST7565_BlitStatusLine();else ST7565_BlitLine(page-1);page++;tr_timing_add(&tr_diag_lcd,probe.clock_us(probe.ctx)-lcd_start); }
  }
