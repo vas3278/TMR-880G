@@ -23,9 +23,9 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  if(c->menu){
   static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
   if(k==KEXIT||k==KM){if(!longpress){if(c->submenu)c->submenu=0;else if(k==KM&&(c->menu==4||c->menu==5))c->submenu=1;else c->menu=0;}return EV_NONE;}
-  if(k>=K1&&k<=K7){if(!longpress){if(c->submenu){if(k<=K3)c->submenu=k-K1+1;}else c->menu=k-K1+1;}return EV_NONE;}
+  if(k>=K1&&k<=K7){if(!longpress){if(c->submenu){if(k<=K4)c->submenu=k-K1+1;}else c->menu=k-K1+1;}return EV_NONE;}
   if(k==KUP||k==KDOWN){int d=k==KUP?1:-1;
-   if(c->submenu){bool syl=c->menu==5;unsigned i=c->submenu;uint16_t *p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):(syl?&s->syl_hang_ms:&s->auto_hang_ms);int step=i==3?25:i==2&&syl?5:1;int lo=i==3?50:i==2&&syl?25:5,hi=i==3?1500:i==2&&syl?100:20;int n=*p+d*step;if(n>=lo&&n<=hi)*p=n;}
+   if(c->submenu){bool syl=c->menu==5;unsigned i=c->submenu;uint16_t *p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);int step=i==3?25:i==2&&syl?5:1;int lo=i==4?0:i==3?50:i==2&&syl?25:5,hi=i==4?60:i==3?1500:i==2&&syl?100:20;int n=*p+d*step;if(n>=lo&&n<=hi)*p=n;}
    else if(c->menu==1){int n=(int)s->sql_level+d;if(n>=0&&n<=9)s->sql_level=(uint8_t)n;}
    else if(c->menu==2)s->syl=!s->syl;
    else if(c->menu==3){unsigned i=0;while(i<7&&steps[i]!=s->slot[0].step_hz)i++;tr_set_step(s,steps[(i+8+d)%8]);}
@@ -39,7 +39,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  switch(k){case K4:if(!longpress)tr_cycle_mod(s);break;case K5:if(longpress){c->edit=2;c->digits=0;c->n=0;}else tr_mode_short(s);break;
  case KM:if(longpress){c->menu=1;return EV_MENU;}c->edit=v->mode==TR_DIRECT?2:1;c->digits=0;c->n=0;break;
  case KUP:if(v->mode==TR_DIRECT||s->plans[v->mode].count)return tr_tune(s,1)?EV_NONE:EV_ERROR;return EV_TUNE_UP;case KDOWN:if(v->mode==TR_DIRECT||s->plans[v->mode].count)return tr_tune(s,-1)?EV_NONE:EV_ERROR;return EV_TUNE_DOWN;
- case K7:if(s->sql_level)s->sql_level--;break;case K9:if(s->sql_level<9)s->sql_level++;break;
+ case K7:if(v->sql)v->sql--;break;case K9:if(v->sql<9)v->sql++;break;
  case K8:if(!longpress)s->syl=!s->syl;break;
  case K6:if(!longpress){s->power=(s->power+1)%3;return EV_POWER;}break;
  case KEXIT:if(longpress)return EV_SAVE;break;
