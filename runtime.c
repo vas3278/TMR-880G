@@ -23,11 +23,15 @@ TrEvent tr_runtime_tick_tx(TrRuntime *r,TrState *s,const TrRxIO *rx,const TrTxIO
  if(mask==0 && raw!=0 && !blocked)request=-1;
  else request=tr_ptt_tick(&r->ptt,&r->keys,s,mask,blocked);
  bool busy=raw!=0||mask!=0||request>=0||r->tx.phase!=TX_RX;
- if(busy){r->monitor=-1;r->keys.held=KNONE;r->keys.fired=true;}
+ if(busy){r->monitor=-1;r->keys.held=KNONE;r->keys.fired=true;r->key_release_required=true;}
  tr_sched_tick(&r->rx,s,r->q,rx,us,ms,r->monitor,busy);
  tr_tx_tick(&r->tx,tx,request,s->power,inhibit||raw>7,ms);
  if(r->tx.phase==TX_FAULT){tr_ptt_tick(&r->ptt,&r->keys,s,0xff,true);}
  if(busy)return EV_NONE;
+ if(r->key_release_required){
+  if(key==KNONE)r->key_release_required=false;
+  return EV_NONE;
+ }
  TrEvent ev=tr_controls_tick(&r->keys,s,key,ms);
  if(ev==EV_MON_ON)r->monitor=s->selected;
  if(ev==EV_MON_OFF||key!=K0)r->monitor=-1;
