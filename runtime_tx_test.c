@@ -7,9 +7,21 @@ static bool sample(void*p,TrProbeSample*s){(void)p;*s=(TrProbeSample){200,5,10,0
 static bool start(void*p,unsigned i,TrPower w){(void)p;(void)w;assert(i==0&&muted);starts++;on=true;return true;}
 static bool active(void*p){(void)p;return on;}
 static void stop(void*p){(void)p;on=false;}
-int main(void){TrRuntime r;TrState s;tr_init(&s);tr_runtime_init(&r);s.slot[0].profile[0]=(TrProfile){145000000,145000000,true};TrRxIO rx={mute,tune,sample,0,0};TrTxIO tx={0,start,active,stop};
-for(unsigned t=0;t<100;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,0,false);
-for(unsigned t=100;t<130;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,1,false);
-assert(on&&starts==1&&r.tx.phase==TX_ACTIVE&&r.rx.phase==TR_IDLE);
-tr_runtime_tick_tx(&r,&s,&rx,&tx,130000,130,KNONE,2,false);assert(!on);
-for(unsigned t=131;t<170;t++){tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,2,false);}assert(starts==1&&!on);return 0;}
+int main(void){
+ TrRuntime r;TrState s;tr_init(&s);tr_runtime_init(&r);
+ s.slot[0].profile[0]=(TrProfile){145000000,145000000,true};
+ TrRxIO rx={mute,tune,sample,0,0};TrTxIO tx={0,start,active,stop};
+ for(unsigned t=0;t<100;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,0,false);
+ for(unsigned t=100;t<130;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,1,false);
+ assert(on&&starts==1&&r.tx.phase==TX_ACTIVE&&r.rx.phase==TR_IDLE);
+ for(unsigned t=130;t<155;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,3,false);
+ assert(on&&starts==1&&r.tx.phase==TX_ACTIVE);
+ tr_runtime_tick_tx(&r,&s,&rx,&tx,155000,155,KNONE,2,false);
+ assert(!on);
+ for(unsigned t=156;t<190;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,2,false);
+ assert(starts==1&&!on);
+ for(unsigned t=190;t<215;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,0,false);
+ for(unsigned t=215;t<245;t++)tr_runtime_tick_tx(&r,&s,&rx,&tx,t*1000,t,KNONE,1,false);
+ assert(starts==2&&on);
+ return 0;
+}
