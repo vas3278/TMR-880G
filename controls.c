@@ -39,7 +39,8 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  case KUP:if(v->mode==TR_DIRECT||s->plans[v->mode].count)return tr_tune(s,1)?EV_NONE:EV_ERROR;return EV_TUNE_UP;case KDOWN:if(v->mode==TR_DIRECT||s->plans[v->mode].count)return tr_tune(s,-1)?EV_NONE:EV_ERROR;return EV_TUNE_DOWN;
  case K7:if(s->sql_level)s->sql_level--;break;case K9:if(s->sql_level<9)s->sql_level++;break;
  case K8:if(!longpress)s->syl=!s->syl;break;
- case K6:if(!longpress){s->power=(s->power+1)%3;return EV_POWER;}break;
+ case K6:break;
+ case KEXIT:if(longpress)return EV_SAVE;break;
  case KSTAR:if(longpress){for(unsigned i=0;i<3;i++)s->slot[i].rx_enabled=true;}else tr_toggle_rx(s);break;
  case K0:if(longpress)return EV_MON_ON;break;case KF:if(longpress)c->locked=true;break;default:break;}
  return EV_NONE;
