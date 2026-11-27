@@ -15,12 +15,13 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  for(unsigned x=114;x<126;x++){pixel(b,x,1);pixel(b,x,6);}for(unsigned y=1;y<=6;y++){pixel(b,114,y);pixel(b,125,y);}pixel(b,126,3);pixel(b,126,4);for(unsigned x=116;x<116+(v->battery>4?4:v->battery)*2u;x++)for(unsigned y=3;y<5;y++)pixel(b,x,y);
  if(v->menu){
   char val[8];text(b,2,10,"RX MENU",2);
-  if(v->menu>=4){const char *names[]={"4 SETTLE","5 WINDOW","6 AUTO HANG","7 SYL HANG"};unsigned values[]={v->settle_ms,v->window_ms,v->auto_hang_ms,v->syl_hang_ms};for(unsigned i=0;i<4;i++){unsigned y=23+i*8;text(b,2,y,names[i],1);digits(val,values[i],4);text(b,78,y,val,1);text(b,98,y,"mS",1);if(v->menu==i+4)for(unsigned x=0;x<128;x++)pixel(b,x,y-1);}text(b,2,57,"1-3 MORE M/EXIT",1);return;}
+  if(v->menu==8){text(b,2,26,"8 TOT",1);digits(val,v->tot_s,3);text(b,55,26,val,1);text(b,72,26,"SEC",1);text(b,2,57,"1-7 MORE M/EXIT",1);return;}
+  if(v->menu>=4){const char *names[]={"4 SETTLE","5 WINDOW","6 AUTO HANG","7 SYL HANG"};unsigned values[]={v->settle_ms,v->window_ms,v->auto_hang_ms,v->syl_hang_ms};for(unsigned i=0;i<4;i++){unsigned y=23+i*8;text(b,2,y,names[i],1);digits(val,values[i],4);text(b,78,y,val,1);text(b,98,y,"mS",1);if(v->menu==i+4)for(unsigned x=0;x<128;x++)pixel(b,x,y-1);}text(b,2,57,"8 TOT 1-3 MORE",1);return;}
   text(b,2,26,"1 SQL",1);digits(val,v->row[0].sql_level,1);text(b,55,26,val,1);
   text(b,2,36,"2 MODE",1);text(b,55,36,v->syl?"SYL":"AUTO",1);
   text(b,2,46,"3 STEP",1);digits(val,v->step_hz,6);text(b,55,46,val,1);text(b,83,46,"HZ",1);
   unsigned y=25+(v->menu-1)*10;for(unsigned x=0;x<128;x++)pixel(b,x,y);
-  text(b,2,57,"4-7 MORE M/EXIT",1);return;
+  text(b,2,57,"4-8 MORE M/EXIT",1);return;
  }
  for(unsigned i=0;i<3;i++){
  const TrDisplayRow *r=&v->row[i];unsigned y=8+i*18;char slot[]={(char)('A'+i),0};text(b,2,y+4,slot,2);char num[12];
