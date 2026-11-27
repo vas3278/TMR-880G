@@ -1,5 +1,5 @@
 #include "tx_fsm.h"
-void tr_tx_init(TrTx *t){*t=(TrTx){TX_RX,-1,0};}
+void tr_tx_init(TrTx *t){*t=(TrTx){TX_RX,-1,0,60};}
 void tr_tx_tick(TrTx *t,const TrTxIO *io,int request,TrPower power,bool inhibit,uint32_t now){
  if(inhibit||request>=TR_COUNT||request< -1){
   io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;return;
@@ -15,7 +15,7 @@ void tr_tx_tick(TrTx *t,const TrTxIO *io,int request,TrPower power,bool inhibit,
   break;
  case TX_REQUEST: case TX_ACTIVE:
   /* Bench safety timeout: measured from initial TX request. */
-  if((uint32_t)(now-t->since)>=60000u){io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;break;}
+  if((uint32_t)(now-t->since)>=(uint32_t)(t->tot_s>=15&&t->tot_s<=180?t->tot_s:60)*1000u){io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;break;}
   if(request!=t->owner){
    io->stop(io->ctx);t->phase=TX_RETURN;t->owner=-1;break;
   }
