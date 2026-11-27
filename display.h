@@ -5,7 +5,7 @@
 #include "triple.h"
 #include "squelch.h"
 typedef struct { TrMode mode; TrMod mod; uint16_t channel; uint32_t hz; uint8_t sql_level; bool enabled; int8_t age; bool signal; uint8_t strength; } TrDisplayRow;
-typedef struct { TrDisplayRow row[3]; uint8_t selected; int8_t rx, tx; uint8_t battery; bool syl; TrPower power; uint8_t edit,n,menu; uint32_t step_hz; uint32_t digits; bool locked; } TrDisplayView;
+typedef struct { TrDisplayRow row[3]; uint8_t selected; int8_t rx, tx; uint8_t battery; bool syl; TrPower power; uint8_t edit,n,menu; uint32_t step_hz; uint16_t settle_ms,window_ms,auto_hang_ms,syl_hang_ms; uint32_t digits; bool locked; } TrDisplayView;
 /* Page-major, bit 0 at top; page zero is status line. */
 void tr_display(uint8_t out[8][128], const TrDisplayView *v);
 void tr_display_split(uint8_t status[128],uint8_t frame[7][128],const TrDisplayView *v);
