@@ -111,7 +111,7 @@ static void tx_stop(void *ctx){
  BK4819_RX_TurnOn();tx_on=false;have_sample=false;
 }
 static TrKey keymap(KEY_Code_t k){if(k<=KEY_9)return (TrKey)k;switch(k){case KEY_MENU:return KM;case KEY_UP:return KUP;case KEY_DOWN:return KDOWN;case KEY_EXIT:return KEXIT;case KEY_STAR:return KSTAR;case KEY_F:return KF;default:return KNONE;}}
-_Noreturn void TRIPLE_RunRxOnly(void){
+_Noreturn void TRIPLE_Run(void){
  TRIPLE_InitOnce();store_load();tr_runtime_init(&runtime);tr_probe_hw_init(&hw,&probe);
  mute(0,true);BK4819_SetupPowerAmplifier(0,0);BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE,false);BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE,true);
  const TrTxIO tx_io={&gTriple,tx_start,tx_active,tx_stop};
