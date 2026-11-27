@@ -1,5 +1,7 @@
 #include "runtime_hw.h"
 #include "runtime.h"
+#include "rx_store.h"
+#include "driver/eeprom.h"
 #include "integration.h"
 #include "probe_hw.h"
 #include "audio.h"
@@ -38,6 +40,27 @@ static TrRuntime runtime;
 static TrProbeHw hw;
 static TrProbeIO probe;
 
+/* Reserved legacy user-channel records 0..7; never calibration.
+ * Explicit save only: long EXIT while outside menu/edit. */
+#define RX_STORE_A 0x0000u
+#define RX_STORE_B 0x0040u
+static uint32_t store_seq;
+static unsigned store_bank;
+static void store_load(void){
+ uint8_t a[64],b[64];TrState x=gTriple,y=gTriple;
+ EEPROM_ReadBuffer(RX_STORE_A,a,64);EEPROM_ReadBuffer(RX_STORE_B,b,64);
+ bool va=tr_store_decode(a,&x),vb=tr_store_decode(b,&y);
+ if(vb&&(!va||(int32_t)(tr_store_get(b+4,4)-tr_store_get(a+4,4))>0)){gTriple=y;store_seq=tr_store_get(b+4,4);store_bank=1;}
+ else if(va){gTriple=x;store_seq=tr_store_get(a+4,4);store_bank=0;}
+}
+static bool store_save(void){
+ uint8_t b[64],check[64];unsigned bank=store_bank^1u;uint16_t addr=bank?RX_STORE_B:RX_STORE_A;
+ tr_store_encode(b,&gTriple,store_seq+1u);
+ for(unsigned i=0;i<64;i+=8)EEPROM_WriteBuffer(addr+i,b+i);
+ EEPROM_ReadBuffer(addr,check,64);
+ if(memcmp(b,check,64))return false;
+ store_bank=bank;store_seq++;return true;
+}
 static TrMod active_mod;
 static void mute(void *ctx,bool m){(void)ctx;if(m){AUDIO_AudioPathOff();BK4819_SetAF(BK4819_AF_MUTE);}else{BK4819_SetAF(active_mod==TR_AM?BK4819_AF_AM:BK4819_AF_FM);AUDIO_AudioPathOn();}}
 static bool tune(void *ctx,uint32_t hz,TrMod mod){(void)ctx;active_mod=mod;BK4819_SetFilterBandwidth(mod==TR_FMW?BK4819_FILTER_BW_WIDE:BK4819_FILTER_BW_NARROW,false);uint32_t t=probe.clock_us(probe.ctx);bool ok=probe.tune_rx(probe.ctx,hz);tr_timing_add(&tr_diag_tune,probe.clock_us(probe.ctx)-t);have_sample=false;return ok;}
@@ -46,13 +69,14 @@ static bool sample(void *ctx,TrProbeSample *p){(void)ctx;uint32_t t=probe.clock_
 static bool carrier(void *ctx,const TrProbeSample *p,uint8_t *strength){(void)ctx;unsigned r=p->rssi;*strength=r>300?100:r<100?0:(r-100)/2;return r>=100;}
 static TrKey keymap(KEY_Code_t k){if(k<=KEY_9)return (TrKey)k;switch(k){case KEY_MENU:return KM;case KEY_UP:return KUP;case KEY_DOWN:return KDOWN;case KEY_EXIT:return KEXIT;case KEY_STAR:return KSTAR;case KEY_F:return KF;default:return KNONE;}}
 _Noreturn void TRIPLE_RunRxOnly(void){
- TRIPLE_InitOnce();tr_runtime_init(&runtime);tr_probe_hw_init(&hw,&probe);
+ TRIPLE_InitOnce();store_load();tr_runtime_init(&runtime);tr_probe_hw_init(&hw,&probe);
  mute(0,true);BK4819_SetupPowerAmplifier(0,0);BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE,false);BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE,true);
  const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool lit=false;unsigned page=8;
  for(;;){uint32_t us=probe.clock_us(probe.ctx);uint32_t delta=us-last;last=us;ms+=delta/1000;rem+=delta%1000;ms+=rem/1000;rem%=1000;
  if(us-keys>=5000u){keys=us;TrKey k=keymap(KEYBOARD_Poll());if(k!=candidate){candidate=k;key_since=ms;}else if(ms-key_since>=20u)key=candidate;}
  int oldslot=runtime.rx.slot;TrRxPhase oldphase=runtime.rx.phase;uint32_t t=probe.clock_us(probe.ctx);
- tr_runtime_tick(&runtime,&gTriple,&io,t,ms,key,raw);
+ TrEvent ev=tr_runtime_tick(&runtime,&gTriple,&io,t,ms,key,raw);
+ if(ev==EV_SAVE){mute(0,true);tr_sched_init(&runtime.rx);memset(runtime.q,0,sizeof runtime.q);(void)store_save();}
  tr_timing_add(&tr_diag_tick,probe.clock_us(probe.ctx)-t);
 #ifdef ENABLE_UART
  diag_poll(ms);
