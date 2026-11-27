@@ -1,10 +1,10 @@
 #include "triple.h"
 #include <string.h>
-void tr_init(TrState *s) { memset(s,0,sizeof *s); s->tx_owner=-1; s->cursor=2; s->sql_level=3; s->settle_ms=10;s->window_ms=10;s->syl_settle_ms=10;s->syl_window_ms=50;s->auto_hang_ms=150;s->syl_hang_ms=650;s->tot_s=60; for(unsigned i=0;i<3;i++) {s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
+void tr_init(TrState *s) { memset(s,0,sizeof *s); s->tx_owner=-1; s->cursor=2; s->sql_level=3; s->settle_ms=10;s->window_ms=10;s->syl_settle_ms=10;s->syl_window_ms=50;s->auto_hang_ms=150;s->syl_hang_ms=650;s->tot_s=60;s->auto_zero_s=s->syl_zero_s=5; for(unsigned i=0;i<3;i++) {s->slot[i].sql=s->sql_level;s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
 bool tr_select(TrState *s,unsigned i) { if(i>=3 || s->tx_owner>=0)return false; s->selected=i; return true; }
-bool tr_mode_short(TrState *s) { if(s->tx_owner>=0)return false; TrSlot *v=&s->slot[s->selected]; v->mode=v->mode==TR_DIRECT?v->last_ship:v->mode==TR_MARINE?TR_RIVER:v->mode==TR_RIVER?TR_AVIA:TR_MARINE; v->last_ship=v->mode; v->rx_enabled=true; return true; }
+bool tr_mode_short(TrState *s) { if(s->tx_owner>=0)return false; TrSlot *v=&s->slot[s->selected]; v->mode=v->mode==TR_DIRECT?v->last_ship:v->mode==TR_MARINE?TR_RIVER:v->mode==TR_RIVER?TR_AVIA:TR_MARINE; v->last_ship=v->mode; v->sql=s->sql_level; v->rx_enabled=true; return true; }
 bool tr_rx_frequency_valid(uint32_t hz){return hz%10==0 && hz>=50000000u && hz<=600000000u;}
-bool tr_direct_commit(TrState *s,uint32_t hz) { if(s->tx_owner>=0 || !tr_rx_frequency_valid(hz))return false; TrSlot *v=&s->slot[s->selected]; if(v->mode!=TR_DIRECT){v->last_ship=v->mode;v->direct_mod=TR_FMN;} v->mode=TR_DIRECT; v->profile[TR_DIRECT].rx_hz=hz; v->profile[TR_DIRECT].tx_hz=0; v->profile[TR_DIRECT].tx_allowed=false; v->rx_enabled=true; return true; }
+bool tr_direct_commit(TrState *s,uint32_t hz) { if(s->tx_owner>=0 || !tr_rx_frequency_valid(hz))return false; TrSlot *v=&s->slot[s->selected]; if(v->mode!=TR_DIRECT){v->last_ship=v->mode;v->direct_mod=TR_FMN;} if(v->mode!=TR_DIRECT||v->profile[TR_DIRECT].rx_hz!=hz)v->sql=s->sql_level; v->mode=TR_DIRECT; v->profile[TR_DIRECT].rx_hz=hz; v->profile[TR_DIRECT].tx_hz=0; v->profile[TR_DIRECT].tx_allowed=false; v->rx_enabled=true; return true; }
 bool tr_toggle_rx(TrState *s) { if(s->tx_owner>=0)return false; TrSlot *v=&s->slot[s->selected]; v->rx_enabled=!v->rx_enabled; return true; }
 int tr_next_rx(TrState *s) { if(s->tx_owner>=0)return -1; for(unsigned n=0;n<3;n++){s->cursor=(s->cursor+1)%3; if(s->slot[s->cursor].rx_enabled)return s->cursor;} return -1; }
 int tr_ptt_down(TrState *s,unsigned i) { if(i>=3 || s->tx_owner>=0)return -1; TrProfile *p=&s->slot[i].profile[s->slot[i].mode]; if(!p->tx_allowed || !p->tx_hz)return -1; s->tx_owner=(int8_t)i; return (int)i; }
@@ -19,9 +19,9 @@ bool tr_set_plan(TrState *s, TrMode mode,const TrChannel *entries,unsigned count
  for(unsigned i=0;i<count;i++)if(!tr_rx_frequency_valid(entries[i].rx_hz)||(entries[i].tx_hz&&!tr_rx_frequency_valid(entries[i].tx_hz))||(i&&entries[i].number<=entries[i-1].number))return false;
  s->plans[mode]=(TrPlan){entries,count}; for(unsigned i=0;i<TR_COUNT;i++)load_channel(s,i,mode,0);return true;
 }
-bool tr_channel_select(TrState *s,unsigned number){TrSlot *v=&s->slot[s->selected];unsigned m=v->mode;if(m>=3||s->tx_owner>=0)return false;for(unsigned i=0;i<s->plans[m].count;i++)if(s->plans[m].entries[i].number==number){if(i!=v->channel[m]){load_channel(s,s->selected,m,i);v->rx_enabled=true;}return true;}return false;}
+bool tr_channel_select(TrState *s,unsigned number){TrSlot *v=&s->slot[s->selected];unsigned m=v->mode;if(m>=3||s->tx_owner>=0)return false;for(unsigned i=0;i<s->plans[m].count;i++)if(s->plans[m].entries[i].number==number){if(i!=v->channel[m]){load_channel(s,s->selected,m,i);v->sql=s->sql_level;v->rx_enabled=true;}return true;}return false;}
 bool tr_set_step(TrState *s,uint32_t hz){if(s->tx_owner>=0)return false;switch(hz){case 2500:case 5000:case 6250:case 10000:case 12500:case 25000:case 50000:case 100000:for(unsigned i=0;i<TR_COUNT;i++)s->slot[i].step_hz=hz;return true;default:return false;}}
 bool tr_tune(TrState *s,int direction){if(s->tx_owner>=0||(direction!=1&&direction!=-1))return false;TrSlot *v=&s->slot[s->selected];unsigned m=v->mode;if(m==TR_DIRECT){int64_t hz=(int64_t)v->profile[m].rx_hz+(int64_t)direction*v->step_hz;if(hz<0||hz>UINT32_MAX)return false;return tr_direct_commit(s,(uint32_t)hz);}unsigned n=s->plans[m].count;if(!n)return false;unsigned j=(v->channel[m]+n+direction)%n;return tr_channel_select(s,s->plans[m].entries[j].number);}
 
 TrMod tr_mod(const TrSlot *v){return v->mode==TR_DIRECT?v->direct_mod:v->mode==TR_AVIA?TR_AM:TR_FMW;}
-bool tr_cycle_mod(TrState *s){TrSlot *v=&s->slot[s->selected];if(s->tx_owner>=0||v->mode!=TR_DIRECT)return false;v->direct_mod=(v->direct_mod+1)%3;v->rx_enabled=true;return true;}
+bool tr_cycle_mod(TrState *s){TrSlot *v=&s->slot[s->selected];if(s->tx_owner>=0||v->mode!=TR_DIRECT)return false;v->direct_mod=(v->direct_mod+1)%3;v->sql=s->sql_level;v->rx_enabled=true;return true;}
