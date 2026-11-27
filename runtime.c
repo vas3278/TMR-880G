@@ -1,17 +1,6 @@
 #include "runtime.h"
 #include <string.h>
 void tr_runtime_init(TrRuntime *r){memset(r,0,sizeof *r);tr_sched_init(&r->rx);tr_controls_init(&r->keys);r->monitor=-1;tr_ptt_init(&r->ptt);tr_ptt_input_init(&r->input);tr_tx_init(&r->tx);}
-TrEvent tr_runtime_tick(TrRuntime *r,TrState *s,const TrRxIO *io,uint32_t us,uint32_t ms,TrKey key,uint8_t raw_ptt){
- /* RX-only path never calls the TX arbiter. */
- s->tx_owner=-1;
- (void)raw_ptt; /* RX-only: PTT must not interrupt reception. */
- TrEvent ev=tr_controls_tick(&r->keys,s,key,ms);
- if(ev==EV_ERROR){r->notice=2;r->notice_since=ms;}
- if(ev==EV_MON_ON)r->monitor=s->selected;
- if(ev==EV_MON_OFF||key!=K0)r->monitor=-1;
- tr_sched_tick(&r->rx,s,r->q,io,us,ms,r->monitor,r->keys.menu!=0);
- return ev;
-}
 void tr_runtime_view(TrRuntime *r,const TrState *s,uint32_t ms,unsigned battery,TrDisplayView *v){tr_display_view(v,s,r->q,ms,(r->rx.phase==TR_ACTIVE||r->rx.phase==TR_MONITOR)?r->rx.slot:-1,r->tx.phase==TX_ACTIVE?r->tx.owner:-1,battery);v->edit=r->keys.edit;v->n=r->keys.n;v->digits=r->keys.digits;v->locked=r->keys.locked;v->notice=ms-r->notice_since<1500u?r->notice:0;v->menu=r->keys.menu;v->step_hz=s->slot[0].step_hz;v->settle_ms=s->settle_ms;v->window_ms=s->window_ms;v->auto_hang_ms=s->auto_hang_ms;v->syl_hang_ms=s->syl_hang_ms;v->tot_s=s->tot_s;}
 
 TrEvent tr_runtime_tick_tx(TrRuntime *r,TrState *s,const TrRxIO *rx,const TrTxIO *tx,uint32_t us,uint32_t ms,TrKey key,uint8_t raw,bool inhibit){
@@ -36,6 +25,7 @@ TrEvent tr_runtime_tick_tx(TrRuntime *r,TrState *s,const TrRxIO *rx,const TrTxIO
   return EV_NONE;
  }
  TrEvent ev=tr_controls_tick(&r->keys,s,key,ms);
+ if(ev==EV_ERROR){r->notice=2;r->notice_since=ms;}
  if(ev==EV_MON_ON)r->monitor=s->selected;
  if(ev==EV_MON_OFF||key!=K0)r->monitor=-1;
  return ev;
