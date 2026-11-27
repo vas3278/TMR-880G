@@ -25,7 +25,8 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  if(us-r->window.start<WINDOW_US)return;
  bool valid=r->window.count>=5&&tr_detector_push(d,&r->window,false);
  unsigned level=s->sql_level;
- bool pass=valid&&tr_detector_open(d,s->syl,level,us);
+ /* SQL zero bypasses scoring, but never the sample watchdog. */
+ bool pass=valid&&(level==0||tr_detector_open(d,s->syl,level,us));
  if(pass){a->hang=false;if(r->phase!=TR_ACTIVE){a->open=true;r->phase=TR_ACTIVE;io->mute(io->ctx,false);}}
  else if(r->phase==TR_ACTIVE){if(!a->hang){a->hang=true;a->hang_since=ms;}if(ms-a->hang_since>= (s->syl?650u:150u)){stop(r,q,io,ms);return;}}
  else {stop(r,q,io,ms);return;}
