@@ -12,7 +12,10 @@ int main(void){
  TrRxIO io={mute,tune,sample,&muted,0};TrTxIO tx={0,start,active,stop};
  for(unsigned i=0;i<3;i++){tr_select(&s,i);assert(tr_direct_commit(&s,145000000+i*25000));}
  s.syl=syl;s.sql_level=3;
- for(unsigned t=0;t<700;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,K0,0,false);
+ /* Startup PTT filter is intentionally invalid until stable release.
+  * Establish released keyboard/PTT before starting a monitor gesture. */
+ for(unsigned t=0;t<50;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,KNONE,0,false);
+ for(unsigned t=50;t<700;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,K0,0,false);
  assert(r.rx.phase==TR_MONITOR&&r.rx.slot==s.selected&&!muted);
  TrDisplayView v;tr_runtime_view(&r,&s,700,4,&v);assert(v.rx==s.selected);
  for(unsigned t=700;t<900;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,KNONE,0,false);
