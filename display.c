@@ -22,9 +22,9 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  if(v->diagnostic&&!v->menu&&!v->edit&&v->tx<0){
   char a[12];const char *names[]={"RSSI","NOISE","GLITCH","VOICE"};
   unsigned raw[]={v->diag_raw.rssi,v->diag_raw.noise,v->diag_raw.glitch,v->diag_raw.voice};
-  text(b,2,9,"DIAG",1);digits(a,v->selected+1,1);text(b,23,9,a,1);text(b,35,9,v->diag_valid?"RAW / NORM":"STALE",1);
-  for(unsigned j=0;j<4;j++){unsigned y=18+9*j;text(b,2,y,names[j],1);if(v->diag_valid){digits(a,raw[j],5);text(b,36,y,a,1);int32_t n=(int32_t)raw[j]*v->norm_gain[j]/100+v->norm_offset[j];a[0]=n<0?'-':' ';digits(a+1,n<0?-n:n,7);text(b,64,y,a,1);}}
-  text(b,2,55,"AGE",1);digits(a,v->diag_age>9999?9999:v->diag_age,4);text(b,18,55,a,1);text(b,39,55,"SEQ",1);digits(a,v->diag_seq%100000,5);text(b,54,55,a,1);text(b,82,55,v->rx==(int)v->selected?"RX":"MUTE",1);return;
+  text(b,2,9,"V",1);digits(a,v->selected+1,1);text(b,6,9,a,1);text(b,28,9,"RAW",1);text(b,52,9,"NORM",1);text(b,88,9,"CUM",1);
+  for(unsigned j=0;j<4;j++){unsigned y=18+9*j;text(b,0,y,names[j],1);if(v->diag_valid){digits(a,raw[j],5);text(b,28,y,a,1);int32_t n=(int32_t)raw[j]*v->norm_gain[j]/100+v->norm_offset[j];a[0]=n<0?'-':' ';digits(a+1,n<0?-n:n,7);text(b,50,y,a,1);}if(v->diag_count){int32_t c=v->diag_cum[j];a[0]=c<0?'-':' ';digits(a+1,c<0?-c:c,9);text(b,86,y,a,1);}}
+  text(b,2,55,"N",1);digits(a,v->diag_count,2);text(b,8,55,a,1);text(b,22,55,"SQL",1);digits(a,v->row[v->selected].sql_level,1);text(b,36,55,a,1);text(b,46,55,v->diag_valid?"":"STALE",1);text(b,82,55,v->rx==(int)v->selected?"RX":"MUTE",1);return;
  }
  if(v->menu){
   char val[8];
