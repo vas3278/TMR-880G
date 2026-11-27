@@ -1,6 +1,6 @@
 #include "triple.h"
 #include <string.h>
-void tr_init(TrState *s) { memset(s,0,sizeof *s); s->tx_owner=-1; s->cursor=2; s->sql_level=3; for(unsigned i=0;i<3;i++) {s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
+void tr_init(TrState *s) { memset(s,0,sizeof *s); s->tx_owner=-1; s->cursor=2; s->sql_level=3; s->settle_ms=10;s->window_ms=10;s->auto_hang_ms=150;s->syl_hang_ms=650; for(unsigned i=0;i<3;i++) {s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
 bool tr_select(TrState *s,unsigned i) { if(i>=3 || s->tx_owner>=0)return false; s->selected=i; return true; }
 bool tr_mode_short(TrState *s) { if(s->tx_owner>=0)return false; TrSlot *v=&s->slot[s->selected]; v->mode=v->mode==TR_DIRECT?v->last_ship:v->mode==TR_MARINE?TR_RIVER:v->mode==TR_RIVER?TR_AVIA:TR_MARINE; v->last_ship=v->mode; v->rx_enabled=true; return true; }
 bool tr_rx_frequency_valid(uint32_t hz){return hz%10==0 && hz>=50000000u && hz<=600000000u;}
