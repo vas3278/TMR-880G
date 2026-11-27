@@ -31,7 +31,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(v->submenu){bool syl=v->menu==5;text(b,2,10,syl?"SYL TIME":"AUTO TIME",2);const char *names[]={"1 SETTLE","2 WINDOW","3 HANG","4 ZERO TIME"};unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s};for(unsigned i=0;i<4;i++){unsigned y=23+i*8;text(b,2,y,names[i],1);digits(val,values[i],4);text(b,78,y,val,1);text(b,98,y,i==3?"S":"mS",1);if(i==3&&!values[i])text(b,78,y,"OFF",1);if(v->submenu==i+1)for(unsigned x=0;x<128;x++)pixel(b,x,y-1);}text(b,2,57,"1-4 UP/DOWN EXIT",1);return;}
   const char *names[]={"1 SQL","2 TYPE","3 STEP","4 AUTO TIME","5 SYL TIME","6 TOT","7 TX POWER"};
   for(unsigned i=0;i<7;i++){unsigned y=9+i*8;text(b,2,y,names[i],1);if(v->menu==i+1)for(unsigned x=0;x<128;x++)pixel(b,x,y-1);}
-  digits(val,v->sql_default,1);text(b,82,9,val,1);text(b,82,17,v->syl?"SYL":"AUTO",1);digits(val,v->step_hz,6);text(b,82,25,val,1);text(b,82,33,"M",1);text(b,82,41,"M",1);digits(val,v->tot_s,3);text(b,82,49,val,1);text(b,82,57,v->default_power==TR_HIGH?"HIGH":v->default_power==TR_MID?"MID":"LOW",1);return;
+  digits(val,v->sql_default,1);text(b,82,9,val,1);text(b,82,17,v->syl?"SYL":"AUTO",1);digits(val,v->step_hz,6);text(b,82,25,val,1);text(b,82,33,"M",1);text(b,82,41,"M",1);digits(val,v->tot_s,3);text(b,82,49,val,1);text(b,82,57,"8 NORM",1);return;
  }
  for(unsigned i=0;i<3;i++){
  const TrDisplayRow *r=&v->row[i];unsigned y=8+i*18;char slot[]={(char)('A'+i),0};text(b,2,y+4,slot,2);char num[12];
