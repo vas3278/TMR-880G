@@ -1,11 +1,15 @@
 #include "tx_fsm.h"
 void tr_tx_init(TrTx *t){*t=(TrTx){TX_RX,-1,0,60};}
 void tr_tx_tick(TrTx *t,const TrTxIO *io,int request,TrPower power,bool inhibit,uint32_t now){
- if(inhibit||request>=TR_COUNT||request< -1){
+ if(inhibit||request>=TR_COUNT||request< -1||power>TR_HIGH){
   io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;return;
  }
  switch(t->phase){
  case TX_RX:
+  /* Never trust a stale hardware TX state on entry to receive. */
+  if(io->active(io->ctx)){
+   io->stop(io->ctx);t->phase=TX_FAULT;t->owner=-1;break;
+  }
   if(request>=0){
    t->owner=request;t->since=now;t->phase=TX_REQUEST;
    if(!io->start(io->ctx,(unsigned)request,power)){
