@@ -23,11 +23,12 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  if(c->menu){
   static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
   if(k==KEXIT||k==KM){if(!longpress)c->menu=0;return EV_NONE;}
-  if(k==K1||k==K2||k==K3){if(!longpress)c->menu=(uint8_t)(k-K1+1);return EV_NONE;}
+  if(k>=K1&&k<=K7){if(!longpress)c->menu=(uint8_t)(k-K1+1);return EV_NONE;}
   if(k==KUP||k==KDOWN){int d=k==KUP?1:-1;
    if(c->menu==1){int n=(int)s->sql_level+d;if(n>=0&&n<=9)s->sql_level=(uint8_t)n;}
    else if(c->menu==2)s->syl=!s->syl;
-   else {unsigned i=0;while(i<7&&steps[i]!=s->slot[0].step_hz)i++;tr_set_step(s,steps[(i+8+d)%8]);}
+   else if(c->menu==3){unsigned i=0;while(i<7&&steps[i]!=s->slot[0].step_hz)i++;tr_set_step(s,steps[(i+8+d)%8]);}
+   else {uint16_t *p=c->menu==4?&s->settle_ms:c->menu==5?&s->window_ms:c->menu==6?&s->auto_hang_ms:&s->syl_hang_ms;int step=c->menu<=5?1:50;int n=(int)*p+d*step;int lo=c->menu<=5?5:50,hi=c->menu<=5?20:2000;if(n>=lo&&n<=hi)*p=(uint16_t)n;}
   }return EV_NONE;
  }
  TrSlot *v=&s->slot[s->selected];
