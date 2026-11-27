@@ -4,12 +4,37 @@
 #define WINDOW_US 10000u
 #define SAMPLE_US 1000u
 #define WATCHDOG_US 30000u
+/* RU-trained reference model, provisional for bench calibration. */
+static const TrSlowModel model={
+ {5.692622f,3.149204f,.054361f,2.668770f,.683113f,.579516f,1.480813f,.726580f,.525453f,1.020953f,1.090697f,.238424f,.330507f,.305052f,.274451f},
+ {6.745597f,3.813711f,.049493f,.982098f,.334175f,.462634f,1.912794f,1.184620f,.406007f,.611362f,1.297440f,.221377f,.248036f,.265843f,.216503f},
+ {.758314f,-2.636795f,-2.556375f,-.803295f,2.182193f,.750575f,-2.043757f,-.528761f,.184288f,.668361f,-1.776527f,-.278960f,.391728f,.010804f,-.471065f},-.364167f};
+static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_t us){
+ unsigned n=r->window.count;
+ TrModelBackground *bg=&r->background[i];
+ if(!bg->valid){
+  float rr=0,nn=0,vv=0;
+  for(unsigned j=0;j<n;j++){rr+=r->model_samples[j].r;nn+=r->model_samples[j].n;vv+=r->model_samples[j].v;}
+  bg->r=rr/n;bg->n=fmaxf(nn/n,1);float ratio=vv/n/bg->n;bg->k=ratio*ratio;bg->valid=true;return false;
+ }
+ TrFastFeatures f;
+ if(!tr_model_features(r->model_samples,n,bg,r->model_scratch,&f))return false;
+ float noise=bg->n*powf(10.f,-f.n/10.f);
+ float dt=r->slow[i].valid?(us-r->model_time[i])*1e-6f:.075f;
+ r->model_time[i]=us;
+ float features[15];tr_slow7_features(&r->slow[i],f,noise,bg->k,dt,features);
+ bool fast=tr_fast_model(f,level);
+ bool slow=tr_slow_model(&r->slow[i].decision,&model,features,f,level,fast,expf(-dt/.15f));
+ return fast||(syl&&slow);
+}
 void tr_sched_init(TrScheduler *r){memset(r,0,sizeof *r);r->slot=-1;}
 static void clear_history(TrScheduler *r,TrSquelch q[3],bool keep_env){
  for(unsigned i=0;i<3;i++){
   TrEnvironment env=r->detector[i].env;
   tr_detector_reset(&r->detector[i],r->hz[i]);
   if(keep_env)r->detector[i].env=env;
+  else r->background[i].valid=false;
+  tr_slow7_reset(&r->slow[i]);
   q[i].signal=false;q[i].strength=0;q[i].pending=false;
   if(!keep_env)q[i].floor_valid=false;
   r->diag_seq[i]=0;
@@ -28,7 +53,7 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  }
  for(unsigned i=0;i<3;i++){
   TrSlot *v=&s->slot[i];unsigned m=v->mode;TrProfile *p=&v->profile[m];unsigned ch=m<3?v->channel[m]:0;
-  if(r->hz[i]!=p->rx_hz||r->mode[i]!=m||r->channel[i]!=ch||r->mod[i]!=tr_mod(v)){if(r->slot==(int)i)stop(r,q,io,ms);tr_sq_reset(&q[i]);tr_detector_reset(&r->detector[i],p->rx_hz);r->diag_seq[i]=0;r->hz[i]=p->rx_hz;r->mode[i]=m;r->channel[i]=ch;r->mod[i]=tr_mod(v);}
+  if(r->hz[i]!=p->rx_hz||r->mode[i]!=m||r->channel[i]!=ch||r->mod[i]!=tr_mod(v)){if(r->slot==(int)i)stop(r,q,io,ms);tr_sq_reset(&q[i]);tr_detector_reset(&r->detector[i],p->rx_hz);r->background[i].valid=false;tr_slow7_reset(&r->slow[i]);r->diag_seq[i]=0;r->hz[i]=p->rx_hz;r->mode[i]=m;r->channel[i]=ch;r->mod[i]=tr_mod(v);}
   if(!v->rx_enabled){if(r->slot==(int)i&&monitor!=(int)i)stop(r,q,io,ms);tr_sq_disable(&q[i],ms);}tr_sq_expire(&q[i],ms);
  }
  if(tx_request||s->tx_owner>=0){r->history_dirty=true;if(r->slot>=0)stop(r,q,io,ms);return;}
@@ -42,12 +67,12 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  if(r->phase==TR_MONITOR||r->phase==TR_ZERO){if((int32_t)(us-r->next)>=0){TrProbeSample p;r->next=us+SAMPLE_US;if(io->sample(io->ctx,&p)){r->diag_raw[r->slot]=p;r->diag_ms[r->slot]=ms;r->diag_seq[r->slot]++;}}return;}
  int i=r->slot;TrSquelch *a=&q[i];TrDetector *d=&r->detector[i];
  if(us-r->last_good>=WATCHDOG_US){stop(r,q,io,ms);return;}
- if((int32_t)(us-r->next)>=0){TrProbeSample p;r->next=us+SAMPLE_US;if(io->sample(io->ctx,&p)&&tr_window_add(&r->window,p,us,&r->previous)){r->last_good=us;r->diag_raw[i]=p;r->diag_ms[i]=ms;r->diag_seq[i]++;uint8_t strength=0;if(io->carrier&&io->carrier(io->ctx,&p,&strength)){a->signal=true;a->last_signal_ms=ms;a->strength=strength;}}}
+ if((int32_t)(us-r->next)>=0){TrProbeSample p;r->next=us+SAMPLE_US;if(io->sample(io->ctx,&p)&&tr_window_add(&r->window,p,us,&r->previous)){r->model_samples[r->window.count-1]=tr_normalize(p,r->norm_gain,r->norm_offset);r->last_good=us;r->diag_raw[i]=p;r->diag_ms[i]=ms;r->diag_seq[i]++;uint8_t strength=0;if(io->carrier&&io->carrier(io->ctx,&p,&strength)){a->signal=true;a->last_signal_ms=ms;a->strength=strength;}}}
  if(us-r->window.start<(uint32_t)(s->syl?s->syl_window_ms:s->window_ms)*1000u)return;
  bool valid=r->window.count>=5&&tr_detector_push(d,&r->window,false);
  unsigned level=s->slot[i].sql;
  /* SQL zero bypasses scoring, but never the sample watchdog. */
- bool pass=valid&&(level!=0&&tr_detector_open(d,s->syl,level,us));
+ bool pass=valid&&(model_open(r,(unsigned)i,level?level:3,s->syl,us));
  if(pass){a->hang=false;if(r->phase!=TR_ACTIVE){a->open=true;r->phase=TR_ACTIVE;io->mute(io->ctx,false);}}
  else if(r->phase==TR_ACTIVE){if(!a->hang){a->hang=true;a->hang_since=ms;}if(ms-a->hang_since>= (s->syl?s->syl_hang_ms:s->auto_hang_ms)){stop(r,q,io,ms);return;}}
  else {r->scanned|=1u<<i;stop(r,q,io,ms);return;}
