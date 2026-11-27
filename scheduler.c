@@ -72,7 +72,7 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  bool valid=r->window.count>=5&&tr_detector_push(d,&r->window,false);
  unsigned level=s->slot[i].sql;
  /* SQL zero bypasses scoring, but never the sample watchdog. */
- bool pass=valid&&(model_open(r,(unsigned)i,level?level:3,s->syl,us));
+ bool pass=valid&&model_open(r,(unsigned)i,level?level:3,s->syl,us);
  if(pass){a->hang=false;if(r->phase!=TR_ACTIVE){a->open=true;r->phase=TR_ACTIVE;io->mute(io->ctx,false);}}
  else if(r->phase==TR_ACTIVE){if(!a->hang){a->hang=true;a->hang_since=ms;}if(ms-a->hang_since>= (s->syl?s->syl_hang_ms:s->auto_hang_ms)){stop(r,q,io,ms);return;}}
  else {r->scanned|=1u<<i;stop(r,q,io,ms);return;}
