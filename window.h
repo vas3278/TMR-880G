@@ -3,7 +3,6 @@
 #include "probe.h"
 #define TR_WINDOW_DEPTH 32
 #define TR_WINDOW_MAX 101
-#define TR_WINDOW_AGE_US 2000000u
 typedef struct {uint32_t hz,start,end,voice_sum,voice_delta; uint16_t voice_min,voice_max,rssi_min,rssi_max; uint16_t noise_sum,glitch_sum; uint8_t count;} TrWindow;
 typedef struct {uint32_t start,end,voice_sum,voice_delta; uint16_t voice_min,voice_max,rssi_min,rssi_max,noise_sum,glitch_sum; uint8_t count;} TrStoredWindow;
 typedef struct {TrStoredWindow entries[TR_WINDOW_DEPTH]; unsigned next,count; uint32_t hz;} TrWindowHistory;
