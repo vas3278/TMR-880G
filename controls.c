@@ -25,7 +25,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   if(k==KEXIT||k==KM){if(!longpress){if(c->submenu)c->submenu=0;else if(k==KM&&(c->menu==4||c->menu==5))c->submenu=1;else c->menu=0;}return EV_NONE;}
   if(k>=K1&&k<=K7){if(!longpress){if(c->submenu){if(k<=K4)c->submenu=k-K1+1;}else c->menu=k-K1+1;}return EV_NONE;}
   if(k==KUP||k==KDOWN){int d=k==KUP?1:-1;
-   if(c->submenu){bool syl=c->menu==5;unsigned i=c->submenu;uint16_t *p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);int step=i==3?25:i==2&&syl?5:1;int lo=i==4?0:i==3?50:i==2&&syl?25:5,hi=i==4?60:i==3?1500:i==2&&syl?100:20;int n=*p+d*step;if(n>=lo&&n<=hi)*p=n;}
+   if(c->submenu){bool syl=c->menu==5;unsigned i=c->submenu;uint16_t *p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);int step=i==3?25:i==2?5:1;int lo=i==4?0:i==3?50:i==2?10:5,hi=i==4?60:i==3?1500:i==2?100:20;int n=*p+d*step;if(n>=lo&&n<=hi)*p=n;}
    else if(c->menu==1){int n=(int)s->sql_level+d;if(n>=0&&n<=9)s->sql_level=(uint8_t)n;}
    else if(c->menu==2)s->syl=!s->syl;
    else if(c->menu==3){unsigned i=0;while(i<7&&steps[i]!=s->slot[0].step_hz)i++;tr_set_step(s,steps[(i+8+d)%8]);}
