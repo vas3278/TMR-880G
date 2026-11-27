@@ -6,6 +6,8 @@ int tr_ptt_tick(TrPtt *p,TrControls *c,TrState *s,uint8_t mask,bool inhibit){
   p->owner=-1;p->armed=false;return -1;
  }
  if(p->owner>=0){
+  /* The first key retains ownership until its own release. Other keys
+   * are ignored; none can seize the transmitter without full release. */
   if(s->tx_owner==p->owner && (mask&(1u<<p->owner)))return p->owner;
   tr_ptt_up(s,(unsigned)p->owner);p->owner=-1;p->armed=false;
  }
