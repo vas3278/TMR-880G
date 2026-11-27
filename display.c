@@ -4,7 +4,7 @@
 static const struct {char c; uint8_t r[5];} glyphs[]={
 {'0',{7,5,5,5,7}},{'1',{2,6,2,2,7}},{'2',{7,1,7,4,7}},{'3',{7,1,7,1,7}},{'4',{5,5,7,1,1}},{'5',{7,4,7,1,7}},{'6',{7,4,7,5,7}},{'7',{7,1,2,2,2}},{'8',{7,5,7,5,7}},{'9',{7,5,7,1,7}},
 {'A',{2,5,7,5,5}},{'B',{6,5,6,5,6}},{'C',{7,4,4,4,7}},{'M',{5,7,7,5,5}},{'O',{7,5,5,5,7}},{'P',{6,5,6,4,4}},{'E',{7,4,6,4,7}},{'h',{5,5,7,1,1}},{'p',{7,5,5,5,5}},{'v',{6,5,6,5,6}},
-{'H',{5,5,7,5,5}},{'D',{6,5,5,5,6}},{'N',{5,7,7,7,5}},{'W',{5,5,7,7,5}},{'I',{7,2,2,2,7}},{'G',{7,4,5,5,7}},{'R',{6,5,6,5,5}},{'X',{5,5,2,5,5}},{'T',{7,2,2,2,2}},{'S',{7,4,7,1,7}},{'Q',{7,5,5,7,1}},{'L',{4,4,4,4,7}},{'K',{5,5,6,5,5}},{'Z',{7,1,2,4,7}},{'Y',{5,5,2,2,2}},{'U',{5,5,5,5,7}},{'F',{7,4,6,4,4}},{'m',{0,7,7,5,5}},{'.',{0,0,0,0,2}},{'/',{1,1,2,4,4}},{'-',{0,0,7,0,0}}};
+{'H',{5,5,7,5,5}},{'D',{6,5,5,5,6}},{'N',{5,7,7,7,5}},{'W',{5,5,7,7,5}},{'I',{7,2,2,2,7}},{'G',{7,4,5,5,7}},{'R',{6,5,6,5,5}},{'X',{5,5,2,5,5}},{'T',{7,2,2,2,2}},{'S',{7,4,7,1,7}},{'Q',{7,5,5,7,1}},{'L',{4,4,4,4,7}},{'K',{5,5,6,5,5}},{'Z',{7,1,2,4,7}},{'V',{5,5,5,5,2}},{'Y',{5,5,2,2,2}},{'U',{5,5,5,5,7}},{'F',{7,4,6,4,4}},{'m',{0,7,7,5,5}},{'.',{0,0,0,0,2}},{'/',{1,1,2,4,4}},{'-',{0,0,7,0,0}}};
 static void pixel(uint8_t *b[8],unsigned x,unsigned y){if(x<128&&y<64)b[y/8][x]|=(uint8_t)(1u<<(y%8));}
 static void text(uint8_t *b[8],unsigned x,unsigned y,const char *s,unsigned scale){for(;*s;s++,x+=4*scale){for(unsigned g=0;g<sizeof glyphs/sizeof *glyphs;g++)if(glyphs[g].c==*s){for(unsigned r=0;r<5;r++)for(unsigned c=0;c<3;c++)if(glyphs[g].r[r]&(4u>>c))for(unsigned dy=0;dy<scale;dy++)for(unsigned dx=0;dx<scale;dx++)pixel(b,x+c*scale+dx,y+r*scale+dy);break;}}}
 static void digits(char *s,unsigned n,unsigned width){s[width]=0;while(width){s[--width]=(char)('0'+n%10);n/=10;}}
@@ -15,12 +15,12 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  for(unsigned x=114;x<126;x++){pixel(b,x,1);pixel(b,x,6);}for(unsigned y=1;y<=6;y++){pixel(b,114,y);pixel(b,125,y);}pixel(b,126,3);pixel(b,126,4);for(unsigned x=116;x<116+(v->battery>4?4:v->battery)*2u;x++)for(unsigned y=3;y<5;y++)pixel(b,x,y);
  if(v->menu){
   char val[8];text(b,2,10,"RX MENU",2);
-  if(v->menu>=4){const char *names[]={"4 SETTLE","5 WINDOW","6 AUTO HANG","7 SYL HANG"};unsigned values[]={v->settle_ms,v->window_ms,v->auto_hang_ms,v->syl_hang_ms};for(unsigned i=0;i<4;i++){unsigned y=23+i*8;text(b,2,y,names[i],1);digits(val,values[i],4);text(b,78,y,val,1);text(b,98,y,"mS",1);if(v->menu==i+4)for(unsigned x=0;x<128;x++)pixel(b,x,y-1);}text(b,2,57,"UP/DOWN M/EXIT",1);return;}
+  if(v->menu>=4){const char *names[]={"4 SETTLE","5 WINDOW","6 AUTO HANG","7 SYL HANG"};unsigned values[]={v->settle_ms,v->window_ms,v->auto_hang_ms,v->syl_hang_ms};for(unsigned i=0;i<4;i++){unsigned y=23+i*8;text(b,2,y,names[i],1);digits(val,values[i],4);text(b,78,y,val,1);text(b,98,y,"mS",1);if(v->menu==i+4)for(unsigned x=0;x<128;x++)pixel(b,x,y-1);}text(b,2,57,"1-3 MORE M/EXIT",1);return;}
   text(b,2,26,"1 SQL",1);digits(val,v->row[0].sql_level,1);text(b,55,26,val,1);
   text(b,2,36,"2 MODE",1);text(b,55,36,v->syl?"SYL":"AUTO",1);
   text(b,2,46,"3 STEP",1);digits(val,v->step_hz,6);text(b,55,46,val,1);text(b,83,46,"HZ",1);
   unsigned y=25+(v->menu-1)*10;for(unsigned x=0;x<128;x++)pixel(b,x,y);
-  text(b,2,57,"UP/DOWN  M/EXIT",1);return;
+  text(b,2,57,"4-7 MORE M/EXIT",1);return;
  }
  for(unsigned i=0;i<3;i++){
  const TrDisplayRow *r=&v->row[i];unsigned y=8+i*18;char slot[]={(char)('A'+i),0};text(b,2,y+4,slot,2);char num[12];
