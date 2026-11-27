@@ -72,7 +72,6 @@ static bool sample(void *ctx,TrProbeSample *p){(void)ctx;uint32_t t=probe.clock_
 /* Experimental absolute RSSI threshold, not calibrated. */
 static bool carrier(void *ctx,const TrProbeSample *p,uint8_t *strength){(void)ctx;unsigned r=p->rssi;*strength=r>300?100:r<100?0:(r-100)/2;return r>=100;}
 /* One hardware transmitter, independent of the selected display slot. */
-#ifdef ENABLE_TRIPLE_BENCH_TX
 static VFO_Info_t tx_vfo;
 static bool tx_on;
 static bool tx_inhibit(void){
@@ -111,25 +110,18 @@ static void tx_stop(void *ctx){
  BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE,true);
  BK4819_RX_TurnOn();tx_on=false;have_sample=false;
 }
-#endif
 static TrKey keymap(KEY_Code_t k){if(k<=KEY_9)return (TrKey)k;switch(k){case KEY_MENU:return KM;case KEY_UP:return KUP;case KEY_DOWN:return KDOWN;case KEY_EXIT:return KEXIT;case KEY_STAR:return KSTAR;case KEY_F:return KF;default:return KNONE;}}
 _Noreturn void TRIPLE_RunRxOnly(void){
  TRIPLE_InitOnce();store_load();tr_runtime_init(&runtime);tr_probe_hw_init(&hw,&probe);
  mute(0,true);BK4819_SetupPowerAmplifier(0,0);BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE,false);BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE,true);
- #ifdef ENABLE_TRIPLE_BENCH_TX
  const TrTxIO tx_io={&gTriple,tx_start,tx_active,tx_stop};
  uint32_t battery_ms=0;unsigned battery_index=0;
- #endif
  const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool lit=false;unsigned page=8;
  for(;;){uint32_t us=probe.clock_us(probe.ctx);uint32_t delta=us-last;last=us;ms+=delta/1000;rem+=delta%1000;ms+=rem/1000;rem%=1000;
  if(us-keys>=5000u){keys=us;TrKey k=keymap(KEYBOARD_PollTriple(&raw));if(k!=candidate){candidate=k;key_since=ms;}else if(ms-key_since>=20u)key=candidate;}
  int oldslot=runtime.rx.slot;TrRxPhase oldphase=runtime.rx.phase;uint32_t t=probe.clock_us(probe.ctx);
- #ifdef ENABLE_TRIPLE_BENCH_TX
  if(ms-battery_ms>=125u){battery_ms=ms;BOARD_ADC_GetBatteryInfo(&gBatteryVoltages[battery_index++%4],&gBatteryCurrent);BATTERY_GetReadings(false);}
  TrEvent ev=tr_runtime_tick_tx(&runtime,&gTriple,&io,&tx_io,t,ms,key,raw,tx_inhibit());
-#else
- TrEvent ev=tr_runtime_tick(&runtime,&gTriple,&io,t,ms,key,raw);
-#endif
  if(ev==EV_SAVE){mute(0,true);tr_sched_init(&runtime.rx);memset(runtime.q,0,sizeof runtime.q);runtime.notice=store_save()?1:2;runtime.notice_since=ms;}
  tr_timing_add(&tr_diag_tick,probe.clock_us(probe.ctx)-t);
 #ifdef ENABLE_UART
