@@ -16,8 +16,12 @@ TrEvent tr_runtime_tick_tx(TrRuntime *r,TrState *s,const TrRxIO *rx,const TrTxIO
  uint8_t mask=tr_ptt_input_tick(&r->input,raw,ms);
  /* Do not rearm after an RF fault or release until all physical PTT
   * inputs have been released. A fault never authorizes a new key-down. */
- bool blocked=inhibit||raw>7||(r->tx.phase==TX_FAULT && raw!=0);
- int request=tr_ptt_tick(&r->ptt,&r->keys,s,mask,blocked);
+ bool blocked=inhibit||raw>7||(mask==0 && raw!=0 && r->ptt.owner>=0)||(r->tx.phase==TX_FAULT && raw!=0);
+ /* A zero filtered mask is not a release if a physical key is down.
+  * Preserve initial debounce when already armed, but never rearm here. */
+ int request;
+ if(mask==0 && raw!=0 && !blocked)request=-1;
+ else request=tr_ptt_tick(&r->ptt,&r->keys,s,mask,blocked);
  bool busy=raw!=0||mask!=0||request>=0||r->tx.phase!=TX_RX;
  if(busy){r->monitor=-1;r->keys.held=KNONE;r->keys.fired=true;}
  tr_sched_tick(&r->rx,s,r->q,rx,us,ms,r->monitor,busy);
