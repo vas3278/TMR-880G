@@ -13,6 +13,19 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  char status[]="RX 0/3";status[3]=(char)('0'+count);text(b,1,1,status,1);text(b,55,1,v->syl?"SYL":"AUTO",1);
  char sql[]="SQL0";sql[3]=(char)('0'+(v->row[0].sql_level>9?9:v->row[0].sql_level));(void)sql;if(v->notice)text(b,30,1,v->notice==1?"SAVED":"ERR",1);else if(v->locked)text(b,30,1,"LOCK",1);else text(b,30,1,v->power==TR_HIGH?"HIGH":v->power==TR_MID?"MID":"LOW",1);
  for(unsigned x=114;x<126;x++){pixel(b,x,1);pixel(b,x,6);}for(unsigned y=1;y<=6;y++){pixel(b,114,y);pixel(b,125,y);}pixel(b,126,3);pixel(b,126,4);for(unsigned x=116;x<116+(v->battery>4?4:v->battery)*2u;x++)for(unsigned y=3;y<5;y++)pixel(b,x,y);
+ if(v->menu==8){
+  text(b,2,9,"NORM GAIN / OFFSET",1);
+  const char *names[]={"R","N","G","V"};char a[8],z[8];
+  for(unsigned j=0;j<4;j++){unsigned y=19+10*j;text(b,2,y,names[j],1);digits(a,v->norm_gain[j],4);text(b,20,y,a,1);int o=v->norm_offset[j];z[0]=o<0?'-':' ';digits(z+1,o<0?-o:o,4);text(b,65,y,z,1);unsigned x=v->norm_item%2?65:20;if(v->norm_item/2==j)for(unsigned k=x;k<x+20;k++)pixel(b,k,y+6);}
+  text(b,2,59,"1-8 UP/DOWN EXIT",1);return;
+ }
+ if(v->diagnostic&&!v->menu&&!v->edit&&v->tx<0){
+  char a[12];const char *names[]={"RSSI","NOISE","GLITCH","VOICE"};
+  unsigned raw[]={v->diag_raw.rssi,v->diag_raw.noise,v->diag_raw.glitch,v->diag_raw.voice};
+  text(b,2,9,"DIAG",1);digits(a,v->selected+1,1);text(b,23,9,a,1);text(b,35,9,v->diag_valid?"RAW / NORM":"STALE",1);
+  for(unsigned j=0;j<4;j++){unsigned y=18+9*j;text(b,2,y,names[j],1);if(v->diag_valid){digits(a,raw[j],5);text(b,36,y,a,1);int32_t n=(int32_t)raw[j]*v->norm_gain[j]/100+v->norm_offset[j];a[0]=n<0?'-':' ';digits(a+1,n<0?-n:n,7);text(b,64,y,a,1);}}
+  text(b,2,55,"AGE",1);digits(a,v->diag_age>9999?9999:v->diag_age,4);text(b,18,55,a,1);text(b,39,55,"SEQ",1);digits(a,v->diag_seq%100000,5);text(b,54,55,a,1);text(b,82,55,v->rx==(int)v->selected?"RX":"MUTE",1);return;
+ }
  if(v->menu){
   char val[8];
   if(v->submenu){bool syl=v->menu==5;text(b,2,10,syl?"SYL TIME":"AUTO TIME",2);const char *names[]={"1 SETTLE","2 WINDOW","3 HANG","4 ZERO TIME"};unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s};for(unsigned i=0;i<4;i++){unsigned y=23+i*8;text(b,2,y,names[i],1);digits(val,values[i],4);text(b,78,y,val,1);text(b,98,y,i==3?"S":"mS",1);if(i==3&&!values[i])text(b,78,y,"OFF",1);if(v->submenu==i+1)for(unsigned x=0;x<128;x++)pixel(b,x,y-1);}text(b,2,57,"1-4 UP/DOWN EXIT",1);return;}
