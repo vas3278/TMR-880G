@@ -29,7 +29,7 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  if(!tr_set_step(&t,tr_store_get(b+12,4)))return false;
  t.settle_ms=tr_store_get(b+16,2);t.window_ms=tr_store_get(b+18,2);t.auto_hang_ms=tr_store_get(b+20,2);t.syl_hang_ms=tr_store_get(b+22,2);
  if(old){if(t.auto_hang_ms>1500)t.auto_hang_ms=1500;if(t.syl_hang_ms>1500)t.syl_hang_ms=1500;}
- t.syl_settle_ms=old?t.settle_ms:b[43];t.syl_window_ms=old?40:b[55];
+ t.syl_settle_ms=old?t.settle_ms:b[43];t.syl_window_ms=old?15:b[55];
  if(t.syl_settle_ms<5||t.syl_settle_ms>20||t.syl_window_ms<10||t.syl_window_ms>100)return false;
  if(t.settle_ms<5||t.settle_ms>20||t.window_ms<5||t.window_ms>100||t.auto_hang_ms<50||t.auto_hang_ms>1500||t.syl_hang_ms<50||t.syl_hang_ms>1500)return false;
  /* Normalize legacy 1 ms AUTO settings without discarding other saved data. */
