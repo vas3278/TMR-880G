@@ -20,7 +20,8 @@ int tr_controls_ptt_down(TrControls *c,TrState *s,unsigned slot){
 static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  if(s->tx_owner>=0){c->edit=0;return EV_NONE;}
  if(c->locked){if(k==KF&&longpress)c->locked=false;return EV_NONE;}
- if(c->menu){
+ if(c->menu==8){if(k==KEXIT||k==KM){if(!longpress)c->menu=0;}else if(k>=K1&&k<=K8&&!longpress)c->norm_item=k-K1;else if(k==KUP||k==KDOWN){unsigned j=c->norm_item/2;int d=k==KUP?1:-1;if(c->norm_item%2){int n=s->norm_offset[j]+d;if(n>=-9999&&n<=9999)s->norm_offset[j]=n;}else{int n=s->norm_gain[j]+d;if(n>=1&&n<=9999)s->norm_gain[j]=n;}}return EV_NONE;}
+ if(c->menu){if(k==K8&&!longpress){c->menu=8;c->submenu=0;return EV_NONE;}
   static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
   if(k==KEXIT||k==KM){if(!longpress){if(c->submenu)c->submenu=0;else if(k==KM&&(c->menu==4||c->menu==5))c->submenu=1;else c->menu=0;}return EV_NONE;}
   if(k>=K1&&k<=K7){if(!longpress){if(c->submenu){if(k<=K4)c->submenu=k-K1+1;}else c->menu=k-K1+1;}return EV_NONE;}
@@ -44,7 +45,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  case K6:if(!longpress){s->power=(s->power+1)%3;return EV_POWER;}break;
  case KEXIT:if(longpress)return EV_SAVE;break;
  case KSTAR:if(longpress){for(unsigned i=0;i<3;i++)s->slot[i].rx_enabled=true;}else tr_toggle_rx(s);break;
- case K0:if(longpress)return EV_MON_ON;break;case KF:if(longpress)c->locked=true;break;default:break;}
+ case K0:if(longpress)return EV_MON_ON;break;case KF:if(longpress)c->locked=true;else c->diagnostic=!c->diagnostic;break;default:break;}
  return EV_NONE;
 }
 static bool repeats(TrKey k){return k==KUP||k==KDOWN||k==K7||k==K9;}
