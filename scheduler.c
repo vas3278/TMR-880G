@@ -15,6 +15,8 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  }
  if(tx_request||s->tx_owner>=0){if(r->slot>=0)stop(r,q,io,ms);return;}
  if(monitor<0||monitor>=3||!tr_rx_frequency_valid(r->hz[monitor]))monitor=-1;
+ /* SQL=0 opens the selected enabled receiver, not an arbitrary scanned slot. */
+ if(monitor<0&&s->sql_level==0&&s->selected<3&&s->slot[s->selected].rx_enabled&&tr_rx_frequency_valid(r->hz[s->selected]))monitor=s->selected;
  if(r->slot>=0&&((monitor>=0&&(r->slot!=monitor||r->phase==TR_ACTIVE||r->phase==TR_PROBE))||(monitor<0&&r->phase==TR_MONITOR)))stop(r,q,io,ms);
  if(r->slot<0){int i=monitor;if(i<0){for(unsigned n=0;n<3;n++){i=tr_next_rx(s);if(i<0||tr_rx_frequency_valid(r->hz[i]))break;i=-1;}}if(i<0)return;io->mute(io->ctx,true);if(!io->tune(io->ctx,r->hz[i],r->mod[i]))return;r->slot=i;r->phase=TR_SETTLE;r->since=us;return;}
  if(r->phase==TR_SETTLE){if(us-r->since<(uint32_t)s->settle_ms*1000u)return;if(monitor>=0){r->phase=TR_MONITOR;io->mute(io->ctx,false);return;}r->phase=TR_PROBE;r->last_good=us;begin(r,us);}
