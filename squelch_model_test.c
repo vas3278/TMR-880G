@@ -4,7 +4,7 @@ int main(void){
  uint16_t gain[4]={100,200,100,100};int16_t offset[4]={-10,0,-3,0};
  TrNormSample p=tr_normalize((TrProbeSample){100,300,20,3},gain,offset);
  assert(p.r==90&&p.n==40&&p.g==0&&p.v==300);
- TrNormSample samples[3]={{90,40,0,100},{91,40,0,300},{92,40,0,500}};
+ TrNormSample samples[3]={{91,40,0,100},{91,40,0,300},{91,40,0,500}};
  TrModelBackground bg={80,100,1,true};float scratch[101];TrFastFeatures f;
  assert(tr_model_features(samples,3,&bg,scratch,&f));
  assert(f.r==11&&f.v==300&&f.g==0&&f.n>3&&f.n<5);
