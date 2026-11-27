@@ -2,7 +2,7 @@
 #include <string.h>
 void tr_window_begin(TrWindow *w,uint32_t hz,uint32_t now){memset(w,0,sizeof *w);w->hz=hz;w->start=w->end=now;w->voice_min=w->rssi_min=UINT16_MAX;}
 bool tr_window_add(TrWindow *w,TrProbeSample s,uint32_t now,uint16_t *prev){
- if(!w->hz||w->count>=TR_WINDOW_MAX||now-w->start>30000u||(w->count&&now-w->end==0)||s.rssi>511||s.noise>127)return false;
+ if(!w->hz||w->count>=TR_WINDOW_MAX||now-w->start>100000u||(w->count&&now-w->end==0)||s.rssi>511||s.noise>127)return false;
  if(w->count)w->voice_delta+=s.voice>*prev?s.voice-*prev:*prev-s.voice;
  *prev=s.voice;w->end=now;w->count++;w->voice_sum+=s.voice;w->noise_sum+=s.noise;w->glitch_sum+=s.glitch;
  if(s.voice<w->voice_min)w->voice_min=s.voice;
