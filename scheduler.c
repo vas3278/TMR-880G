@@ -8,11 +8,16 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
  unsigned n=r->window.count;
  TrModelBackground *bg=&r->background[i];
  r->trace_bg[0]=bg->r;r->trace_bg[1]=bg->n;r->trace_bg[2]=bg->k;
+ float raw_n=(float)r->window.noise_sum/n,raw_g=(float)r->window.glitch_sum/n;
+ bool absolute=r->mod[i]!=TR_AM && raw_n<=35.f-level && raw_g<=12.f;
  if(!bg->valid){
+  if(absolute){bg->r=80.f;bg->n=75.f;bg->k=0.f;bg->valid=true;}
+  else {
   r->trace_flags|=2;
   float rr=0,nn=0,vv=0;
   for(unsigned j=0;j<n;j++){rr+=r->model_samples[j].r;nn+=r->model_samples[j].n;vv+=r->model_samples[j].v;}
   bg->r=rr/n;bg->n=fmaxf(nn/n,1);float ratio=vv/n/bg->n;bg->k=ratio*ratio;bg->valid=true;return false;
+  }
  }
  TrFastFeatures f;
  if(!tr_model_features(r->model_samples,n,bg,r->model_scratch,&f))return false;
@@ -26,8 +31,8 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
  float decay=fmaxf(0.f,1.f-dt/.35f);
  float e=fmaxf(0.f,r->exp_acc[i]*decay+fminf(score,8.f)-1.5f);
  r->exp_acc[i]=fminf(e,12.f);
- bool carrier=f.r>= (r->phase==TR_ACTIVE?5.f:8.f+2.f*level) && e>= (r->phase==TR_ACTIVE?1.f:1.5f+.5f*level);
- if(!carrier && e<.5f && fabsf(f.r)<8.f){bg->r+=.025f*f.r;bg->n+=.025f*(noise-bg->n);}
+ bool carrier=absolute || (f.r>= (r->phase==TR_ACTIVE?5.f:8.f+2.f*level) && e>= (r->phase==TR_ACTIVE?1.f:1.5f+.5f*level));
+ if(!carrier && raw_n>=50.f && e<.5f && fabsf(f.r)<8.f){bg->r+=.025f*f.r;bg->n+=.025f*(noise-bg->n);}
  bool speech=false;
  if(r->af_available && r->af_samples && carrier){
   unsigned af=r->af_total/r->af_samples, rs=(unsigned)rr;
