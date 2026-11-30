@@ -2,7 +2,7 @@
 #include <assert.h>
 static void mute(void *p,bool m){*(bool*)p=m;}
 static bool tune(void *p,uint32_t h,TrMod mod){(void)p;(void)mod;return h!=0;}
-static bool sample(void *p,TrProbeSample *s){(void)p;*s=(TrProbeSample){200,5,10,0};return true;}
+static bool sample(void *p,TrProbeSample *s){(void)p;*s=(TrProbeSample){100,75,85,0};return true;}
 static bool start(void *p,unsigned i,TrPower power){(void)p;(void)i;(void)power;return false;}
 static bool active(void *p){(void)p;return false;}
 static void stop(void *p){(void)p;}
