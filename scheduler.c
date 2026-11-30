@@ -17,7 +17,7 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
  if(!bg->valid){
   if(absolute){bg->r=80.f;bg->n=75.f;bg->k=0.f;bg->valid=true;}
   else {
-  if(fm && (raw_n<65.f || raw_g<50.f))return false;
+  if(fm && (raw_n<65.f || raw_g<50.f)){r->carrier_hits[i]=0;return false;}
   r->trace_flags|=2;
   float rr=0,nn=0,vv=0;
   for(unsigned j=0;j<n;j++){rr+=r->model_samples[j].r;nn+=r->model_samples[j].n;vv+=r->model_samples[j].v;}
@@ -109,6 +109,9 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  r->trace_af_total=r->af_total;r->trace_af_samples=r->af_samples;r->trace_af_lo=r->af_samples?r->af_lo:0;r->trace_af_hi=r->af_hi;r->trace_af_last=r->af_current;
  r->trace_seq++;r->trace_slot=i;r->trace_count=r->window.count;r->trace_flags=valid?1:0;r->trace_features=(TrFastFeatures){0};r->trace_acc=0;
  bool pass=valid&&model_open(r,(unsigned)i,level?level:3,s->syl,us);
+ if(!valid)r->carrier_hits[i]=0;
+ /* Confirm a candidate on the same tuned channel, not a full scan later. */
+ if(valid&&r->phase==TR_PROBE&&r->carrier_hits[i]==1){begin(r,us);return;}
  if(r->tone_type[i]){
   bool carrier=(r->trace_flags&8u)!=0;
   if(!r->tone_match){
