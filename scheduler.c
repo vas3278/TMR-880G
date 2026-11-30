@@ -9,10 +9,15 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
  TrModelBackground *bg=&r->background[i];
  r->trace_bg[0]=bg->r;r->trace_bg[1]=bg->n;r->trace_bg[2]=bg->k;
  float raw_n=(float)r->window.noise_sum/n,raw_g=(float)r->window.glitch_sum/n;
- bool absolute=r->mod[i]!=TR_AM && raw_n<=35.f-level && raw_g<=12.f;
+ static const uint8_t nl[10]={60,65,62,60,55,50,45,40,35,30},gl[10]={30,45,35,30,20,15,10,7,4,2};
+ bool fm=r->mod[i]!=TR_AM;
+ unsigned l=level>9?9:level;
+ bool quality=raw_n<=nl[l]+(r->phase==TR_ACTIVE?5:0) && raw_g<=gl[l]+(r->phase==TR_ACTIVE?10:0);
+ bool absolute=fm && quality;
  if(!bg->valid){
   if(absolute){bg->r=80.f;bg->n=75.f;bg->k=0.f;bg->valid=true;}
   else {
+  if(fm && (raw_n<65.f || raw_g<50.f))return false;
   r->trace_flags|=2;
   float rr=0,nn=0,vv=0;
   for(unsigned j=0;j<n;j++){rr+=r->model_samples[j].r;nn+=r->model_samples[j].n;vv+=r->model_samples[j].v;}
@@ -31,8 +36,11 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
  float decay=fmaxf(0.f,1.f-dt/.35f);
  float e=fmaxf(0.f,r->exp_acc[i]*decay+fminf(score,8.f)-1.5f);
  r->exp_acc[i]=fminf(e,12.f);
- bool carrier=absolute || (f.r>= (r->phase==TR_ACTIVE?5.f:8.f+2.f*level) && e>= (r->phase==TR_ACTIVE?1.f:1.5f+.5f*level));
- if(!carrier && raw_n>=50.f && e<.5f && fabsf(f.r)<8.f){bg->r+=.025f*f.r;bg->n+=.025f*(noise-bg->n);}
+ bool candidate=absolute || ((!fm || quality) && (f.r>= (r->phase==TR_ACTIVE?5.f:8.f+2.f*level) && e>= (r->phase==TR_ACTIVE?1.f:1.5f+.5f*level)));
+ if(!candidate)r->carrier_hits[i]=0;
+ else if(r->carrier_hits[i]<2)r->carrier_hits[i]++;
+ bool carrier=candidate && (!fm || r->carrier_hits[i]>=2);
+ if(!candidate && (!fm || (raw_n>=65.f && raw_g>=50.f)) && e<.5f && fabsf(f.r)<8.f){bg->r+=.025f*f.r;bg->n+=.025f*(noise-bg->n);}
  bool speech=false;
  if(r->af_available && r->af_samples && carrier){
   unsigned af=r->af_total/r->af_samples, rs=(unsigned)rr;
@@ -58,7 +66,7 @@ static void clear_history(TrScheduler *r,TrSquelch q[3],bool keep_env){
   tr_detector_reset(&r->detector[i],r->hz[i]);
   if(keep_env)r->detector[i].env=env;
   else r->background[i].valid=false;
-  tr_slow7_reset(&r->slow[i]);r->exp_acc[i]=0;r->model_time[i]=0;r->speech_valid[i]=false;r->speech_hits[i]=0;r->speech_until[i]=0;
+  tr_slow7_reset(&r->slow[i]);r->carrier_hits[i]=0;r->exp_acc[i]=0;r->model_time[i]=0;r->speech_valid[i]=false;r->speech_hits[i]=0;r->speech_until[i]=0;
   q[i].signal=false;q[i].strength=0;q[i].pending=false;
   if(!keep_env)q[i].floor_valid=false;
   r->diag_seq[i]=0;
@@ -77,7 +85,7 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  }
  for(unsigned i=0;i<3;i++){
   TrSlot *v=&s->slot[i];unsigned m=v->mode;TrProfile *p=&v->profile[m];unsigned ch=m<3?v->channel[m]:m==TR_MEMORY?v->user_index:0;unsigned type=m==TR_MEMORY?v->user.rx_type:0,code=m==TR_MEMORY?v->user.rx_code:0;
-  if(r->tone_type[i]!=type||r->tone_code[i]!=code||r->hz[i]!=p->rx_hz||r->mode[i]!=m||r->channel[i]!=ch||r->mod[i]!=tr_mod(v)){if(r->slot==(int)i)stop(r,q,io,ms);tr_sq_reset(&q[i]);tr_detector_reset(&r->detector[i],p->rx_hz);r->background[i].valid=false;tr_slow7_reset(&r->slow[i]);r->exp_acc[i]=0;r->model_time[i]=0;r->speech_valid[i]=false;r->speech_hits[i]=0;r->speech_until[i]=0;r->diag_seq[i]=0;r->tone_blocked[i]=false;r->tone_retry[i]=0;r->received_type[i]=0;r->received_code[i]=0;r->received_ms[i]=0;r->tone_type[i]=type;r->tone_code[i]=code;r->hz[i]=p->rx_hz;r->mode[i]=m;r->channel[i]=ch;r->mod[i]=tr_mod(v);}
+  if(r->tone_type[i]!=type||r->tone_code[i]!=code||r->hz[i]!=p->rx_hz||r->mode[i]!=m||r->channel[i]!=ch||r->mod[i]!=tr_mod(v)){if(r->slot==(int)i)stop(r,q,io,ms);tr_sq_reset(&q[i]);tr_detector_reset(&r->detector[i],p->rx_hz);r->background[i].valid=false;tr_slow7_reset(&r->slow[i]);r->carrier_hits[i]=0;r->exp_acc[i]=0;r->model_time[i]=0;r->speech_valid[i]=false;r->speech_hits[i]=0;r->speech_until[i]=0;r->diag_seq[i]=0;r->tone_blocked[i]=false;r->tone_retry[i]=0;r->received_type[i]=0;r->received_code[i]=0;r->received_ms[i]=0;r->tone_type[i]=type;r->tone_code[i]=code;r->hz[i]=p->rx_hz;r->mode[i]=m;r->channel[i]=ch;r->mod[i]=tr_mod(v);}
   if(!v->rx_enabled){if(r->slot==(int)i&&monitor!=(int)i)stop(r,q,io,ms);tr_sq_disable(&q[i],ms);}tr_sq_expire(&q[i],ms);
  }
  if(tx_request||s->tx_owner>=0){r->history_dirty=true;if(r->slot>=0)stop(r,q,io,ms);return;}
