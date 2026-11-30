@@ -53,13 +53,14 @@ static bool user_check(unsigned bank,uint8_t h[32]){
  for(unsigned i=0;i<h[8];i++){EEPROM_ReadBuffer(a+32+i*24,b,24);if(!tr_user_decode(b,&ch))return false;crc=tr_user_crc_add(crc,b,24);}
  return ~crc==tr_store_get(h+28,4);
 }
+static bool settings_v4;
 static void user_load(void){
  uint8_t a[32],b[32],rec[24];bool va=user_check(0,a),vb=user_check(1,b);
  if(!va&&!vb)return;
  user_bank=vb&&(!va||(int32_t)(tr_store_get(b+4,4)-tr_store_get(a+4,4))>0);
  const uint8_t *h=user_bank?b:a;user_seq=tr_store_get(h+4,4);gTriple.user_count=h[8];
  for(unsigned i=0;i<h[8];i++){EEPROM_ReadBuffer(user_addr(user_bank)+32+i*24,rec,24);tr_user_decode(rec,&gTriple.users[i]);}
- for(unsigned i=0;i<TR_COUNT;i++){if(h[9+i]<gTriple.user_count){bool enabled=gTriple.slot[i].rx_enabled;tr_user_select(&gTriple,i,h[9+i]);gTriple.slot[i].rx_enabled=enabled;}}
+ for(unsigned i=0;i<TR_COUNT;i++){unsigned idx=settings_v4?gTriple.slot[i].user_index:h[9+i];if(idx<gTriple.user_count){bool enabled=gTriple.slot[i].rx_enabled;unsigned sql=gTriple.slot[i].sql;tr_user_select(&gTriple,i,idx);gTriple.slot[i].rx_enabled=enabled;gTriple.slot[i].sql=sql;}}
 }
 static bool user_save(void){
  unsigned bank=user_bank^1u;uint16_t a=user_addr(bank);uint8_t h[32]={0},b[24],check[32];
@@ -76,8 +77,8 @@ static void store_load(void){
  uint8_t a[64],b[64];
  EEPROM_ReadBuffer(RX_STORE_A,a,64);EEPROM_ReadBuffer(RX_STORE_B,b,64);
  bool va=tr_store_decode(a,&gTriple);
- if(va){store_seq=tr_store_get(a+4,4);store_bank=0;}
- if((!va||(int32_t)(tr_store_get(b+4,4)-store_seq)>0)&&tr_store_decode(b,&gTriple)){store_seq=tr_store_get(b+4,4);store_bank=1;}
+ if(va){store_seq=tr_store_get(a+4,4);store_bank=0;settings_v4=tr_store_get(a,4)==0x34585254u;}
+ if((!va||(int32_t)(tr_store_get(b+4,4)-store_seq)>0)&&tr_store_decode(b,&gTriple)){store_seq=tr_store_get(b+4,4);store_bank=1;settings_v4=tr_store_get(b,4)==0x34585254u;}
 }
 static bool store_save(void){
  uint8_t b[64],check[64];unsigned bank=store_bank^1u;uint16_t addr=bank?RX_STORE_B:RX_STORE_A;
@@ -285,13 +286,19 @@ _Noreturn void TRIPLE_Run(void){
  mute(0,true);BK4819_SetupPowerAmplifier(0,0);BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE,false);BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE,true);
  const TrTxIO tx_io={&gTriple,tx_start,tx_active,tx_stop};
  uint32_t battery_ms=0;unsigned battery_index=0;
- const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool light_manual=false;uint32_t light_since=0,light_manual_since=0;unsigned page=8;
+ const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool light_manual=false;uint32_t light_since=0,light_manual_since=0;unsigned page=8;uint8_t saved[64],pending[64],current[64];uint32_t dirty_since=0;tr_store_encode(saved,&gTriple,0);memcpy(pending,saved,64);
  for(;;){uint32_t us=probe.clock_us(probe.ctx);uint32_t delta=us-last;last=us;if(gTriple.telemetry){loop_last=delta;if(delta>loop_max)loop_max=delta;}ms+=delta/1000;rem+=delta%1000;ms+=rem/1000;rem%=1000;
  if(us-keys>=5000u){keys=us;uint32_t kt=probe.clock_us(probe.ctx);TrKey k=keymap(KEYBOARD_PollTriple(&raw));if(k!=candidate){candidate=k;key_since=ms;}else if(ms-key_since>=20u)key=candidate;if(gTriple.telemetry)key_us=probe.clock_us(probe.ctx)-kt;}
  int oldslot=runtime.rx.slot;TrRxPhase oldphase=runtime.rx.phase;uint32_t t=probe.clock_us(probe.ctx);
  if(ms-battery_ms>=125u){battery_ms=ms;uint32_t at=probe.clock_us(probe.ctx);BOARD_ADC_GetBatteryInfo(&gBatteryVoltages[battery_index++%4],&gBatteryCurrent);BATTERY_GetReadings(false);if(gTriple.telemetry)adc_us=probe.clock_us(probe.ctx)-at;}
  TrEvent ev=tr_runtime_tick_tx(&runtime,&gTriple,&io,&tx_io,t,ms,key,raw,tx_inhibit());
  if(ev==EV_SAVE){mute(0,true);tx_stop(0);tr_ptt_init(&runtime.ptt);tr_ptt_input_init(&runtime.input);runtime.key_release_required=true;tr_user_sort(&gTriple);tr_sched_init(&runtime.rx);memset(runtime.q,0,sizeof runtime.q);runtime.notice=(user_save()&&store_save())?1:2;runtime.notice_since=ms;}
+ tr_store_encode(current,&gTriple,0);
+ if(memcmp(current,pending,64)){memcpy(pending,current,64);dirty_since=ms;}
+ if(ev==EV_SAVE && runtime.notice==1)memcpy(saved,current,64);
+ if(memcmp(saved,pending,64)&&ms-dirty_since>=3000u&&raw==0u&&key==KNONE&&!tx_on&&gTriple.tx_owner<0&&runtime.rx.phase==TR_IDLE){
+  if(store_save())memcpy(saved,pending,64);else dirty_since=ms;
+ }
  led_tick(ms);
  if(gTriple.telemetry){
  tick_us=probe.clock_us(probe.ctx)-t;tr_timing_add(&tr_diag_tick,tick_us);
