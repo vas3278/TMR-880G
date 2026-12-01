@@ -156,33 +156,52 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   const char *names[]={"SQL DEFAULT","SQL TYPE","FREQ STEP","AUTO TIME","SYLLABIC TIME","TX TIMEOUT","TX POWER","CALIBRATE","CHANNELS","UART","DISPLAY"};
   const char *times[]={"SETTLE","WINDOW","HANG","ZERO TIME"};
   const char *norms[]={"RSSI GAIN","RSSI OFFSET","NOISE GAIN","NOISE OFFSET","GLITCH GAIN","GLITCH OFFSET","VOICE GAIN","VOICE OFFSET"};
-  const char *name=names[v->menu-1],*value=0;char buf[16],idx[8];int32_t n=0;unsigned width=1;
-  bool timing=v->menu==4||v->menu==5,syl=v->menu==5;
-  if(v->submenu && timing){name=times[v->submenu-1];unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s};n=values[v->submenu-1];width=4;}
-  else if(v->submenu&&v->menu==8){name=norms[v->norm_item];n=v->norm_item%2?v->norm_offset[v->norm_item/2]:v->norm_gain[v->norm_item/2];width=4;}
-  else if(v->menu==11&&v->submenu){static const char *dn[]={"LED MODE","SIGNAL LIGHT","LIGHT TIME","LED PULSE","LED CYCLE"};name=dn[v->submenu-1];n=v->submenu==1?v->led_mode:v->submenu==2?v->signal_light:v->submenu==3?v->light_time:v->submenu==4?v->led_pulse:v->led_cycle;}
-  else if(v->menu==10&&v->submenu){name=v->submenu==1?"TELEMETRY":"BAUD RATE";n=v->submenu==1?v->telemetry:v->baud_index;}
-  else if(timing||v->menu>=8)value="OPEN";
-  else if(v->menu==1)n=v->sql_default;
-  else if(v->menu==2)n=v->syl;
-  else if(v->menu==3){static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};while(n<7&&steps[n]!=v->step_hz)n++;width=6;}
-  else if(v->menu==6){n=v->tot_s;width=3;}
-  else if(v->menu==7)n=v->default_power;
-  if(v->menu_edit)n=v->menu_value;
-  if(v->menu==11&&v->submenu){static const char *modes[]={"OFF","NORMAL","CODE"};if(v->submenu==1)value=modes[n>=0&&n<3?n:0];else if(v->submenu==2)value=n?"ON":"OFF";}
-  else if(v->menu==10&&v->submenu){if(v->submenu==1)value=n?"ON":"OFF";else n=tr_uart_baud((unsigned)n);}
-  if(!v->submenu&&v->menu==2)value=n?"SYLLABIC":"AUTO";
-  if(!v->submenu&&v->menu==7)value=n==2?"HIGH":n==1?"MID":"LOW";
-  if(!v->submenu&&v->menu==3){static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};n=steps[n>=0&&n<8?n:0];}
+  if(v->menu>11)return;
+  for(unsigned p=0;p<8;p++)memset(b[p],0,128);
+  unsigned sublevel=v->submenu!=0, rows=sublevel?3:4;
+  unsigned total=sublevel?(v->menu==11?5:v->menu==10?2:v->menu==8?8:4):11;
+  unsigned cursor=sublevel?v->submenu-1u:v->menu-1u;
+  if(cursor>=total)return;
+  unsigned first=cursor>=rows-1?cursor-rows+1:0;
+  if(total>rows&&first>total-rows)first=total-rows;
+  if(sublevel){text(b,2,1,names[v->menu-1],2);for(unsigned x=2;x<126;x++)pixel(b,x,13);}
+  for(unsigned row=0;row<rows&&first+row<total;row++){
+   unsigned item=first+row,m=sublevel?v->menu:item+1,sub=sublevel?item+1:0;
+   bool selected=item==cursor;
+  const char *name=names[m-1],*value=0;char buf[16];int32_t n=0;unsigned width=1;
+  bool timing=m==4||m==5,syl=m==5;
+  if(sub && timing){name=times[sub-1];unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s};n=values[sub-1];width=4;}
+  else if(sub&&m==8){name=norms[(sub-1)];n=(sub-1)%2?v->norm_offset[(sub-1)/2]:v->norm_gain[(sub-1)/2];width=4;}
+  else if(m==11&&sub){static const char *dn[]={"LED MODE","SIGNAL LIGHT","LIGHT TIME","LED PULSE","LED CYCLE"};name=dn[sub-1];n=sub==1?v->led_mode:sub==2?v->signal_light:sub==3?v->light_time:sub==4?v->led_pulse:v->led_cycle;}
+  else if(m==10&&sub){name=sub==1?"TELEMETRY":"BAUD RATE";n=sub==1?v->telemetry:v->baud_index;}
+  else if(timing||m>=8)value="OPEN";
+  else if(m==1)n=v->sql_default;
+  else if(m==2)n=v->syl;
+  else if(m==3){static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};while(n<7&&steps[n]!=v->step_hz)n++;width=6;}
+  else if(m==6){n=v->tot_s;width=3;}
+  else if(m==7)n=v->default_power;
+  if(selected&&v->menu_edit)n=v->menu_value;
+  if(m==11&&sub){static const char *modes[]={"OFF","NORMAL","CODE"};if(sub==1)value=modes[n>=0&&n<3?n:0];else if(sub==2)value=n?"ON":"OFF";}
+  else if(m==10&&sub){if(sub==1)value=n?"ON":"OFF";else n=tr_uart_baud((unsigned)n);}
+  if(!sub&&m==2)value=n?"SYLLABIC":"AUTO";
+  if(!sub&&m==7)value=n==2?"HIGH":n==1?"MID":"LOW";
+  if(!sub&&m==3){static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};n=steps[n>=0&&n<8?n:0];}
   if(!value){unsigned neg=n<0;unsigned mag=neg?-n:n;
    width=1;for(unsigned z=mag;z>=10;z/=10)width++;if(neg)buf[0]='-';digits(buf+neg,mag,width);value=buf;}
-  unsigned len=strlen(name);text(b,(128-len*8)/2,12,name,2);
-  len=strlen(value);unsigned scale=len<=8?3:2;unsigned x=(128-len*4*scale)/2;
-  text(b,x,29,value,scale);
-  if(v->menu_edit){for(unsigned x0=8;x0<120;x0++){pixel(b,x0,25);pixel(b,x0,46);}for(unsigned y=25;y<=46;y++){pixel(b,8,y);pixel(b,119,y);}}
-  if(v->submenu&&timing)text(b,104,48,v->submenu==4?"S":"MS",1);
-  digits(idx,v->submenu?v->submenu:v->menu,2);idx[2]='/';digits(idx+3,v->submenu?(v->menu==11?5:v->menu==10?2:timing?4:8):11,2);
-  text(b,2,57,idx,1);text(b,30,57,v->menu_edit?"M OK EXIT CANCEL":"UP/DN M EDIT EXIT",1);
+
+   unsigned y=sublevel?17+row*15:2+row*16;
+   unsigned left=sublevel?6:2;
+   unsigned vs=2,ls=2;
+   if(text_width(name,ls)+text_width(value,vs)+left+5>126)ls=1;
+   if(text_width(name,ls)+text_width(value,vs)+left+5>126)vs=1;
+   unsigned vx=126-text_width(value,vs);
+   text(b,left,y+(ls==1?3:1),name,ls);
+   text(b,vx,y+(vs==1?3:1),value,vs);
+   if(selected){
+    if(v->menu_edit)border(b,vx>1?vx-2:0,y,128-(vx>1?vx-2:0),13,false,0);
+    else for(unsigned yy=y;yy<y+13;yy++)for(unsigned xx=left-2;xx<128;xx++)b[yy/8][xx]^=(uint8_t)(1u<<(yy%8));
+   }
+  }
   return;
  }
  for(unsigned i=0;i<3;i++){
