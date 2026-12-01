@@ -154,12 +154,12 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  }
  if(v->menu){
   const char *names[]={"SQL DEFAULT","SQL TYPE","FREQ STEP","AUTO TIME","SYLLABIC TIME","TX TIMEOUT","TX POWER","CALIBRATE","CHANNELS","UART","DISPLAY"};
-  const char *times[]={"SETTLE","WINDOW","HANG","ZERO TIME"};
+  const char *times[]={"SETTLE","WINDOW","HANG","ZERO TIME","EVIDENCE"};
   const char *norms[]={"RSSI GAIN","RSSI OFFSET","NOISE GAIN","NOISE OFFSET","GLITCH GAIN","GLITCH OFFSET","VOICE GAIN","VOICE OFFSET"};
   if(v->menu>11)return;
   for(unsigned p=0;p<8;p++)memset(b[p],0,128);
   unsigned sublevel=v->submenu!=0, rows=sublevel?3:4;
-  unsigned total=sublevel?(v->menu==11?5:v->menu==10?2:v->menu==8?8:4):11;
+  unsigned total=sublevel?(v->menu==11?5:v->menu==10?2:v->menu==8?8:5):11;
   unsigned cursor=sublevel?v->submenu-1u:v->menu-1u;
   if(cursor>=total)return;
   unsigned first=cursor>=rows-1?cursor-rows+1:0;
@@ -170,7 +170,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
    bool selected=item==cursor;
   const char *name=names[m-1],*value=0;char buf[16];int32_t n=0;unsigned width=1;
   bool timing=m==4||m==5,syl=m==5;
-  if(sub && timing){name=times[sub-1];unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s};n=values[sub-1];width=4;}
+  if(sub && timing){name=times[sub-1];unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s,syl?v->syl_evidence:v->evidence};n=values[sub-1];width=4;}
   else if(sub&&m==8){name=norms[(sub-1)];n=(sub-1)%2?v->norm_offset[(sub-1)/2]:v->norm_gain[(sub-1)/2];width=4;}
   else if(m==11&&sub){static const char *dn[]={"LED MODE","SIGNAL LIGHT","LIGHT TIME","LED PULSE","LED CYCLE"};name=dn[sub-1];n=sub==1?v->led_mode:sub==2?v->signal_light:sub==3?v->light_time:sub==4?v->led_pulse:v->led_cycle;}
   else if(m==10&&sub){name=sub==1?"TELEMETRY":"BAUD RATE";n=sub==1?v->telemetry:v->baud_index;}
