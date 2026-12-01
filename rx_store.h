@@ -33,9 +33,11 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  t.settle_ms=tr_store_get(b+16,2);t.window_ms=tr_store_get(b+18,2);t.auto_hang_ms=tr_store_get(b+20,2);t.syl_hang_ms=tr_store_get(b+22,2);
  if(old){if(t.auto_hang_ms>1500)t.auto_hang_ms=1500;if(t.syl_hang_ms>1500)t.syl_hang_ms=1500;}
  t.syl_settle_ms=old?t.settle_ms:b[43];t.syl_window_ms=old?15:b[55];
- if(t.syl_settle_ms<5||t.syl_settle_ms>20||t.syl_window_ms<10||t.syl_window_ms>100)return false;
- if(t.settle_ms<5||t.settle_ms>20||t.window_ms<5||t.window_ms>100||t.auto_hang_ms<50||t.auto_hang_ms>1500||t.syl_hang_ms<50||t.syl_hang_ms>1500)return false;
+ if(t.syl_settle_ms<1||t.syl_settle_ms>20||t.syl_window_ms<10||t.syl_window_ms>100)return false;
+ if(t.settle_ms<1||t.settle_ms>20||t.window_ms<5||t.window_ms>100||t.auto_hang_ms<50||t.auto_hang_ms>1500||t.syl_hang_ms<50||t.syl_hang_ms>1500)return false;
  /* Normalize legacy 1 ms AUTO settings without discarding other saved data. */
+ if(t.settle_ms>10)t.settle_ms=10;
+ if(t.syl_settle_ms>10)t.syl_settle_ms=10;
  t.window_ms=t.window_ms<10?10:((t.window_ms+2)/5)*5;
  t.syl_window_ms=((t.syl_window_ms+2)/5)*5;
  for(unsigned i=0;i<3;i++){const uint8_t *p=b+24+i*12;uint32_t hz=tr_store_get(p+8,4);
