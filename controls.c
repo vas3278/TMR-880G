@@ -42,7 +42,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   bool timing=c->menu==4||c->menu==5, syl=c->menu==5;
   uint16_t *p=0; unsigned j=c->norm_item/2;
   int32_t value=0,lo=0,hi=0,step=1;
-  if(timing && c->submenu){unsigned i=c->submenu;p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);value=*p;step=i==3?25:i==2?5:1;lo=i==4?0:i==3?50:i==2?10:5;hi=i==4?60:i==3?1500:i==2?100:20;}
+  if(timing && c->submenu){unsigned i=c->submenu;p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);value=*p;step=i==3?25:i==2?5:1;lo=i==4?0:i==3?50:i==2?10:1;hi=i==4?60:i==3?1500:i==2?100:10;}
   else if(c->menu==8 && c->submenu){value=c->norm_item%2?s->norm_offset[j]:s->norm_gain[j];lo=c->norm_item%2?-9999:1;hi=9999;}
   else if(c->menu==1){value=s->sql_level;hi=9;}
   else if(c->menu==2){value=s->syl;hi=1;}
