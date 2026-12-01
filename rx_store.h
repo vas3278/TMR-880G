@@ -19,6 +19,9 @@ static inline void tr_store_encode(uint8_t b[64],const TrState *s,uint32_t seq){
  b[52]|=(s->syl_zero_s&1u)<<7;b[53]|=(s->syl_zero_s&2u)<<6;b[54]|=(s->syl_zero_s&4u)<<5;b[24]|=(s->syl_zero_s&56u)<<2;
  b[10]|=(uint8_t)((s->baud_index+1u)<<2)|(s->telemetry?2u:0u)|((s->led_mode+1u)<<5)|(s->signal_light?128u:0u);
  b[8]|=(s->light_time/5u)<<2;b[9]|=((s->led_pulse-40u)/10u+1u)<<4;b[11]|=(s->led_cycle-3u)<<2;
+ /* Evidence depth encoded in unused high nibble of modulation bytes. */
+ b[26]|=(uint8_t)((s->evidence>=4&&s->evidence<=16?s->evidence-3:7)<<4);
+ b[38]|=(uint8_t)((s->syl_evidence>=4&&s->syl_evidence<=16?s->syl_evidence-3:7)<<4);
  tr_store_put(b+60,4,tr_store_crc(b));
 }
 static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
@@ -46,6 +49,8 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  }
  t.tot_s=b[31]?b[31]:60;if(t.tot_s<15||t.tot_s>180||t.tot_s%15)return false;
  tr_set_step(s,tr_store_get(b+12,4));
+ s->evidence=(b[26]>>4)>=1&&(b[26]>>4)<=13?(b[26]>>4)+3:10;
+ s->syl_evidence=(b[38]>>4)>=1&&(b[38]>>4)<=13?(b[38]>>4)+3:10;
  s->auto_zero_s=t.auto_zero_s;s->syl_zero_s=t.syl_zero_s;s->settle_ms=t.settle_ms;s->window_ms=t.window_ms;s->auto_hang_ms=t.auto_hang_ms;s->syl_hang_ms=t.syl_hang_ms;s->syl_settle_ms=t.syl_settle_ms;s->syl_window_ms=t.syl_window_ms;s->tot_s=t.tot_s;
  for(unsigned i=0;i<3;i++){const uint8_t *p=b+24+i*12;TrSlot *v=&s->slot[i];uint32_t hz=tr_store_get(p+8,4);
  for(unsigned j=0;j<3;j++){unsigned k=p[4+j]&127u;const TrChannel *e=&s->plans[j].entries[k];v->channel[j]=k;v->profile[j]=(TrProfile){e->rx_hz,e->tx_hz,tr_voice_tx_allowed(j,e->tx_hz)};}
