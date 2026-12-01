@@ -19,5 +19,24 @@ int main(void){
  assert(tr082_sample(&a,3,90,75,85,701000));
  assert(tr082_sample(&a,3,90,75,85,702000)&&a.muted);
  assert(!tr082_sample(&a,3,90,75,85,722000));
+ /* A copied window does not create or extend speech confirmation. */
+ TrSql082 syl={0};
+ tr082_open(&syl,3,10,true,150,20,0,70,5,3,1000,&acc,&activity);
+ tr082_open(&syl,3,10,true,150,20,0,76,5,3,21000,&acc,&activity);
+ tr082_open(&syl,3,10,true,150,20,0,82,5,3,41000,&acc,&activity);
+ assert(activity&&syl.hits==2);
+ uint32_t until=syl.until,last=syl.last;
+ int prev=syl.prev;unsigned hits=syl.hits;
+ tr082_copy_window(&syl,10);
+ assert(syl.until==until&&syl.last==last&&syl.prev==prev&&syl.hits==hits);
+ assert(!tr082_syl(&syl,82,150,0,until));
+ /* Negative evidence is copied exactly, not turned into a positive vote. */
+ TrSql082 quiet={0};
+ for(unsigned i=0;i<20;i++)assert(!tr082_open(&quiet,3,4,false,100,75,85,0,0,0,i*20000u,&acc,&activity));
+ assert(quiet.used==4&&acc==0&&quiet.evidence[3]<0);
+ int8_t value=quiet.evidence[3];
+ tr082_copy_window(&quiet,4);assert(quiet.used==4&&quiet.evidence[3]==value);
+ tr082_copy_window(&quiet,4);assert(quiet.used==4);
+ TrSql082 empty={0};tr082_copy_window(&empty,10);assert(!empty.used&&!empty.copied);
  return 0;
 }
