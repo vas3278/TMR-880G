@@ -43,7 +43,7 @@ static inline bool tr082_open(TrSql082 *s,unsigned sql,unsigned depth,bool syl,f
  return d>=0&&acc>=5&&r>=floor;
 }
 static inline void tr082_start(TrSql082 *s,float r,uint32_t us){
- s->active=true;s->score=8;s->used=0;s->peak=r;s->peak_time=us;s->bad=s->good=s->muted=false;
+ s->active=true;s->score=8;s->peak=r;s->peak_time=us;s->bad=s->good=s->muted=false;
 }
 static inline bool tr082_hold_window(TrSql082 *s,bool syl,int da,int dv){
  if(!syl)return true;
