@@ -8,7 +8,7 @@
 typedef struct {
  int8_t evidence[16], score;
  uint8_t used,hits;
- bool valid,active,muted,bad,good;
+ bool valid,active,muted,bad,good,copied;
  int prev,pr;
  uint32_t last,until,bad_since,good_since,mute_since,peak_time;
  float peak;
@@ -24,6 +24,16 @@ static inline bool tr082_syl(TrSql082 *s,int af,int r,int range,uint32_t us){
  s->valid=true;s->prev=af;s->pr=r;s->last=us;
  return s->hits>=2&&(int32_t)(s->until-us)>0;
 }
+/* One synthetic window per interruption; never refresh AF confirmation. */
+static inline void tr082_copy_window(TrSql082 *s,unsigned depth){
+ if(!s->used||s->copied)return;
+ if(depth<4)depth=4;
+ if(depth>16)depth=16;
+ int8_t last=s->evidence[s->used-1];
+ if(s->used>=depth){memmove(s->evidence,s->evidence+s->used-depth+1,depth-1);s->used=(uint8_t)(depth-1);}
+ s->evidence[s->used++]=last;
+ s->copied=true;
+}
 static inline bool tr082_open(TrSql082 *s,unsigned sql,unsigned depth,bool syl,float r,float n,float g,int af,int da,int dv,uint32_t us,int *acc_out,bool *activity){
  float d=tr082_limit(sql)+fminf(15.f,fmaxf(0.f,(117.f-r)*1.25f))-n-.4f*(g-25.f);
  int b=d< -4?-4:d<0?-2:d<2?1:d<5?2:4;
@@ -37,6 +47,7 @@ static inline bool tr082_open(TrSql082 *s,unsigned sql,unsigned depth,bool syl,f
  if(depth>16)depth=16;
  if(s->used>=depth){memmove(s->evidence,s->evidence+s->used-depth+1,depth-1);s->used=(uint8_t)(depth-1);}
  s->evidence[s->used++]=(int8_t)b;
+ s->copied=false;
  int acc=0;for(unsigned j=0;j<s->used;j++){acc+=s->evidence[j];if(acc<0)acc=0;}
  *acc_out=acc;
  float floor=117.f-12.f*fminf(1.f,fmaxf(0.f,(acc-5)/8.f));
