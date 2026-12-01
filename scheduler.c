@@ -58,7 +58,12 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  /* Expire inactive histories after two nominal per-slot revisit periods. */
  unsigned enabled_count=0;for(unsigned j=0;j<3;j++)if(s->slot[j].rx_enabled&&tr_rx_frequency_valid(r->hz[j]))enabled_count++;
  uint32_t revisit=(uint32_t)(s->syl?s->syl_window_ms+s->syl_settle_ms:s->window_ms+s->settle_ms)*1000u*enabled_count;
- if(revisit)for(unsigned j=0;j<3;j++)if((int)j!=r->slot&&r->evidence_seen_valid[j]&&us-r->evidence_seen[j]>=2u*revisit){r->sql082[j]=(TrSql082){0};r->evidence_seen_valid[j]=false;}
+ if(revisit)for(unsigned j=0;j<3;j++)if((int)j!=r->slot&&r->evidence_seen_valid[j]){
+  uint32_t age=us-r->evidence_seen[j];
+  if(age>=2u*revisit){r->sql082[j]=(TrSql082){0};r->evidence_seen_valid[j]=false;}
+  else if(age>=revisit&&r->phase==TR_ACTIVE&&!tx_request&&s->tx_owner<0)
+   tr082_copy_window(&r->sql082[j],r->evidence_depth);
+ }
  if(tx_request||s->tx_owner>=0){r->history_dirty=true;if(r->slot>=0)stop(r,q,io,ms);return;}
  if(monitor<0||monitor>=3||!tr_rx_frequency_valid(r->hz[monitor]))monitor=-1;
  if(r->slot>=0&&r->level!=s->slot[r->slot].sql){stop(r,q,io,ms);r->scanned=0;r->zero_pending=false;}
