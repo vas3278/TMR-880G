@@ -7,8 +7,11 @@ press(&c,&s,KM,50);assert(c.menu_edit);press(&c,&s,KUP,50);assert(s.sql_level==3
 press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.sql_level==4&&!c.menu_edit);
 press(&c,&s,KDOWN,50);assert(c.menu==2);press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.syl);
 press(&c,&s,KDOWN,50);press(&c,&s,KDOWN,50);assert(c.menu==4);press(&c,&s,KM,50);assert(c.submenu==1);
-press(&c,&s,KDOWN,50);assert(c.submenu==2);press(&c,&s,KM,50);for(unsigned i=0;i<30;i++)press(&c,&s,KDOWN,50);assert(c.menu_value==10&&s.window_ms==15);press(&c,&s,KM,50);assert(s.window_ms==10);
-press(&c,&s,KM,50);for(unsigned i=0;i<30;i++)press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.window_ms==100&&s.syl_window_ms==15);
+press(&c,&s,KDOWN,50);assert(c.submenu==2);press(&c,&s,KM,50);for(unsigned i=0;i<30;i++)press(&c,&s,KDOWN,50);assert(c.menu_value==10&&s.window_ms==20);press(&c,&s,KM,50);assert(s.window_ms==10);
+press(&c,&s,KM,50);for(unsigned i=0;i<30;i++)press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.window_ms==100&&s.syl_window_ms==20);
+press(&c,&s,KDOWN,50);press(&c,&s,KDOWN,50);press(&c,&s,KDOWN,50);assert(c.submenu==5);
+press(&c,&s,KM,50);for(unsigned i=0;i<20;i++)press(&c,&s,KDOWN,50);assert(c.menu_value==4);press(&c,&s,KM,50);assert(s.evidence==4&&s.syl_evidence==10);
+press(&c,&s,KM,50);for(unsigned i=0;i<20;i++)press(&c,&s,KUP,50);assert(c.menu_value==16);press(&c,&s,KM,50);assert(s.evidence==16);
 press(&c,&s,KEXIT,50);assert(c.menu==4&&!c.submenu);press(&c,&s,KEXIT,50);assert(!c.menu);
 assert(press(&c,&s,KF,50)==EV_NONE);assert(press(&c,&s,KF,50)==EV_LIGHT);assert(!c.diagnostic);
 press(&c,&s,KF,50);t+=400;tr_controls_tick(&c,&s,KNONE,t);assert(c.diagnostic);
