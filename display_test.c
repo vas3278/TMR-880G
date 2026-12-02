@@ -1,4 +1,5 @@
 #include "display.h"
+#include "lcd_dirty.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,4 +24,8 @@ v.rx=1;tr_display(b,&v);FILE *f=fopen("/tmp/triple_display.bin","wb");assert(f);
  for(unsigned y=23;y<49;y++)for(unsigned x=0;x<64;x++)if(x>5&&x<63&&y!=36)assert(px(b,x,y)==px(c,x,y));
  v.menu_edit=false;v.submenu=5;v.submenu_top=2;tr_display(c,&v);
  for(unsigned y=8;y<22;y++)for(unsigned x=0;x<64;x++)assert(px(b,x,y)==px(c,x,y));
+ TrLcdDirty d={0};TrDisplayView w={0};assert(tr_lcd_view_changed(&d,&w));assert(!tr_lcd_view_changed(&d,&w));w.selected=1;assert(tr_lcd_view_changed(&d,&w));
+ uint8_t a0[128]={0},a1[7][128]={0},b0[128]={0},b1[7][128]={0};
+ assert(!tr_lcd_diff(a0,a1,b0,b1));a0[127]=1;a1[3][64]=128;a1[6][0]=1;
+ uint8_t mask=tr_lcd_diff(a0,a1,b0,b1);assert(mask==0x91);assert(tr_lcd_next(mask)==0);mask&=~1u;assert(tr_lcd_next(mask)==4);mask&=~16u;assert(tr_lcd_next(mask)==7);assert(tr_lcd_next(0)==8);
  puts("PASS display");}

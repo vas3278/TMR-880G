@@ -1,5 +1,6 @@
 #include "runtime_hw.h"
 #include "runtime.h"
+#include "lcd_dirty.h"
 #include "rx_store.h"
 #include "user_store.h"
 #include "driver/eeprom.h"
@@ -286,7 +287,7 @@ _Noreturn void TRIPLE_Run(void){
  mute(0,true);BK4819_SetupPowerAmplifier(0,0);BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE,false);BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE,true);
  const TrTxIO tx_io={&gTriple,tx_start,tx_active,tx_stop};
  uint32_t battery_ms=0;unsigned battery_index=0;
- const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool light_manual=false;uint32_t light_since=0,light_manual_since=0;unsigned page=8;uint8_t saved[64],pending[64],current[64];uint32_t dirty_since=0;tr_store_payload(saved,&gTriple,0);memcpy(pending,saved,64);
+ const TrRxIO io={mute,tune,sample,0,carrier};uint32_t last=probe.clock_us(probe.ctx),ms=0,rem=0,draw=0,keys=0;uint8_t raw=0;TrKey key=KNONE,candidate=KNONE;uint32_t key_since=0;bool light_manual=false;uint32_t light_since=0,light_manual_since=0;TrLcdDirty lcd={0};uint8_t old_status[128],old_frame[7][128];uint8_t saved[64],pending[64],current[64];uint32_t dirty_since=0;tr_store_payload(saved,&gTriple,0);memcpy(pending,saved,64);
  uint8_t previous_diag=TR_DIAG_OFF;
  for(;;){if(previous_diag!=gTriple.diag_mode){previous_diag=gTriple.diag_mode;memset(visit_valid,0,sizeof visit_valid);have_sample=have_a=false;
 #ifdef ENABLE_UART
@@ -334,8 +335,22 @@ _Noreturn void TRIPLE_Run(void){
  gBacklightCountdown_500ms=0;
  if(BACKLIGHT_GetBrightness()!=target)BACKLIGHT_SetBrightness(target);
  if(runtime.rx.phase==TR_IDLE || runtime.rx.phase==TR_ZERO || runtime.rx.phase==TR_MONITOR || (runtime.rx.phase==TR_ACTIVE && (uint32_t)(t-runtime.rx.window.start)<500u) || (runtime.rx.phase==TR_SETTLE && us-runtime.rx.since<2000u)){
- if(page==8 && ms-draw>=100u){draw=ms;uint32_t rt=gTriple.diag_mode==TR_DIAG_LEGACY?probe.clock_us(probe.ctx):0;TrDisplayView v;tr_runtime_view(&runtime,&gTriple,ms,gBatteryDisplayLevel,&v);tr_display_split(gStatusLine,gFrameBuffer,&v);page=0;if((gTriple.diag_mode==TR_DIAG_LEGACY))render_us=probe.clock_us(probe.ctx)-rt;}
- if(page<8){uint32_t lcd_start=gTriple.diag_mode==TR_DIAG_LEGACY?probe.clock_us(probe.ctx):0;if(page==0)ST7565_BlitStatusLine();else ST7565_BlitLine(page-1);page++;if((gTriple.diag_mode==TR_DIAG_LEGACY)){lcd_us=probe.clock_us(probe.ctx)-lcd_start;tr_timing_add(&tr_diag_lcd,lcd_us);} }
+ if(!lcd.pending && ms-draw>=100u){
+ draw=ms;uint32_t rt=gTriple.diag_mode==TR_DIAG_LEGACY?probe.clock_us(probe.ctx):0;
+ TrDisplayView v;tr_runtime_view(&runtime,&gTriple,ms,gBatteryDisplayLevel,&v);
+ /* Ignore invisible clocks and diagnostic fields in the ordinary view. */
+ if(!v.menu&&!v.channel_open&&!v.channel_list&&!v.station_control)v.ants_phase=0;
+ if(v.tx<0&&!v.menu)v.menu_blink=false;
+ if(!v.diagnostic){v.diag_age=v.diag_seq=0;v.diag_raw=(TrProbeSample){0};v.diag_count=0;v.diag_valid=false;v.diag_phase=0;}
+ bool first=!lcd.valid;
+ if(tr_lcd_view_changed(&lcd,&v)){
+  if(!first){memcpy(old_status,gStatusLine,128);memcpy(old_frame,gFrameBuffer,896);}
+  tr_display_split(gStatusLine,gFrameBuffer,&v);
+  lcd.pending=first?255u:tr_lcd_diff(gStatusLine,gFrameBuffer,old_status,old_frame);
+ }
+ if(gTriple.diag_mode==TR_DIAG_LEGACY)render_us=probe.clock_us(probe.ctx)-rt;
+}
+ if(lcd.pending){unsigned page=tr_lcd_next(lcd.pending);uint32_t lcd_start=gTriple.diag_mode==TR_DIAG_LEGACY?probe.clock_us(probe.ctx):0;if(page==0)ST7565_BlitStatusLine();else ST7565_BlitLine(page-1);lcd.pending&=(uint8_t)~(1u<<page);if((gTriple.diag_mode==TR_DIAG_LEGACY)){lcd_us=probe.clock_us(probe.ctx)-lcd_start;tr_timing_add(&tr_diag_lcd,lcd_us);} }
  }
  }
 }
