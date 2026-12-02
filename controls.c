@@ -38,7 +38,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    return EV_NONE;
   }
   
-  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->telemetry:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1)s->telemetry=c->menu_value!=0;else s->baud_index=c->menu_value;c->menu_edit=false;return EV_SAVE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?2:6;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=k==KUP?9:11;}return EV_NONE;}
+  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->telemetry:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1)s->telemetry=c->menu_value!=0;else s->baud_index=c->menu_value;c->menu_edit=false;return EV_SAVE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?2:7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=k==KUP?9:11;}return EV_NONE;}
   bool timing=c->menu==4||c->menu==5, syl=c->menu==5;
   uint16_t *p=0; unsigned j=c->norm_item/2;
   int32_t value=0,lo=0,hi=0,step=1;
