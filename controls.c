@@ -38,7 +38,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    return EV_NONE;
   }
   
-  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->telemetry:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1)s->telemetry=c->menu_value!=0;else s->baud_index=c->menu_value;c->menu_edit=false;return EV_SAVE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?2:7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=k==KUP?9:11;}return EV_NONE;}
+  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->diag_mode:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1){s->diag_mode=(uint8_t)c->menu_value;c->diagnostic=false;}else s->baud_index=c->menu_value;c->menu_edit=false;return EV_NONE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?4:7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=k==KUP?9:11;}return EV_NONE;}
   bool timing=c->menu==4||c->menu==5, syl=c->menu==5;
   uint16_t *p=0; unsigned j=c->norm_item/2;
   int32_t value=0,lo=0,hi=0,step=1;
@@ -113,7 +113,7 @@ static void menu_scroll(TrControls *c){
 static bool repeats(TrKey k){return k==KUP||k==KDOWN||k==K7||k==K9;}
 TrEvent tr_controls_tick(TrControls *c,TrState *s,TrKey key,uint32_t now){
  if(c->station_control){if(key!=KNONE)c->station_since=now;else if(now-c->station_since>=10000u){c->station_control=false;c->edit=0;}}
- if(c->f_pending && now-c->f_time>=350u){c->f_pending=false;if(!c->locked&&!c->menu&&!c->edit&&!c->channel_open)c->diagnostic=!c->diagnostic;}
+ if(c->f_pending && now-c->f_time>=350u){c->f_pending=false;if(!c->locked&&!c->menu&&!c->edit&&!c->channel_open)c->diagnostic=s->diag_mode==TR_DIAG_LEGACY&&!c->diagnostic;}
  if(s->tx_owner>=0){c->f_pending=false;c->edit=0;c->held=key;c->fired=true;return EV_NONE;}
  if(key!=c->held){TrKey old=c->held;bool fired=c->fired;c->held=key;c->since=now;c->repeat=now;c->fired=false; if(old!=KNONE){if(old==K0&&fired&&!c->station_control)return EV_MON_OFF;if(!fired){if(old==KF){if(c->f_pending){c->f_pending=false;return EV_LIGHT;}c->f_pending=true;c->f_time=now;return EV_NONE;}c->f_pending=false;TrEvent ev=action(c,s,old,false);menu_scroll(c);if(c->station_control)c->station_since=now;return ev;}}return EV_NONE;}
  if(key==KNONE)return EV_NONE;

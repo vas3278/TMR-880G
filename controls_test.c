@@ -14,6 +14,6 @@ press(&c,&s,KM,50);for(unsigned i=0;i<20;i++)press(&c,&s,KDOWN,50);assert(c.menu
 press(&c,&s,KM,50);for(unsigned i=0;i<20;i++)press(&c,&s,KUP,50);assert(c.menu_value==16);press(&c,&s,KM,50);assert(s.evidence==16);
 press(&c,&s,KEXIT,50);assert(c.menu==4&&!c.submenu&&!c.submenu_top&&c.menu_top==1);press(&c,&s,KEXIT,50);assert(!c.menu);
 assert(press(&c,&s,KF,50)==EV_NONE);assert(press(&c,&s,KF,50)==EV_LIGHT);assert(!c.diagnostic);
-press(&c,&s,KF,50);t+=400;tr_controls_tick(&c,&s,KNONE,t);assert(c.diagnostic);
+s.diag_mode=TR_DIAG_LEGACY;press(&c,&s,KF,50);t+=400;tr_controls_tick(&c,&s,KNONE,t);assert(c.diagnostic);
 press(&c,&s,KF,700);assert(c.locked);press(&c,&s,KF,700);assert(!c.locked);
-return 0;}
+tr_init(&s);tr_controls_init(&c);assert(s.diag_mode==TR_DIAG_OFF);c.menu=10;c.submenu=1;for(unsigned i=1;i<=4;i++){press(&c,&s,KM,50);press(&c,&s,KUP,50);assert(press(&c,&s,KM,50)==EV_NONE);assert(s.diag_mode==i%4);assert(!c.diagnostic);}return 0;}

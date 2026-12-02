@@ -17,7 +17,9 @@ static inline void tr_store_payload(uint8_t b[64],const TrState *s,uint32_t seq)
  b[31]=(uint8_t)s->tot_s;b[43]=s->syl_settle_ms;b[55]=s->syl_window_ms; /* zero timers encoded in unused high bits of channel bytes */
  b[28]|=(s->auto_zero_s&1u)<<7;b[29]|=(s->auto_zero_s&2u)<<6;b[30]|=(s->auto_zero_s&4u)<<5;b[40]|=(s->auto_zero_s&8u)<<4;b[41]|=(s->auto_zero_s&16u)<<3;b[42]|=(s->auto_zero_s&32u)<<2;
  b[52]|=(s->syl_zero_s&1u)<<7;b[53]|=(s->syl_zero_s&2u)<<6;b[54]|=(s->syl_zero_s&4u)<<5;b[24]|=(s->syl_zero_s&56u)<<2;
- b[10]|=(uint8_t)((s->baud_index+1u)<<2)|(s->telemetry?2u:0u)|((s->led_mode+1u)<<5)|(s->signal_light?128u:0u);
+ b[10]|=(uint8_t)((s->baud_index+1u)<<2)|((s->diag_mode&1u)<<1)|((s->led_mode+1u)<<5)|(s->signal_light?128u:0u);
+ /* Second diagnostic bit uses unused bit 2 of VRS C direct modulation. */
+ b[50]|=(s->diag_mode&2u)<<1;
  b[8]|=(s->light_time/5u)<<2;b[9]|=((s->led_pulse-40u)/10u+1u)<<4;b[11]|=(s->led_cycle-3u)<<2;
  /* Evidence depth encoded in unused high nibble of modulation bytes. */
  b[26]|=(uint8_t)((s->evidence>=4&&s->evidence<=16?s->evidence-3:7)<<4);
@@ -59,6 +61,6 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  for(unsigned j=0;j<3;j++){unsigned k=p[4+j]&127u;const TrChannel *e=&s->plans[j].entries[k];v->channel[j]=k;v->profile[j]=(TrProfile){e->rx_hz,e->tx_hz,tr_voice_tx_allowed(j,e->tx_hz)};}
  v->mode=p[0]&3u;v->sql=(p[1]&64u)?((p[1]>>2)&15u):b[9]&15u;v->last_ship=p[1]&3u;v->direct_mod=p[2]&3u;v->rx_enabled=p[3]&1u;v->user_index=(p[3]>>1)?(p[3]>>1)-1u:255u;v->profile[TR_DIRECT]=(TrProfile){hz,hz,hz!=0&&v->direct_mod!=TR_AM};
  }
- s->selected=b[8]&3u;s->sql_level=b[9]&15u;s->light_time=(b[8]>>2)?(b[8]>>2)*5u:20u;s->led_pulse=(b[9]>>4)?30u+(b[9]>>4)*10u:60u;s->led_cycle=(b[11]>>2)?3u+(b[11]>>2):4u;s->syl=b[10]&1u;s->telemetry=(b[10]&2u)!=0;s->baud_index=((b[10]>>2)&7u)?((b[10]>>2)&7u)-1u:4u;s->led_mode=((b[10]>>5)&3u)?((b[10]>>5)&3u)-1u:2u;s->signal_light=((b[10]>>5)&3u)?(b[10]&128u)!=0:true;s->power=s->default_power=b[11]&3u;return true;
+ s->selected=b[8]&3u;s->sql_level=b[9]&15u;s->light_time=(b[8]>>2)?(b[8]>>2)*5u:20u;s->led_pulse=(b[9]>>4)?30u+(b[9]>>4)*10u:60u;s->led_cycle=(b[11]>>2)?3u+(b[11]>>2):4u;s->syl=b[10]&1u;s->diag_mode=((b[10]>>1)&1u)|((b[50]>>1)&2u);s->baud_index=((b[10]>>2)&7u)?((b[10]>>2)&7u)-1u:4u;s->led_mode=((b[10]>>5)&3u)?((b[10]>>5)&3u)-1u:2u;s->signal_light=((b[10]>>5)&3u)?(b[10]&128u)!=0:true;s->power=s->default_power=b[11]&3u;return true;
 }
 #endif

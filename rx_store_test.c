@@ -21,5 +21,6 @@ int main(void){
  for(unsigned i=0;i<7;i++){a.window_ms=20;a.baud_index=i;tr_store_encode(data,&a,47);assert(tr_store_decode(data,&b)&&b.baud_index==i);}
  assert(tr_uart_baud(6)==460800u);
  tr_store_payload(out,&a,47);assert(!memcmp(data,out,60));assert(tr_store_get(out+60,4)==0);
+ for(unsigned i=0;i<4;i++){a.diag_mode=i;tr_store_encode(data,&a,48);assert(tr_store_decode(data,&b)&&b.diag_mode==i&&b.baud_index==6);}
  return 0;
 }

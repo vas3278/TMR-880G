@@ -183,7 +183,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
    for(unsigned x=5;x<61;x++)pixel(b,x,18);
    for(unsigned k=0;k<3&&top+k<total;k++){
     unsigned item=top+k+1,y=22+k*14;
-    const char *label=m==8?short_norms[item-1]:m==11?short_display[item-1]:m==10?(item==1?"TELEMETRY":"BAUD RATE"):short_times[item-1];
+    const char *label=m==8?short_norms[item-1]:m==11?short_display[item-1]:m==10?(item==1?"DIAG MODE":"BAUD RATE"):short_times[item-1];
     char index[2]={(char)('0'+item),0};
     text(b,7,y+4,index,1);text(b,17,y+4,label,1);
     if(item==sub&&!v->menu_edit)border(b,5,y,59,14,true,v->ants_phase);
@@ -194,7 +194,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(sub && timing){name=times[sub-1];unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s,syl?v->syl_evidence:v->evidence};n=values[sub-1];width=4;}
   else if(sub&&m==8){name=norms[(sub-1)];n=(sub-1)%2?v->norm_offset[(sub-1)/2]:v->norm_gain[(sub-1)/2];width=4;}
   else if(m==11&&sub){static const char *dn[]={"LED MODE","SIGNAL LIGHT","LIGHT TIME","LED PULSE","LED CYCLE"};name=dn[sub-1];n=sub==1?v->led_mode:sub==2?v->signal_light:sub==3?v->light_time:sub==4?v->led_pulse:v->led_cycle;}
-  else if(m==10&&sub){name=sub==1?"TELEMETRY":"BAUD RATE";n=sub==1?v->telemetry:v->baud_index;}
+  else if(m==10&&sub){name=sub==1?"DIAG MODE":"BAUD RATE";n=sub==1?v->diag_mode:v->baud_index;}
   else if(timing||m>=8)value="OPEN";
   else if(m==1)n=v->sql_default;
   else if(m==2)n=v->syl;
@@ -203,7 +203,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   else if(m==7)n=v->default_power;
   if(v->menu_edit)n=v->menu_value;
   if(m==11&&sub){static const char *modes[]={"OFF","NORMAL","CODE"};if(sub==1)value=modes[n>=0&&n<3?n:0];else if(sub==2)value=n?"ON":"OFF";}
-  else if(m==10&&sub){if(sub==1)value=n?"ON":"OFF";else n=tr_uart_baud((unsigned)n);}
+  else if(m==10&&sub){if(sub==1){static const char *modes[]={"OFF","LEGACY","WINDOWS","TIMING"};value=modes[(unsigned)n<4u?(unsigned)n:0u];}else n=tr_uart_baud((unsigned)n);}
   if(!sub&&m==2)value=n?"SYLLABIC":"AUTO";
   if(!sub&&m==7)value=n==2?"HIGH":n==1?"MID":"LOW";
   if(!sub&&m==3){static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};n=steps[n>=0&&n<8?n:0];}
@@ -258,6 +258,6 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
 void tr_display(uint8_t b[8][128],const TrDisplayView *v){uint8_t *pages[8];for(unsigned i=0;i<8;i++)pages[i]=b[i];render(pages,v);}
 void tr_display_split(uint8_t status[128],uint8_t frame[7][128],const TrDisplayView *v){uint8_t *pages[8]={status};for(unsigned i=1;i<8;i++)pages[i]=frame[i-1];render(pages,v);}
 void tr_display_view(TrDisplayView *v,const TrState *s,const TrSquelch q[3],uint32_t now,int rx,int tx,unsigned battery){
- memset(v,0,sizeof *v);v->telemetry=s->telemetry;v->led_mode=s->led_mode;v->light_time=s->light_time;v->led_pulse=s->led_pulse;v->led_cycle=s->led_cycle;v->signal_light=s->signal_light;v->baud_index=s->baud_index;v->selected=s->selected;v->sql_default=s->sql_level;v->auto_zero_s=s->auto_zero_s;v->syl_zero_s=s->syl_zero_s;v->syl=s->syl;v->power=s->power;v->rx=rx;v->tx=tx;v->battery=battery>4?4:battery;
+ memset(v,0,sizeof *v);v->diag_mode=s->diag_mode;v->led_mode=s->led_mode;v->light_time=s->light_time;v->led_pulse=s->led_pulse;v->led_cycle=s->led_cycle;v->signal_light=s->signal_light;v->baud_index=s->baud_index;v->selected=s->selected;v->sql_default=s->sql_level;v->auto_zero_s=s->auto_zero_s;v->syl_zero_s=s->syl_zero_s;v->syl=s->syl;v->power=s->power;v->rx=rx;v->tx=tx;v->battery=battery>4?4:battery;
  for(unsigned i=0;i<3;i++){const TrSlot *a=&s->slot[i];TrDisplayRow *r=&v->row[i];r->mode=a->mode;r->mod=tr_mod(a);if(a->mode==TR_MEMORY){memcpy(r->name,a->user.name,9);r->rx_type=a->user.rx_type;r->rx_code=a->user.rx_code;r->tx_type=a->user.tx_type;r->tx_code=a->user.tx_code;r->roger=a->user.roger;}r->channel=a->mode<3&&a->channel[a->mode]<s->plans[a->mode].count?s->plans[a->mode].entries[a->channel[a->mode]].number:0;r->hz=a->profile[a->mode].rx_hz;r->tx_hz=a->profile[a->mode].tx_hz;r->sql_level=a->sql;r->enabled=a->rx_enabled;r->age=tr_sq_age(&q[i],now);r->signal=q[i].signal&&now-q[i].last_signal_ms<3000u;r->strength=q[i].strength;}
 }
