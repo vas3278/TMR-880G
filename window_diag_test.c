@@ -9,5 +9,6 @@ int main(void){
  tr_wd_sample(&d,(TrProbeSample){0},0,false,2499,0);assert(d.len==20&&d.samples[15]==255&&d.samples[16]==208&&d.samples[17]==7);
  tr_wd_end(&d,2499,1,0,0);assert(!d.capture&&!d.len);
  unsigned head=d.head;uint8_t p[255]={0};assert(tr_wd_packet(&d,4,p,255));assert(!tr_wd_packet(&d,4,p,255));assert(d.drops==1&&d.head==((head+265)&511));
+ TrWindowDiag e={0};tr_wd_event(&e,0x12345678,2,WD_MUTE);assert(e.head==16&&e.ring[2]==4&&e.ring[3]==6&&e.ring[8]==0x78&&e.ring[12]==2&&e.ring[13]==WD_MUTE);
  return 0;
 }

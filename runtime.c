@@ -22,6 +22,7 @@ TrEvent tr_runtime_tick_tx(TrRuntime *r,TrState *s,const TrRxIO *rx,const TrTxIO
  r->tx.tot_s=s->tot_s;
  if(r->tx.phase==TX_RX&&request>=0&&request<TR_COUNT)r->tx.roger_mode=s->slot[request].mode==TR_MEMORY?s->slot[request].user.roger:0;
  tr_tx_tick(&r->tx,tx,request,s->power,inhibit||raw>7||((r->tx.phase==TX_ACTIVE||r->tx.phase==TX_ROGER)&&request<0&&raw!=0),ms);
+ if(r->rx.windows_diag){uint8_t phase=r->tx.phase,owner=(uint8_t)(r->tx.owner+1);if(phase!=r->rx.wd_tx_phase||owner!=r->rx.wd_tx_owner){tr_wd_event(&r->rx.wd,us,owner?owner-1:255,WD_TX_PHASE_BASE+phase);r->rx.wd_tx_phase=phase;r->rx.wd_tx_owner=owner;}}
  if(s->diag_mode==TR_DIAG_LEGACY && r->keys.diagnostic && r->tx.phase==TX_ACTIVE && r->tx.owner>=0 && r->tx.owner<TR_COUNT)s->selected=(uint8_t)r->tx.owner;
  if(r->tx.phase==TX_FAULT){tr_ptt_tick(&r->ptt,&r->keys,s,0xff,true);}
  if(busy)return EV_NONE;

@@ -5,6 +5,10 @@
 /* W83: magic(2), type(1), payload length(1), seq(2), drops(2), payload, CRC16(2).
  * Ring stores whole records or drops whole records, never blocks acquisition. */
 #define TR_WD_RING 512u
+enum { WD_COPY=1, WD_EXPIRE, WD_RESET, WD_CONFIG, WD_DISABLE, WD_TX_REQUEST,
+ WD_TX_RELEASE, WD_TUNE, WD_TUNE_FAIL, WD_MONITOR, WD_ZERO, WD_OPEN,
+ WD_CLOSE, WD_MUTE, WD_UNMUTE, WD_WATCHDOG, WD_TONE_WAIT, WD_TONE_LOST,
+ WD_TONE_TIMEOUT, WD_HANG, WD_HANG_CANCEL, WD_TX_PHASE_BASE=32 };
 typedef struct {uint8_t ring[TR_WD_RING],samples[96];uint16_t head,tail,seq,drops;uint8_t len,count;uint32_t prev;bool capture;} TrWindowDiag;
 static inline void tr_wd_put(uint8_t *p,uint32_t v,unsigned n){for(unsigned i=0;i<n;i++)p[i]=(uint8_t)(v>>(i*8));}
 static inline uint16_t tr_wd_crc(uint16_t c,uint8_t b){c^=(uint16_t)b<<8;for(unsigned i=0;i<8;i++)c=(uint16_t)((c<<1)^((c&0x8000u)?0x1021u:0));return c;}
