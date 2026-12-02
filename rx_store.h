@@ -6,7 +6,7 @@
 static inline void tr_store_put(uint8_t *b,unsigned n,uint32_t v){for(unsigned i=0;i<n;i++)b[i]=(uint8_t)(v>>(8*i));}
 static inline uint32_t tr_store_get(const uint8_t *b,unsigned n){uint32_t v=0;for(unsigned i=0;i<n;i++)v|=(uint32_t)b[i]<<(8*i);return v;}
 static inline uint32_t tr_store_crc(const uint8_t *b){uint32_t c=~0u;for(unsigned i=0;i<60;i++){c^=b[i];for(unsigned j=0;j<8;j++)c=(c>>1)^((0u-(c&1u))&0xedb88320u);}return ~c;}
-static inline void tr_store_encode(uint8_t b[64],const TrState *s,uint32_t seq){
+static inline void tr_store_payload(uint8_t b[64],const TrState *s,uint32_t seq){
  memset(b,0,64);tr_store_put(b,4,0x34585254u);tr_store_put(b+4,4,seq);
  b[8]=s->selected;b[9]=s->sql_level;b[10]=s->syl;b[11]=s->default_power;
  tr_store_put(b+12,4,s->slot[0].step_hz);
@@ -22,6 +22,9 @@ static inline void tr_store_encode(uint8_t b[64],const TrState *s,uint32_t seq){
  /* Evidence depth encoded in unused high nibble of modulation bytes. */
  b[26]|=(uint8_t)((s->evidence>=4&&s->evidence<=16?s->evidence-3:7)<<4);
  b[38]|=(uint8_t)((s->syl_evidence>=4&&s->syl_evidence<=16?s->syl_evidence-3:7)<<4);
+}
+static inline void tr_store_encode(uint8_t b[64],const TrState *s,uint32_t seq){
+ tr_store_payload(b,s,seq);
  tr_store_put(b+60,4,tr_store_crc(b));
 }
 static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
