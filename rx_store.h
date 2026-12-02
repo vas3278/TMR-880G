@@ -30,7 +30,7 @@ static inline void tr_store_encode(uint8_t b[64],const TrState *s,uint32_t seq){
 static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  bool newest=tr_store_get(b,4)==0x33585254u||tr_store_get(b,4)==0x34585254u;
  bool old=tr_store_get(b,4)==0x31585254u;
- if((!newest&&!old&&tr_store_get(b,4)!=0x32585254u)||tr_store_get(b+60,4)!=tr_store_crc(b)||(b[8]&3u)>=3||(b[9]&15u)>9||(b[8]>>2)>24||(b[9]>>4)>9||(b[11]>>2)>9||((b[10]>>2)&7u)>6||(b[11]&3u)>TR_HIGH)return false;
+ if((!newest&&!old&&tr_store_get(b,4)!=0x32585254u)||tr_store_get(b+60,4)!=tr_store_crc(b)||(b[8]&3u)>=3||(b[9]&15u)>9||(b[8]>>2)>24||(b[9]>>4)>9||(b[11]>>2)>9||(b[11]&3u)>TR_HIGH)return false;
  struct {unsigned auto_zero_s,syl_zero_s,settle_ms,window_ms,auto_hang_ms,syl_hang_ms,syl_settle_ms,syl_window_ms,tot_s;} t;
  t.auto_zero_s=newest?((b[28]>>7)|((b[29]>>6)&2)|((b[30]>>5)&4)|((b[40]>>4)&8)|((b[41]>>3)&16)|((b[42]>>2)&32)):5;
  t.syl_zero_s=newest?((b[52]>>7)|((b[53]>>6)&2)|((b[54]>>5)&4)|((b[24]>>2)&56)):5;
