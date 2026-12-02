@@ -17,7 +17,7 @@ typedef enum { TR_FMN, TR_FMW, TR_AM } TrMod;
 typedef struct { uint32_t rx_hz, tx_hz; bool tx_allowed; } TrProfile;
 typedef struct { TrMode mode, last_ship; TrProfile profile[5]; TrUserChannel user; uint8_t user_index; TrMod direct_mod; bool rx_enabled; uint8_t sql; uint16_t channel[3]; uint32_t step_hz; } TrSlot;
 typedef enum { TR_LOW, TR_MID, TR_HIGH } TrPower;
-static inline uint32_t tr_uart_baud(unsigned i){static const uint32_t rates[]={9600,19200,38400,57600,115200,230400};return rates[i<6?i:4];}
+static inline uint32_t tr_uart_baud(unsigned i){static const uint32_t rates[]={9600,19200,38400,57600,115200,230400,460800};return rates[i<7?i:4];}
 typedef struct { bool telemetry,signal_light; uint8_t baud_index,led_mode,light_time,led_pulse,led_cycle; TrUserChannel users[TR_USER_MAX]; uint8_t user_count; TrSlot slot[TR_COUNT]; uint16_t norm_gain[4]; int16_t norm_offset[4]; uint8_t selected, cursor; bool syl; int8_t tx_owner; TrPlan plans[3]; uint8_t sql_level; TrPower power, default_power; uint16_t evidence,syl_evidence,settle_ms, window_ms, syl_settle_ms, syl_window_ms, auto_hang_ms, syl_hang_ms, tot_s, auto_zero_s, syl_zero_s; } TrState;
 void tr_user_sort(TrState *s);
 bool tr_user_delete(TrState *s,unsigned index);
