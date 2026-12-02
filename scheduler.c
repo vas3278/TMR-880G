@@ -85,7 +85,16 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
  r->trace_af_total=r->af_total;r->trace_af_samples=r->af_samples;r->trace_af_lo=r->af_samples?r->af_lo:0;r->trace_af_hi=r->af_hi;r->trace_af_last=r->af_current;
  r->trace_seq++;r->trace_slot=i;r->trace_count=r->window.count;r->trace_flags=valid?1:0;r->trace_features=(TrFastFeatures){0};r->trace_acc=0;
  bool pass=valid&&model_open(r,(unsigned)i,level?level:3,s->syl,us);
- if(!valid){r->carrier_hits[i]=0;r->sql082[i]=(TrSql082){0};r->evidence_seen_valid[i]=false;}
+ if(!valid){
+  r->carrier_hits[i]=0;r->evidence_seen_valid[i]=false;
+  if(r->phase==TR_ACTIVE){
+   /* Invalid window is not negative speech evidence. Preserve live hold/mute state;
+    * the sample watchdog still terminates prolonged loss of acquisition. */
+   TrSql082 *m=&r->sql082[i];m->used=0;m->copied=false;m->valid=false;m->hits=0;m->until=0;
+   begin(r,us);return;
+  }
+  r->sql082[i]=(TrSql082){0};
+ }
  if(r->tone_type[i]){
   bool carrier=(r->trace_flags&8u)!=0;
   if(!r->tone_match){
