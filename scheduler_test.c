@@ -21,4 +21,21 @@ static void invalid_active_window(void){
  m.fail=true;for(unsigned end=t+40;t<end;t++)tick(&r,&s,q,&io,t,-1,false);
  assert(r.phase!=TR_ACTIVE&&m.muted);
 }
-int main(void){invalid_active_window();TrState s;tr_init(&s);s.telemetry=true;s.window_ms=10;s.syl_window_ms=50;TrScheduler r;tr_sched_init(&r);TrSquelch q[3]={0};Mock m={0};TrRxIO io={mute,tune,sample,&m,carrier};for(unsigned i=0;i<3;i++){tr_select(&s,i);assert(tr_direct_commit(&s,145000000+i*25000));}for(unsigned t=0;t<600;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.tunes>=27&&q[0].signal&&!q[0].history&&m.muted);for(unsigned i=0;i<3;i++)assert(r.detector[i].history.count>=8);s.syl=true;m.speech=true;for(unsigned t=600;t<850;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE&&!m.muted);int i=r.slot;unsigned n=r.detector[i].history.count;assert(n>0);tick(&r,&s,q,&io,850,-1,false);assert(r.slot==i);tick(&r,&s,q,&io,851,-1,true);s.syl=false;assert(m.muted&&q[i].history);tick(&r,&s,q,&io,860,1,false);tick(&r,&s,q,&io,870,1,false);assert(r.phase==TR_MONITOR&&!m.muted);uint32_t old=q[1].last_rx_end_ms;tick(&r,&s,q,&io,871,-1,false);assert(m.muted&&q[1].last_rx_end_ms==old);for(unsigned t=872;t<1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE);m.fail=true;for(unsigned t=1000;t<1040;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.muted);m.fail=false;m.speech=false;s.slot[2].sql=0;s.auto_zero_s=1;unsigned t=1040;for(;t<1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted&&r.slot==2);unsigned opened=r.since/1000;for(;t<opened+1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);tick(&r,&s,q,&io,t++,-1,false);assert(m.muted&&r.phase!=TR_ZERO);for(;t<opened+1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);s.slot[2].sql=3;tick(&r,&s,q,&io,t,-1,false);assert(m.muted);return 0;}
+static void diagnostic_equivalence(void){
+ TrState a,b;tr_init(&a);tr_init(&b);b.telemetry=true;
+ TrScheduler x,y;tr_sched_init(&x);tr_sched_init(&y);
+ TrSquelch q[3]={0},p[3]={0};Mock m={0},n={0};
+ TrRxIO io={mute,tune,sample,&m,carrier},jo={mute,tune,sample,&n,carrier};
+ for(unsigned i=0;i<3;i++){tr_select(&a,i);tr_select(&b,i);assert(tr_direct_commit(&a,145000000+i*25000));assert(tr_direct_commit(&b,145000000+i*25000));}
+ for(unsigned t=0;t<2000;t++){
+  m.speech=n.speech=(t/170)%2!=0;
+  a.syl=b.syl=t>=1000;
+  b.telemetry=(t/250)%2==0;
+  tick(&x,&a,q,&io,t,-1,false);tick(&y,&b,p,&jo,t,-1,false);
+  assert(x.phase==y.phase&&x.slot==y.slot&&m.muted==n.muted&&m.tunes==n.tunes);
+  for(unsigned i=0;i<3;i++){assert(q[i].open==p[i].open);assert(x.sql082[i].used==y.sql082[i].used);assert(x.sql082[i].score==y.sql082[i].score);}
+  assert(x.trace_seq==0);
+  for(unsigned i=0;i<3;i++)assert(x.detector[i].history.count==0);
+ }
+}
+int main(void){diagnostic_equivalence();invalid_active_window();TrState s;tr_init(&s);s.telemetry=true;s.window_ms=10;s.syl_window_ms=50;TrScheduler r;tr_sched_init(&r);TrSquelch q[3]={0};Mock m={0};TrRxIO io={mute,tune,sample,&m,carrier};for(unsigned i=0;i<3;i++){tr_select(&s,i);assert(tr_direct_commit(&s,145000000+i*25000));}for(unsigned t=0;t<600;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.tunes>=27&&q[0].signal&&!q[0].history&&m.muted);for(unsigned i=0;i<3;i++)assert(r.detector[i].history.count>=8);s.syl=true;m.speech=true;for(unsigned t=600;t<850;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE&&!m.muted);int i=r.slot;unsigned n=r.detector[i].history.count;assert(n>0);tick(&r,&s,q,&io,850,-1,false);assert(r.slot==i);tick(&r,&s,q,&io,851,-1,true);s.syl=false;assert(m.muted&&q[i].history);tick(&r,&s,q,&io,860,1,false);tick(&r,&s,q,&io,870,1,false);assert(r.phase==TR_MONITOR&&!m.muted);uint32_t old=q[1].last_rx_end_ms;tick(&r,&s,q,&io,871,-1,false);assert(m.muted&&q[1].last_rx_end_ms==old);for(unsigned t=872;t<1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE);m.fail=true;for(unsigned t=1000;t<1040;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.muted);m.fail=false;m.speech=false;s.slot[2].sql=0;s.auto_zero_s=1;unsigned t=1040;for(;t<1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted&&r.slot==2);unsigned opened=r.since/1000;for(;t<opened+1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);tick(&r,&s,q,&io,t++,-1,false);assert(m.muted&&r.phase!=TR_ZERO);for(;t<opened+1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);s.slot[2].sql=3;tick(&r,&s,q,&io,t,-1,false);assert(m.muted);return 0;}
