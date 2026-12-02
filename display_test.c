@@ -1,6 +1,31 @@
 #include "display.h"
+#include "lcd_dirty.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 static unsigned px(uint8_t b[8][128],unsigned x,unsigned y){return (b[y/8][x]>>(y%8))&1;}
-int main(void){uint8_t b[8][128],c[8][128];TrDisplayView v={.row={{.mode=TR_MARINE,.channel=72,.sql_level=3,.enabled=true,.age=12,.signal=true,.strength=80},{.mode=TR_RIVER,.channel=5,.sql_level=5,.enabled=true,.age=-1},{.mode=TR_DIRECT,.hz=145512500,.sql_level=2,.enabled=false,.age=47}},.selected=0,.rx=-1,.tx=-1,.battery=4};tr_display(b,&v);uint8_t status[128],frame[7][128];tr_display_split(status,frame,&v);assert(!memcmp(status,b[0],128));assert(!memcmp(frame,b[1],896));for(unsigned x=0;x<128;x++){assert(px(b,x,8));assert(px(b,x,25));}v.rx=0;tr_display(c,&v);for(unsigned x=0;x<128;x++){assert(!px(c,x,8));assert(!px(c,x,25));}for(unsigned y=0;y<64;y++)for(unsigned x=0;x<128;x++)if(y<8||y>=26)assert(px(b,x,y)==px(c,x,y));v.rx=-1;v.syl=true;tr_display(c,&v);assert(memcmp(b,c,128));assert(!memcmp(b[1],c[1],896));v.syl=false;v.rx=1;tr_display(b,&v);FILE *f=fopen("/tmp/triple_display.bin","wb");assert(f);assert(fwrite(b,1,sizeof b,f)==sizeof b);fclose(f);TrState s;TrSquelch q[3]={0};tr_init(&s);q[0].history=true;q[0].last_rx_end_ms=100;tr_display_view(&v,&s,q,60100,-1,-1,4);assert(v.row[0].age==1);puts("PASS display");}
+int main(void){uint8_t b[8][128],c[8][128];TrDisplayView v={.row={{.mode=TR_MARINE,.channel=72,.sql_level=3,.enabled=true,.age=12,.signal=true,.strength=80},{.mode=TR_RIVER,.channel=5,.sql_level=5,.enabled=true,.age=-1},{.mode=TR_DIRECT,.hz=145512500,.sql_level=2,.enabled=false,.age=47}},.selected=0,.rx=-1,.tx=-1,.battery=4};tr_display(b,&v);uint8_t status[128],frame[7][128];tr_display_split(status,frame,&v);assert(!memcmp(status,b[0],128));assert(!memcmp(frame,b[1],896));for(unsigned x=0;x<128;x++){assert(px(b,x,8));assert(px(b,x,25));}v.rx=0;tr_display(c,&v);for(unsigned x=0;x<128;x++){assert(!px(c,x,8));assert(!px(c,x,25));}for(unsigned y=0;y<64;y++)for(unsigned x=0;x<128;x++)if(y<8||y>=26)assert(px(b,x,y)==px(c,x,y));v.rx=-1;v.syl=true;tr_display(c,&v);assert(memcmp(b,c,128));assert(!memcmp(b[1],c[1],896));v.syl=false;v.menu_blink=false;tr_display(b,&v);v.menu_blink=true;tr_display(c,&v);assert(!memcmp(b,c,sizeof b));
+/* Carrier alone must not blink; C remains visible when tone is pending. */
+v.row[0].tone_pending=true;tr_display(c,&v);assert(memcmp(b,c,sizeof b));memcpy(b,c,sizeof b);v.menu_blink=false;tr_display(c,&v);assert(!memcmp(b,c,sizeof b));v.row[0].tone_pending=false;
+v.rx=1;tr_display(b,&v);FILE *f=fopen("/tmp/triple_display.bin","wb");assert(f);assert(fwrite(b,1,sizeof b,f)==sizeof b);fclose(f);TrState s;TrSquelch q[3]={0};tr_init(&s);q[0].history=true;q[0].last_rx_end_ms=100;tr_display_view(&v,&s,q,60100,-1,-1,4);assert(v.row[0].age==1);/* Two-column menu: fixed status, divider, parent and three child rows. */
+ v=(TrDisplayView){.menu=4,.menu_top=1,.rx=-1,.tx=-1,.settle_ms=2,.window_ms=20,.auto_hang_ms=150,.evidence=10};
+ tr_display(b,&v);
+ for(unsigned y=8;y<64;y++)assert(px(b,64,y));
+ v.submenu=1;tr_display(c,&v);
+ assert(!memcmp(b[0],c[0],128));
+ for(unsigned y=8;y<64;y++)assert(px(c,64,y));
+ for(unsigned x=5;x<61;x++)assert(px(c,x,18));
+ memcpy(b,c,sizeof b);
+ v.submenu=2;tr_display(c,&v);
+ for(unsigned y=8;y<22;y++)for(unsigned x=0;x<64;x++)assert(px(b,x,y)==px(c,x,y));
+ assert(memcmp(b,c,sizeof b));
+ memcpy(b,c,sizeof b);v.menu_edit=true;v.menu_value=25;tr_display(c,&v);
+ assert(memcmp(b,c,sizeof b));
+ for(unsigned y=23;y<49;y++)for(unsigned x=0;x<64;x++)if(x>5&&x<63&&y!=36)assert(px(b,x,y)==px(c,x,y));
+ v.menu_edit=false;v.submenu=5;v.submenu_top=2;tr_display(c,&v);
+ for(unsigned y=8;y<22;y++)for(unsigned x=0;x<64;x++)assert(px(b,x,y)==px(c,x,y));
+ TrLcdDirty d={0};TrDisplayView w={0};assert(tr_lcd_view_changed(&d,&w));assert(!tr_lcd_view_changed(&d,&w));w.selected=1;assert(tr_lcd_view_changed(&d,&w));
+ uint8_t a0[128]={0},a1[7][128]={0},b0[128]={0},b1[7][128]={0};
+ assert(!tr_lcd_diff(a0,a1,b0,b1));a0[127]=1;a1[3][64]=128;a1[6][0]=1;
+ uint8_t mask=tr_lcd_diff(a0,a1,b0,b1);assert(mask==0x91);assert(tr_lcd_next(mask)==0);mask&=~1u;assert(tr_lcd_next(mask)==4);mask&=~16u;assert(tr_lcd_next(mask)==7);assert(tr_lcd_next(0)==8);
+ puts("PASS display");}

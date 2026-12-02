@@ -38,11 +38,12 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    return EV_NONE;
   }
   
-  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->telemetry:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1)s->telemetry=c->menu_value!=0;else s->baud_index=c->menu_value;c->menu_edit=false;return EV_SAVE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?2:6;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=k==KUP?9:11;}return EV_NONE;}
+  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->diag_mode:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1){s->diag_mode=(uint8_t)c->menu_value;c->diagnostic=false;}else s->baud_index=c->menu_value;c->menu_edit=false;return EV_NONE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?4:7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=k==KUP?9:11;}return EV_NONE;}
   bool timing=c->menu==4||c->menu==5, syl=c->menu==5;
   uint16_t *p=0; unsigned j=c->norm_item/2;
   int32_t value=0,lo=0,hi=0,step=1;
-  if(timing && c->submenu){unsigned i=c->submenu;p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);value=*p;step=i==3?25:i==2?5:1;lo=i==4?0:i==3?50:i==2?10:5;hi=i==4?60:i==3?1500:i==2?100:20;}
+  if(timing && c->submenu==5){p=syl?&s->syl_evidence:&s->evidence;value=*p;lo=4;hi=16;}
+  else if(timing && c->submenu){unsigned i=c->submenu;p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);value=*p;step=i==3?25:i==2?5:1;lo=i==4?0:i==3?50:i==2?10:1;hi=i==4?60:i==3?1500:i==2?100:10;}
   else if(c->menu==8 && c->submenu){value=c->norm_item%2?s->norm_offset[j]:s->norm_gain[j];lo=c->norm_item%2?-9999:1;hi=9999;}
   else if(c->menu==1){value=s->sql_level;hi=9;}
   else if(c->menu==2){value=s->syl;hi=1;}
@@ -65,7 +66,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   }
   if(k==KUP||k==KDOWN){int d=k==KUP?-1:1;
    if(c->menu_edit){int32_t n=c->menu_value-d*step;if(n>=lo&&n<=hi)c->menu_value=n;}
-   else if(c->submenu){if(c->menu==8){c->norm_item=(c->norm_item+8+d)%8;c->submenu=c->norm_item+1;}else c->submenu=(c->submenu+3+d)%4+1;}
+   else if(c->submenu){if(c->menu==8){c->norm_item=(c->norm_item+8+d)%8;c->submenu=c->norm_item+1;}else c->submenu=(c->submenu+4+d)%5+1;}
    else c->menu=(c->menu+10+d)%11+1;
   }
   return EV_NONE;
@@ -91,13 +92,31 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  case K0:if(longpress)return EV_MON_ON;break;case KF:break;default:break;}
  return EV_NONE;
 }
+static void menu_scroll(TrControls *c){
+ if(!c->menu){c->menu_top=c->submenu_top=0;return;}
+ unsigned i=c->menu-1u;
+ if(!i)c->menu_top=0;
+ else if(i==10)c->menu_top=7;
+ else if(i>c->menu_top+2u)c->menu_top=i-2u;
+ else if(i<c->menu_top+1u)c->menu_top=i-1u;
+ if(c->menu_top>7)c->menu_top=7;
+ if(!c->submenu){c->submenu_top=0;return;}
+ unsigned total=c->menu==8?8:c->menu==10?2:5;
+ i=c->submenu-1u;
+ unsigned max=total>3?total-3:0;
+ if(!i)c->submenu_top=0;
+ else if(i==total-1)c->submenu_top=max;
+ else if(i>c->submenu_top+1u)c->submenu_top=i-1u;
+ else if(i<c->submenu_top+1u)c->submenu_top=i-1u;
+ if(c->submenu_top>max)c->submenu_top=max;
+}
 static bool repeats(TrKey k){return k==KUP||k==KDOWN||k==K7||k==K9;}
 TrEvent tr_controls_tick(TrControls *c,TrState *s,TrKey key,uint32_t now){
  if(c->station_control){if(key!=KNONE)c->station_since=now;else if(now-c->station_since>=10000u){c->station_control=false;c->edit=0;}}
- if(c->f_pending && now-c->f_time>=350u){c->f_pending=false;if(!c->locked&&!c->menu&&!c->edit&&!c->channel_open)c->diagnostic=!c->diagnostic;}
+ if(c->f_pending && now-c->f_time>=350u){c->f_pending=false;if(!c->locked&&!c->menu&&!c->edit&&!c->channel_open)c->diagnostic=s->diag_mode==TR_DIAG_LEGACY&&!c->diagnostic;}
  if(s->tx_owner>=0){c->f_pending=false;c->edit=0;c->held=key;c->fired=true;return EV_NONE;}
- if(key!=c->held){TrKey old=c->held;bool fired=c->fired;c->held=key;c->since=now;c->repeat=now;c->fired=false; if(old!=KNONE){if(old==K0&&fired&&!c->station_control)return EV_MON_OFF;if(!fired){if(old==KF){if(c->f_pending){c->f_pending=false;return EV_LIGHT;}c->f_pending=true;c->f_time=now;return EV_NONE;}c->f_pending=false;TrEvent ev=action(c,s,old,false);if(c->station_control)c->station_since=now;return ev;}}return EV_NONE;}
+ if(key!=c->held){TrKey old=c->held;bool fired=c->fired;c->held=key;c->since=now;c->repeat=now;c->fired=false; if(old!=KNONE){if(old==K0&&fired&&!c->station_control)return EV_MON_OFF;if(!fired){if(old==KF){if(c->f_pending){c->f_pending=false;return EV_LIGHT;}c->f_pending=true;c->f_time=now;return EV_NONE;}c->f_pending=false;TrEvent ev=action(c,s,old,false);menu_scroll(c);if(c->station_control)c->station_since=now;return ev;}}return EV_NONE;}
  if(key==KNONE)return EV_NONE;
- if(!c->fired && now-c->since>=600 && (!c->edit||key==KM) && !(c->station_control&&key<=K9)){c->fired=true;c->repeat=now;return action(c,s,key,true);}
- if(c->fired&&repeats(key)&&now-c->repeat>=120){c->repeat=now;return action(c,s,key,true);}return EV_NONE;
+ if(!c->fired && now-c->since>=600 && (!c->edit||key==KM) && !(c->station_control&&key<=K9)){c->fired=true;c->repeat=now;TrEvent ev=action(c,s,key,true);menu_scroll(c);return ev;}
+ if(c->fired&&repeats(key)&&now-c->repeat>=120){c->repeat=now;TrEvent ev=action(c,s,key,true);menu_scroll(c);return ev;}return EV_NONE;
 }
