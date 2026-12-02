@@ -18,5 +18,18 @@ int main(void){
   assert(out.user_count==1&&out.users[0].rx_hz==(ok?156800000u:145620000u));
   assert(b.store.user_seq==(ok?2u:1u));
  }
+ /* Foreign data in an unclaimed target sector must survive untouched. */
+ memset(mem,255,sizeof mem);mem[TR_V3_USERS_B-TR_V3_SETTINGS_A+100]=0x42;
+ memcpy(backup,mem,sizeof mem);cut=UINT32_MAX;ops=0;
+ assert(tr_v3_storage_init(&b,&io));
+ assert(!tr_v3_storage_save(&b,&s,true));assert(!memcmp(mem,backup,sizeof mem)&&ops==0);
+ /* A second write to an owned bank must erase only the inactive bank. */
+ memset(mem,255,sizeof mem);assert(tr_v3_storage_init(&b,&io));
+ assert(tr_v3_storage_save(&b,&s,true));s.users[0].rx_hz=145620000;
+ assert(tr_v3_storage_save(&b,&s,true));memcpy(backup,mem,sizeof mem);
+ s.users[0].rx_hz=156800000;ops=0;cut=0;
+ assert(!tr_v3_storage_save(&b,&s,true));assert(!memcmp(mem,backup,sizeof mem));
+ cut=UINT32_MAX;assert(tr_v3_storage_save(&b,&s,true));
+ assert(!memcmp(mem+TR_V3_USERS_A-TR_V3_SETTINGS_A,backup+TR_V3_USERS_A-TR_V3_SETTINGS_A,TR_V3_SECTOR));
  return 0;
 }
