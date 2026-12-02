@@ -21,6 +21,18 @@ static void invalid_active_window(void){
  m.fail=true;for(unsigned end=t+40;t<end;t++)tick(&r,&s,q,&io,t,-1,false);
  assert(r.phase!=TR_ACTIVE&&m.muted);
 }
+static void intermittent_invalid_windows(void){
+ TrState s;tr_init(&s);s.window_ms=20;TrScheduler r;tr_sched_init(&r);TrSquelch q[3]={0};Mock m={.speech=true};TrRxIO io={mute,tune,sample,&m,carrier};
+ assert(tr_direct_commit(&s,145000000));s.slot[1].rx_enabled=s.slot[2].rx_enabled=false;
+ unsigned t=0;for(;t<200&&r.phase!=TR_ACTIVE;t++)tick(&r,&s,q,&io,t,-1,false);
+ assert(r.phase==TR_ACTIVE);
+ bool closed=false;
+ for(unsigned end=t+60;t<end;t++){
+  m.fail=(t%10)!=0;tick(&r,&s,q,&io,t,-1,false);
+  if(r.phase!=TR_ACTIVE){closed=true;break;}
+ }
+ assert(closed&&m.muted);
+}
 static void diagnostic_equivalence(void){
  TrState a,b;tr_init(&a);tr_init(&b);b.diag_mode=TR_DIAG_LEGACY;
  TrScheduler x,y;tr_sched_init(&x);tr_sched_init(&y);
@@ -56,4 +68,4 @@ static void window_events(void){
  }
  assert(events&(1u<<WD_TUNE));assert(events&(1u<<WD_OPEN));assert(events&(1u<<WD_CLOSE));assert(events&(1u<<WD_TX_REQUEST));assert(events&(1u<<WD_TX_RELEASE));assert(events&(1u<<WD_RESET));
 }
-int main(void){window_events();diagnostic_equivalence();invalid_active_window();TrState s;tr_init(&s);s.diag_mode=TR_DIAG_LEGACY;s.window_ms=10;s.syl_window_ms=50;TrScheduler r;tr_sched_init(&r);TrSquelch q[3]={0};Mock m={0};TrRxIO io={mute,tune,sample,&m,carrier};for(unsigned i=0;i<3;i++){tr_select(&s,i);assert(tr_direct_commit(&s,145000000+i*25000));}for(unsigned t=0;t<600;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.tunes>=27&&q[0].signal&&!q[0].history&&m.muted);for(unsigned i=0;i<3;i++)assert(r.detector[i].history.count>=8);s.syl=true;m.speech=true;for(unsigned t=600;t<850;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE&&!m.muted);int i=r.slot;unsigned n=r.detector[i].history.count;assert(n>0);tick(&r,&s,q,&io,850,-1,false);assert(r.slot==i);tick(&r,&s,q,&io,851,-1,true);s.syl=false;assert(m.muted&&q[i].history);tick(&r,&s,q,&io,860,1,false);tick(&r,&s,q,&io,870,1,false);assert(r.phase==TR_MONITOR&&!m.muted);uint32_t old=q[1].last_rx_end_ms;tick(&r,&s,q,&io,871,-1,false);assert(m.muted&&q[1].last_rx_end_ms==old);for(unsigned t=872;t<1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE);m.fail=true;for(unsigned t=1000;t<1040;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.muted);m.fail=false;m.speech=false;s.slot[2].sql=0;s.auto_zero_s=1;unsigned t=1040;for(;t<1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted&&r.slot==2);unsigned opened=r.since/1000;for(;t<opened+1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);tick(&r,&s,q,&io,t++,-1,false);assert(m.muted&&r.phase!=TR_ZERO);for(;t<opened+1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);s.slot[2].sql=3;tick(&r,&s,q,&io,t,-1,false);assert(m.muted);return 0;}
+int main(void){intermittent_invalid_windows();window_events();diagnostic_equivalence();invalid_active_window();TrState s;tr_init(&s);s.diag_mode=TR_DIAG_LEGACY;s.window_ms=10;s.syl_window_ms=50;TrScheduler r;tr_sched_init(&r);TrSquelch q[3]={0};Mock m={0};TrRxIO io={mute,tune,sample,&m,carrier};for(unsigned i=0;i<3;i++){tr_select(&s,i);assert(tr_direct_commit(&s,145000000+i*25000));}for(unsigned t=0;t<600;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.tunes>=27&&q[0].signal&&!q[0].history&&m.muted);for(unsigned i=0;i<3;i++)assert(r.detector[i].history.count>=8);s.syl=true;m.speech=true;for(unsigned t=600;t<850;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE&&!m.muted);int i=r.slot;unsigned n=r.detector[i].history.count;assert(n>0);tick(&r,&s,q,&io,850,-1,false);assert(r.slot==i);tick(&r,&s,q,&io,851,-1,true);s.syl=false;assert(m.muted&&q[i].history);tick(&r,&s,q,&io,860,1,false);tick(&r,&s,q,&io,870,1,false);assert(r.phase==TR_MONITOR&&!m.muted);uint32_t old=q[1].last_rx_end_ms;tick(&r,&s,q,&io,871,-1,false);assert(m.muted&&q[1].last_rx_end_ms==old);for(unsigned t=872;t<1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE);m.fail=true;for(unsigned t=1000;t<1040;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.muted);m.fail=false;m.speech=false;s.slot[2].sql=0;s.auto_zero_s=1;unsigned t=1040;for(;t<1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted&&r.slot==2);unsigned opened=r.since/1000;for(;t<opened+1000;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);tick(&r,&s,q,&io,t++,-1,false);assert(m.muted&&r.phase!=TR_ZERO);for(;t<opened+1300&&r.phase!=TR_ZERO;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ZERO&&!m.muted);s.slot[2].sql=3;tick(&r,&s,q,&io,t,-1,false);assert(m.muted);return 0;}

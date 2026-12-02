@@ -50,7 +50,19 @@ static void exercise(unsigned enabled,uint32_t base){
  step(&r,&s,q,&io,base,t++,false);
  for(unsigned j=0;j<3;j++)assert(!r.sql082[j].used&&!r.evidence_seen_valid[j]);
 }
+static void configuration_reset(void){
+ TrState s;tr_init(&s);TrScheduler r;tr_sched_init(&r);TrSquelch q[3]={0};Mock m={0};TrRxIO io={mute,tune,sample,&m,0};
+ for(unsigned i=0;i<3;i++){tr_select(&s,i);assert(tr_direct_commit(&s,145000000u+i*25000u));}
+ unsigned t=0;for(;t<900;t++)step(&r,&s,q,&io,0,t,false);
+ assert(r.sql082[0].used&&r.sql082[1].used&&r.sql082[2].used);
+ s.slot[1].sql++;step(&r,&s,q,&io,0,t++,false);
+ assert(!r.sql082[1].used&&!r.evidence_seen_valid[1]);assert(r.sql082[0].used&&r.sql082[2].used);
+ s.slot[2].rx_enabled=false;step(&r,&s,q,&io,0,t++,false);assert(!r.sql082[2].used&&!r.evidence_seen_valid[2]);
+ s.light_time+=5;unsigned before=r.sql082[0].used;step(&r,&s,q,&io,0,t++,false);assert(r.sql082[0].used>=before);
+ s.window_ms+=5;step(&r,&s,q,&io,0,t++,false);for(unsigned i=0;i<3;i++)assert(!r.sql082[i].used&&!r.evidence_seen_valid[i]);
+}
 int main(void){
+ configuration_reset();
  for(unsigned n=1;n<=3;n++){exercise(n,0);exercise(n,UINT32_MAX-1000000u);}
  return 0;
 }
