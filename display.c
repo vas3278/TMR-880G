@@ -157,17 +157,38 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   const char *times[]={"SETTLE","WINDOW","HANG","ZERO TIME","EVIDENCE"};
   const char *norms[]={"RSSI GAIN","RSSI OFFSET","NOISE GAIN","NOISE OFFSET","GLITCH GAIN","GLITCH OFFSET","VOICE GAIN","VOICE OFFSET"};
   if(v->menu>11)return;
-  for(unsigned p=0;p<8;p++)memset(b[p],0,128);
-  unsigned sublevel=v->submenu!=0, rows=sublevel?3:4;
-  unsigned total=sublevel?(v->menu==11?5:v->menu==10?2:v->menu==8?8:5):11;
-  unsigned cursor=sublevel?v->submenu-1u:v->menu-1u;
-  if(cursor>=total)return;
-  unsigned first=cursor>=rows-1?cursor-rows+1:0;
-  if(total>rows&&first>total-rows)first=total-rows;
-  if(sublevel){text(b,2,1,names[v->menu-1],2);for(unsigned x=2;x<126;x++)pixel(b,x,13);}
-  for(unsigned row=0;row<rows&&first+row<total;row++){
-   unsigned item=first+row,m=sublevel?v->menu:item+1,sub=sublevel?item+1:0;
-   bool selected=item==cursor;
+  static const char *short_names[]={"SQL DEF","SQL TYPE","FREQ STEP","AUTO TIME","SYL TIME","TX TIME","TX POWER","CALIBRATE","CHANNELS","UART","DISPLAY"};
+  static const char *short_times[]={"SETTLE","WINDOW","HANG","ZERO TIME","EVIDENCE"};
+  static const char *short_norms[]={"RSSI GAIN","RSSI OFF","NOISE GN","NOISE OFF","GLITCH GN","GLITCH OF","VOICE GN","VOICE OFF"};
+  static const char *short_display[]={"LED MODE","SIG LIGHT","LIGHT TM","LED PULSE","LED CYCLE"};
+  unsigned m=v->menu,sub=v->submenu;
+  unsigned total=m==8?8:m==10?2:5;
+  if(sub&&(sub>total||!(m==4||m==5||m==8||m==10||m==11)))return;
+  for(unsigned y=8;y<64;y++)pixel(b,64,y);
+  if(!sub){
+   unsigned top=v->menu_top>7?7:v->menu_top;
+   if(m-1u<top)top=m-1u;
+   if(m-1u>=top+4u)top=m-4u;
+   for(unsigned k=0;k<4;k++){
+    unsigned item=top+k+1,y=8+k*14;char no[3];digits(no,item,2);
+    text(b,2,y+4,no,1);text(b,15,y+4,short_names[item-1],1);
+    if(item==m&&!v->menu_edit)border(b,0,y,64,14,true,v->ants_phase);
+   }
+  }else{
+   unsigned top=v->submenu_top,max=total>3?total-3:0;
+   if(top>max)top=max;
+   if(sub-1u<top)top=sub-1u;
+   if(sub-1u>=top+3u)top=sub-3u;
+   char no[3];digits(no,m,2);text(b,2,10,no,1);text(b,15,10,short_names[m-1],1);
+   for(unsigned x=5;x<61;x++)pixel(b,x,18);
+   for(unsigned k=0;k<3&&top+k<total;k++){
+    unsigned item=top+k+1,y=22+k*14;
+    const char *label=m==8?short_norms[item-1]:m==11?short_display[item-1]:m==10?(item==1?"TELEMETRY":"BAUD RATE"):short_times[item-1];
+    char index[2]={(char)('0'+item),0};
+    text(b,7,y+4,index,1);text(b,17,y+4,label,1);
+    if(item==sub&&!v->menu_edit)border(b,5,y,59,14,true,v->ants_phase);
+   }
+  }
   const char *name=names[m-1],*value=0;char buf[16];int32_t n=0;unsigned width=1;
   bool timing=m==4||m==5,syl=m==5;
   if(sub && timing){name=times[sub-1];unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s,syl?v->syl_evidence:v->evidence};n=values[sub-1];width=4;}
@@ -180,7 +201,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   else if(m==3){static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};while(n<7&&steps[n]!=v->step_hz)n++;width=6;}
   else if(m==6){n=v->tot_s;width=3;}
   else if(m==7)n=v->default_power;
-  if(selected&&v->menu_edit)n=v->menu_value;
+  if(v->menu_edit)n=v->menu_value;
   if(m==11&&sub){static const char *modes[]={"OFF","NORMAL","CODE"};if(sub==1)value=modes[n>=0&&n<3?n:0];else if(sub==2)value=n?"ON":"OFF";}
   else if(m==10&&sub){if(sub==1)value=n?"ON":"OFF";else n=tr_uart_baud((unsigned)n);}
   if(!sub&&m==2)value=n?"SYLLABIC":"AUTO";
@@ -189,19 +210,22 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(!value){unsigned neg=n<0;unsigned mag=neg?-n:n;
    width=1;for(unsigned z=mag;z>=10;z/=10)width++;if(neg)buf[0]='-';digits(buf+neg,mag,width);value=buf;}
 
-   unsigned y=sublevel?17+row*15:2+row*16;
-   unsigned left=sublevel?6:2;
-   unsigned vs=2,ls=2;
-   if(text_width(name,ls)+text_width(value,vs)+left+5>126)ls=1;
-   if(text_width(name,ls)+text_width(value,vs)+left+5>126)vs=1;
-   unsigned vx=126-text_width(value,vs);
-   text(b,left,y+(ls==1?3:1),name,ls);
-   text(b,vx,y+(vs==1?3:1),value,vs);
-   if(selected){
-    if(v->menu_edit)border(b,vx>1?vx-2:0,y,128-(vx>1?vx-2:0),13,false,0);
-    else for(unsigned yy=y;yy<y+13;yy++)for(unsigned xx=left-2;xx<128;xx++)b[yy/8][xx]^=(uint8_t)(1u<<(yy%8));
-   }
+  unsigned len=strlen(name);
+  if(len<=12)text(b,65+(63-text_width(name,1))/2,12,name,1);
+  else {
+   const char *short_name=!sub?short_names[m-1]:m==11?short_display[sub-1]:m==8?short_norms[sub-1]:name;
+   if(text_width(short_name,1)<=63)text(b,65+(63-text_width(short_name,1))/2,12,short_name,1);
   }
+  unsigned sc=3;while(sc>1&&text_width(value,sc)>59)sc--;
+  text(b,65+(63-text_width(value,sc))/2,29,value,sc);
+  if(v->menu_edit)border(b,65,23,63,26,true,v->ants_phase);
+  const char *unit=0;
+  if(sub&&timing&&sub<5)unit=sub==4?"S":"MS";
+  else if(sub&&m==11&&sub>=3)unit=sub==4?"MS":"S";
+  else if(!sub&&m==3)unit="HZ";
+  else if(!sub&&m==6)unit="S";
+  if(unit)text(b,65+(63-text_width(unit,1))/2,49,unit,1);
+  text(b,68,57,v->menu_edit?"M OK EXIT":"M SELECT",1);
   return;
  }
  for(unsigned i=0;i<3;i++){
