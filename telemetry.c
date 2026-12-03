@@ -1,3 +1,5 @@
+#include "feature.h"
+#if TR_FEATURE_TELEMETRY
 #include "telemetry.h"
 #include "user_store.h"
 _Static_assert(sizeof(float)==4,"TDR4 float size");
@@ -24,3 +26,5 @@ void tr_tdr4_encode(uint32_t frame[TR_TDR4_WORDS],uint32_t seq,uint32_t ms,const
   frame[62]=d->tr_diag_cycle.max;frame[63]=d->tr_diag_gap.count;
   frame[64]=~tr_user_crc_add(~0u,(const uint8_t*)frame,64*4);
 }
+
+#endif
