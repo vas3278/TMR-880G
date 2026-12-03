@@ -14,7 +14,7 @@ int main(void){
   unsigned d=durations[i];
   setup(&c,&s);assert(tr_controls_tick(&c,&s,KM,0)==EV_NONE);
   assert(tr_controls_tick(&c,&s,KM,d)==(d>=600?EV_MENU:EV_NONE));
-  tr_controls_tick(&c,&s,KNONE,d+1);assert((d>=600)?c.menu==1:c.station_control);
+  tr_controls_tick(&c,&s,KNONE,d+1);assert((d>=600)?c.menu==9:c.station_control);
   setup(&c,&s);tap(&c,&s,KM,0);tap(&c,&s,KUP,100);assert(s.slot[0].channel[0]==1);
   assert(tr_controls_tick(&c,&s,KM,200)==EV_NONE);assert(!c.station_control&&c.fired&&c.refresh_requested);
   tr_controls_tick(&c,&s,KM,200+d);tr_controls_tick(&c,&s,KNONE,201+d);assert(!c.menu&&s.slot[0].channel[0]==1);

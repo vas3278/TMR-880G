@@ -47,7 +47,7 @@ int main(void){
  press(KDOWN,80);assert(s.selected==1);
  press(KDOWN,80);assert(s.selected==2);
  press(KUP,80);assert(s.selected==1);
- press(KM,750);assert(last_event==EV_MENU&&r.keys.menu==1);
+ press(KM,750);assert(last_event==EV_MENU&&r.keys.menu==9);
  press(KEXIT,80);assert(!r.keys.menu);
  assert(tunes>before);
  /* Held keys during inhibited PTT must not execute upon PTT release. */

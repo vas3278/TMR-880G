@@ -1,4 +1,5 @@
 #include "controls.h"
+#include "menu.h"
 #include <string.h>
 void tr_controls_init(TrControls *c){memset(c,0,sizeof *c);c->held=KNONE;}
 static void begin_station(TrControls *c,TrState *s){
@@ -23,7 +24,7 @@ static bool commit_frequency(TrControls *c,TrState *s){
 }
 int tr_controls_ptt_down(TrControls *c,TrState *s,unsigned slot){
  if(slot>=TR_COUNT||s->tx_owner>=0)return -1;
- c->channel_open=false;c->channel_list=false;c->channel_delete=false;c->menu=0;c->menu_edit=false;c->submenu=0;
+ c->channel_open=false;c->channel_list=false;c->channel_delete=false;c->menu=0;c->menu_edit=false;c->submenu=0;c->engineering=c->engineering_warning=false;
  tr_controls_cancel(c,s);
  c->fired=true; /* suppress pending key release action */
  return tr_ptt_down(s,slot);
@@ -43,16 +44,32 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
  }
  if(c->menu==9&&k==KM&&!longpress){c->channel_list=true;c->channel_cursor=0;return EV_NONE;}
  if(c->menu){
-  static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
-  if(c->menu==11){
-   unsigned j=c->submenu;
-   if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(j)c->submenu=0;else c->menu=0;}
-   else if(k==KM&&!longpress){if(!j)c->submenu=1;else if(!c->menu_edit){c->menu_value=j==1?s->led_mode:j==2?s->signal_light:j==3?s->light_time:j==4?s->led_pulse:s->led_cycle;c->menu_edit=true;}else{if(j==1)s->led_mode=c->menu_value;else if(j==2)s->signal_light=c->menu_value!=0;else if(j==3)s->light_time=c->menu_value;else if(j==4)s->led_pulse=c->menu_value;else s->led_cycle=c->menu_value;c->menu_edit=false;return EV_SAVE;}}
-   else if(k==KUP||k==KDOWN){if(c->menu_edit){int lo=j<=2?0:j==3?5:j==4?40:4,hi=j==1?2:j==2?1:j==3?120:j==4?120:12,step=j==3?5:j==4?10:1;int n=c->menu_value+(k==KUP?step:-step);c->menu_value=n>hi?lo:n<lo?hi:n;}else if(j)c->submenu=(j+4+(k==KUP?-1:1))%5+1;else c->menu=k==KUP?10:12;}
+  if(c->engineering_warning){
+   if(k==KM&&!longpress){c->engineering_warning=false;c->engineering=true;c->menu=TR_MENU_TYPE;c->menu_top=0;}
+   else if(k==KEXIT&&!longpress)c->engineering_warning=false;
    return EV_NONE;
   }
-  
-  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->diag_mode:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1){s->diag_mode=(uint8_t)c->menu_value;c->diagnostic=false;}else s->baud_index=c->menu_value;c->menu_edit=false;return EV_NONE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?4:7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=k==KUP?9:11;}return EV_NONE;}
+  if(c->menu==TR_MENU_ENGINEERING&&k==KM&&!longpress){c->engineering_warning=true;return EV_NONE;}
+  if(c->engineering&&k==KEXIT&&!longpress&&!c->submenu&&!c->menu_edit){c->engineering=false;c->menu=TR_MENU_ENGINEERING;c->menu_top=0;return EV_NONE;}
+  static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
+  if(c->menu==TR_MENU_LED||c->menu==TR_MENU_DISPLAY){
+   unsigned j=c->submenu;bool led=c->menu==TR_MENU_LED;unsigned count=led?3:2;
+   if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(j)c->submenu=0;else c->menu=0;}
+   else if(k==KM&&!longpress){
+    if(!j)c->submenu=1;
+    else if(!c->menu_edit){c->menu_value=led?(j==1?s->led_mode:j==2?s->led_pulse:s->led_cycle):(j==1?s->signal_light:s->light_time);c->menu_edit=true;}
+    else{if(led){if(j==1)s->led_mode=c->menu_value;else if(j==2)s->led_pulse=c->menu_value;else s->led_cycle=c->menu_value;}
+     else if(j==1)s->signal_light=c->menu_value!=0;else s->light_time=c->menu_value;
+     c->menu_edit=false;return EV_NONE;}
+   }
+   else if(k==KUP||k==KDOWN){if(c->menu_edit){
+    int lo=led?(j==1?0:j==2?40:4):(j==1?0:5),hi=led?(j==1?2:j==2?120:12):(j==1?1:120),step=led?(j==2?10:1):(j==2?5:1);
+    int n=c->menu_value+(k==KUP?step:-step);c->menu_value=n>hi?lo:n<lo?hi:n;
+   }else if(j)c->submenu=(j-1+count+(k==KUP?-1:1))%count+1;
+   else c->menu=tr_menu_move(c->menu,k==KUP?-1:1,false);}
+   return EV_NONE;
+  }
+  if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->diag_mode:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1){s->diag_mode=(uint8_t)c->menu_value;c->diagnostic=false;}else s->baud_index=c->menu_value;c->menu_edit=false;return EV_NONE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?4:7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=tr_menu_move(c->menu,k==KUP?-1:1,false);}return EV_NONE;}
   bool timing=c->menu==4||c->menu==5, syl=c->menu==5;
   uint16_t *p=0; unsigned j=c->norm_item/2;
   int32_t value=0,lo=0,hi=0,step=1;
@@ -83,12 +100,12 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   if(k==KUP||k==KDOWN){int d=k==KUP?-1:1;
    if(c->menu_edit){int32_t n=c->menu_value-d*step;if(n>=lo&&n<=hi)c->menu_value=n;}
    else if(c->submenu){if(c->menu==8){c->norm_item=(c->norm_item+8+d)%8;c->submenu=c->norm_item+1;}else c->submenu=(c->submenu+4+d)%5+1;}
-   else c->menu=(c->menu+11+d)%12+1;
+   else c->menu=tr_menu_move(c->menu,d,c->engineering);
   }
   return EV_NONE;
  }
  TrSlot *v=&s->slot[s->selected];
- if(k==KM&&longpress){if(c->station_control||c->edit)return EV_NONE;c->menu=1;c->submenu=0;c->menu_edit=false;return EV_MENU;}
+ if(k==KM&&longpress){if(c->station_control||c->edit)return EV_NONE;c->menu=TR_MENU_CHANNELS;c->submenu=0;c->menu_edit=false;c->engineering=c->engineering_warning=false;return EV_MENU;}
  if(c->station_control&&!c->edit){
   if(k==KM||k==KEXIT){if(!longpress){if(k==KM)finish_edit(c);else tr_controls_cancel(c,s);}return EV_NONE;}
   if(k==KUP||k==KDOWN)return tr_tune(s,k==KUP?1:-1)?EV_NONE:EV_ERROR;
@@ -110,14 +127,13 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
 }
 static void menu_scroll(TrControls *c){
  if(!c->menu){c->menu_top=c->submenu_top=0;return;}
- unsigned i=c->menu-1u;
- if(!i)c->menu_top=0;
- else if(i==11)c->menu_top=8;
- else if(i>c->menu_top+2u)c->menu_top=i-2u;
- else if(i<c->menu_top+1u)c->menu_top=i-1u;
- if(c->menu_top>8)c->menu_top=8;
+ unsigned count=c->engineering?6:8;
+ unsigned i=tr_menu_index(c->menu,c->engineering?tr_menu_engineering:tr_menu_root,count);
+ if(i<c->menu_top)c->menu_top=i;
+ else if(i>=c->menu_top+4u)c->menu_top=i-3u;
+ if(c->menu_top>count-4u)c->menu_top=count-4u;
  if(!c->submenu){c->submenu_top=0;return;}
- unsigned total=c->menu==8?8:c->menu==10?2:5;
+ unsigned total=tr_menu_children(c->menu);
  i=c->submenu-1u;
  unsigned max=total>3?total-3:0;
  if(!i)c->submenu_top=0;

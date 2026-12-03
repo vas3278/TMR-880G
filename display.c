@@ -1,4 +1,5 @@
 #include "display.h"
+#include "menu.h"
 static const uint16_t tr_ctcss_values[50] = {
      670,  693,  719,  744,  770,  797,  825,  854,  885,  915,
      948,  974, 1000, 1035, 1072, 1109, 1148, 1188, 1230, 1273,
@@ -153,24 +154,29 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   return;
  }
  if(v->menu){
-  const char *names[]={"SQL DEFAULT","SQL TYPE","FREQ STEP","AUTO TIME","SYLLABIC TIME","TX TIMEOUT","TX POWER","CALIBRATE","CHANNELS","UART","DISPLAY","MIC GAIN"};
+  const char *names[]={"SQL DEFAULT","SQL TYPE","FREQ STEP","AUTO TIME","SYLLABIC TIME","TX TIMEOUT","TX POWER","CALIBRATE","CHANNELS","TELEMETRY","LED","MIC GAIN","DISPLAY","ENGINEER"};
   const char *times[]={"SETTLE","WINDOW","HANG","ZERO TIME","EVIDENCE"};
   const char *norms[]={"RSSI GAIN","RSSI OFFSET","NOISE GAIN","NOISE OFFSET","GLITCH GAIN","GLITCH OFFSET","VOICE GAIN","VOICE OFFSET"};
-  if(v->menu>12)return;
-  static const char *short_names[]={"SQL DEF","SQL TYPE","FREQ STEP","AUTO TIME","SYL TIME","TX TIME","TX POWER","CALIBRATE","CHANNELS","UART","DISPLAY","MIC GAIN"};
+  if(v->menu>14)return;
+  if(v->engineering_warning){text(b,18,14,"CAUTION",2);text(b,16,30,"ENGINEER MENU",1);text(b,10,40,"RX SETTINGS MAY CHANGE",1);text(b,8,56,"M ENTER  EXIT BACK",1);return;}
+  static const char *short_names[]={"SQL DEF","SQL TYPE","FREQ STEP","AUTO TIME","SYL TIME","TX TIME","TX POWER","CALIBRATE","CHANNELS","TELEMETRY","LED","MIC GAIN","DISPLAY","ENGINEER"};
   static const char *short_times[]={"SETTLE","WINDOW","HANG","ZERO TIME","EVIDENCE"};
   static const char *short_norms[]={"RSSI GAIN","RSSI OFF","NOISE GN","NOISE OFF","GLITCH GN","GLITCH OF","VOICE GN","VOICE OFF"};
-  static const char *short_display[]={"LED MODE","SIG LIGHT","LIGHT TM","LED PULSE","LED CYCLE"};
+  static const char *short_led[]={"LED MODE","LED PULSE","LED CYCLE"};
+  static const char *short_display[]={"SIG LIGHT","LIGHT TM"};
   unsigned m=v->menu,sub=v->submenu;
-  unsigned total=m==8?8:m==10?2:5;
-  if(sub&&(sub>total||!(m==4||m==5||m==8||m==10||m==11)))return;
+  unsigned total=tr_menu_children(m);
+  unsigned count=v->engineering?6:8;
+  const uint8_t *order=v->engineering?tr_menu_engineering:tr_menu_root;
+  unsigned index=tr_menu_index(m,order,count);
+  if(sub&&(sub>total||!(m==4||m==5||m==8||m==10||m==11||m==13)))return;
   for(unsigned y=8;y<64;y++)pixel(b,64,y);
   if(!sub){
-   unsigned top=v->menu_top>8?8:v->menu_top;
-   if(m-1u<top)top=m-1u;
-   if(m-1u>=top+4u)top=m-4u;
+   unsigned top=v->menu_top>count-4?count-4:v->menu_top;
+   if(index<top)top=index;
+   if(index>=top+4u)top=index-3u;
    for(unsigned k=0;k<4;k++){
-    unsigned item=top+k+1,y=8+k*14;char no[3];digits(no,item,2);
+    unsigned item=order[top+k],y=8+k*14;char no[3];digits(no,top+k+1,2);
     text(b,2,y+4,no,1);text(b,15,y+4,short_names[item-1],1);
     if(item==m&&!v->menu_edit)border(b,0,y,64,14,true,v->ants_phase);
    }
@@ -179,11 +185,11 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
    if(top>max)top=max;
    if(sub-1u<top)top=sub-1u;
    if(sub-1u>=top+3u)top=sub-3u;
-   char no[3];digits(no,m,2);text(b,2,10,no,1);text(b,15,10,short_names[m-1],1);
+   char no[3];digits(no,index+1,2);text(b,2,10,no,1);text(b,15,10,short_names[m-1],1);
    for(unsigned x=5;x<61;x++)pixel(b,x,18);
    for(unsigned k=0;k<3&&top+k<total;k++){
     unsigned item=top+k+1,y=22+k*14;
-    const char *label=m==8?short_norms[item-1]:m==11?short_display[item-1]:m==10?(item==1?"DIAG MODE":"BAUD RATE"):short_times[item-1];
+    const char *label=m==8?short_norms[item-1]:m==11?short_led[item-1]:m==13?short_display[item-1]:m==10?(item==1?"DIAG MODE":"BAUD RATE"):short_times[item-1];
     char index[2]={(char)('0'+item),0};
     text(b,7,y+4,index,1);text(b,17,y+4,label,1);
     if(item==sub&&!v->menu_edit)border(b,5,y,59,14,true,v->ants_phase);
@@ -193,7 +199,8 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   bool timing=m==4||m==5,syl=m==5;
   if(sub && timing){name=times[sub-1];unsigned values[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s,syl?v->syl_evidence:v->evidence};n=values[sub-1];width=4;}
   else if(sub&&m==8){name=norms[(sub-1)];n=(sub-1)%2?v->norm_offset[(sub-1)/2]:v->norm_gain[(sub-1)/2];width=4;}
-  else if(m==11&&sub){static const char *dn[]={"LED MODE","SIGNAL LIGHT","LIGHT TIME","LED PULSE","LED CYCLE"};name=dn[sub-1];n=sub==1?v->led_mode:sub==2?v->signal_light:sub==3?v->light_time:sub==4?v->led_pulse:v->led_cycle;}
+  else if(m==11&&sub){name=short_led[sub-1];n=sub==1?v->led_mode:sub==2?v->led_pulse:v->led_cycle;}
+  else if(m==13&&sub){name=short_display[sub-1];n=sub==1?v->signal_light:v->light_time;}
   else if(m==10&&sub){name=sub==1?"DIAG MODE":"BAUD RATE";n=sub==1?v->diag_mode:v->baud_index;}
   else if(m==12)n=v->mic_level;
   else if(timing||m>=8)value="OPEN";
@@ -203,7 +210,8 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   else if(m==6){n=v->tot_s;width=3;}
   else if(m==7)n=v->default_power;
   if(v->menu_edit)n=v->menu_value;
-  if(m==11&&sub){static const char *modes[]={"OFF","NORMAL","CODE"};if(sub==1)value=modes[n>=0&&n<3?n:0];else if(sub==2)value=n?"ON":"OFF";}
+  if(m==11&&sub){static const char *modes[]={"OFF","NORMAL","CODE"};if(sub==1)value=modes[n>=0&&n<3?n:0];}
+  else if(m==13&&sub==1)value=n?"ON":"OFF";
   else if(m==10&&sub){if(sub==1){static const char *modes[]={"OFF","LEGACY","WINDOWS","TIMING"};value=modes[(unsigned)n<4u?(unsigned)n:0u];}else n=tr_uart_baud((unsigned)n);}
   if(!sub&&m==2)value=n?"SYLLABIC":"AUTO";
   if(!sub&&m==7)value=n==2?"HIGH":n==1?"MID":"LOW";
@@ -214,7 +222,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   unsigned len=strlen(name);
   if(len<=12)text(b,65+(63-text_width(name,1))/2,12,name,1);
   else {
-   const char *short_name=!sub?short_names[m-1]:m==11?short_display[sub-1]:m==8?short_norms[sub-1]:name;
+   const char *short_name=!sub?short_names[m-1]:m==11?short_led[sub-1]:m==13?short_display[sub-1]:m==8?short_norms[sub-1]:name;
    if(text_width(short_name,1)<=63)text(b,65+(63-text_width(short_name,1))/2,12,short_name,1);
   }
   unsigned sc=3;while(sc>1&&text_width(value,sc)>59)sc--;
@@ -222,7 +230,8 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(v->menu_edit)border(b,65,23,63,26,true,v->ants_phase);
   const char *unit=0;
   if(sub&&timing&&sub<5)unit=sub==4?"S":"MS";
-  else if(sub&&m==11&&sub>=3)unit=sub==4?"MS":"S";
+  else if(m==11&&sub==2)unit="MS";
+  else if(m==13&&sub==2)unit="S";
   else if(!sub&&m==3)unit="HZ";
   else if(!sub&&m==6)unit="S";
   if(unit)text(b,65+(63-text_width(unit,1))/2,49,unit,1);

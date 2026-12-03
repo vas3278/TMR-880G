@@ -8,7 +8,7 @@ int main(void){uint8_t b[8][128],c[8][128];TrDisplayView v={.row={{.mode=TR_MARI
 /* Carrier alone must not blink; C remains visible when tone is pending. */
 v.row[0].tone_pending=true;tr_display(c,&v);assert(memcmp(b,c,sizeof b));memcpy(b,c,sizeof b);v.menu_blink=false;tr_display(c,&v);assert(!memcmp(b,c,sizeof b));v.row[0].tone_pending=false;
 v.rx=1;tr_display(b,&v);FILE *f=fopen("/tmp/triple_display.bin","wb");assert(f);assert(fwrite(b,1,sizeof b,f)==sizeof b);fclose(f);TrState s;TrSquelch q[3]={0};tr_init(&s);q[0].history=true;q[0].last_rx_end_ms=100;tr_display_view(&v,&s,q,60100,-1,-1,4);assert(v.row[0].age==1);/* Two-column menu: fixed status, divider, parent and three child rows. */
- v=(TrDisplayView){.menu=4,.menu_top=1,.rx=-1,.tx=-1,.settle_ms=2,.window_ms=20,.auto_hang_ms=150,.evidence=10};
+ v=(TrDisplayView){.menu=4,.engineering=true,.menu_top=0,.rx=-1,.tx=-1,.settle_ms=2,.window_ms=20,.auto_hang_ms=150,.evidence=10};
  tr_display(b,&v);
  for(unsigned y=8;y<64;y++)assert(px(b,64,y));
  v.submenu=1;tr_display(c,&v);
