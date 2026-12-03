@@ -7,3 +7,9 @@ for t in test.c *_test.c; do
   "$d/test"
   echo "PASS $t"
 done
+
+# Verify the stripped platform build at host compiler warning level too.
+for src in scheduler.c runtime.c controls.c display.c telemetry.c; do
+  cc -std=c11 -Wall -Wextra -Werror -DTR_FEATURE_TELEMETRY=0 -c "$src" -o "$d/stripped.o"
+done
+echo "PASS telemetry-disabled core compile"

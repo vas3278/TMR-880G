@@ -15,7 +15,7 @@ static bool tune(void *c,uint32_t hz,TrMod m){
  if(hz>=145000000u&&hz<=145050000u)visited|=1u<<((hz-145000000u)/25000u);
  return true;
 }
-static bool sample(void *c,TrProbeSample *p){(void)c;*p=(TrProbeSample){0};return true;}
+static bool sample(void *c,TrProbeSample *p){(void)c;/* Idle RF input: valid noisy sample, not a clean zero-cost carrier. */ *p=(TrProbeSample){.rssi=80,.noise=75,.glitch=85};return true;}
 static bool start(void *c,unsigned i,TrPower p){(void)c;(void)i;(void)p;starts++;return false;}
 static bool active(void *c){(void)c;return false;}
 static void stop(void *c){(void)c;stops++;}
