@@ -19,7 +19,7 @@ typedef struct { TrMode mode, last_ship; TrProfile profile[5]; TrUserChannel use
 typedef enum { TR_LOW, TR_MID, TR_HIGH } TrPower;
 static inline uint32_t tr_uart_baud(unsigned i){static const uint32_t rates[]={9600,19200,38400,57600,115200,230400,460800};return rates[i<7?i:4];}
 typedef enum { TR_DIAG_OFF, TR_DIAG_LEGACY, TR_DIAG_WINDOWS, TR_DIAG_TIMING } TrDiagMode;
-typedef struct { uint8_t diag_mode; bool signal_light; uint8_t baud_index,led_mode,light_time,led_pulse,led_cycle; TrUserChannel users[TR_USER_MAX]; uint8_t user_count; TrSlot slot[TR_COUNT]; uint16_t norm_gain[4]; int16_t norm_offset[4]; uint8_t selected, cursor; bool syl; int8_t tx_owner; TrPlan plans[3]; uint8_t sql_level; TrPower power, default_power; uint16_t evidence,syl_evidence,settle_ms, window_ms, syl_settle_ms, syl_window_ms, auto_hang_ms, syl_hang_ms, tot_s, auto_zero_s, syl_zero_s; } TrState;
+typedef struct { uint8_t diag_mode,mic_level,mic_max; bool signal_light; uint8_t baud_index,led_mode,light_time,led_pulse,led_cycle; TrUserChannel users[TR_USER_MAX]; uint8_t user_count; TrSlot slot[TR_COUNT]; uint16_t norm_gain[4]; int16_t norm_offset[4]; uint8_t selected, cursor; bool syl; int8_t tx_owner; TrPlan plans[3]; uint8_t sql_level; TrPower power, default_power; uint16_t evidence,syl_evidence,settle_ms, window_ms, syl_settle_ms, syl_window_ms, auto_hang_ms, syl_hang_ms, tot_s, auto_zero_s, syl_zero_s; } TrState;
 void tr_user_sort(TrState *s);
 bool tr_user_delete(TrState *s,unsigned index);
 bool tr_user_select(TrState *s,unsigned slot,unsigned index);
@@ -31,6 +31,9 @@ bool tr_channel_select(TrState *s, unsigned number);
 bool tr_tune(TrState *s, int direction);
 bool tr_set_step(TrState *s, uint32_t hz);
 void tr_init(TrState *s);
+/* Hardware adapters set native range before loading persistent settings. */
+void tr_mic_configure(TrState *s,uint8_t max,uint8_t initial);
+uint16_t tr_mic_register(uint8_t level,bool v3);
 bool tr_select(TrState *s, unsigned i);
 bool tr_mode_short(TrState *s);
 bool tr_rx_frequency_valid(uint32_t hz);

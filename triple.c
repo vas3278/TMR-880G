@@ -1,6 +1,6 @@
 #include "triple.h"
 #include <string.h>
-void tr_init(TrState *s) { memset(s,0,sizeof *s); for(unsigned j=0;j<4;j++)s->norm_gain[j]=100; s->baud_index=4;s->led_mode=2;s->light_time=20;s->led_pulse=60;s->led_cycle=4;s->signal_light=true; s->tx_owner=-1; s->cursor=2; s->sql_level=3; s->evidence=s->syl_evidence=10;s->settle_ms=2;s->window_ms=20;s->syl_settle_ms=2;s->syl_window_ms=20;s->auto_hang_ms=150;s->syl_hang_ms=650;s->tot_s=60;s->auto_zero_s=s->syl_zero_s=5; for(unsigned i=0;i<3;i++) {s->slot[i].sql=s->sql_level;s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
+void tr_init(TrState *s) { memset(s,0,sizeof *s); for(unsigned j=0;j<4;j++)s->norm_gain[j]=100; s->mic_level=4;s->mic_max=4;s->baud_index=4;s->led_mode=2;s->light_time=20;s->led_pulse=60;s->led_cycle=4;s->signal_light=true; s->tx_owner=-1; s->cursor=2; s->sql_level=3; s->evidence=s->syl_evidence=10;s->settle_ms=2;s->window_ms=20;s->syl_settle_ms=2;s->syl_window_ms=20;s->auto_hang_ms=150;s->syl_hang_ms=650;s->tot_s=60;s->auto_zero_s=s->syl_zero_s=5; for(unsigned i=0;i<3;i++) {s->slot[i].sql=s->sql_level;s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
 bool tr_select(TrState *s,unsigned i) { if(i>=3 || s->tx_owner>=0)return false; s->selected=i; return true; }
 bool tr_user_select(TrState *s,unsigned slot,unsigned index){
  if(slot>=TR_COUNT||index>=s->user_count||s->tx_owner>=0)return false;
@@ -52,3 +52,9 @@ bool tr_tune(TrState *s,int direction){if(s->tx_owner>=0||(direction!=1&&directi
 
 TrMod tr_mod(const TrSlot *v){return v->mode==TR_MEMORY?(TrMod)v->user.mod:v->mode==TR_DIRECT?v->direct_mod:v->mode==TR_AVIA?TR_AM:TR_FMW;}
 bool tr_cycle_mod(TrState *s){TrSlot *v=&s->slot[s->selected];if(s->tx_owner>=0||v->mode!=TR_DIRECT)return false;v->direct_mod=(v->direct_mod+1)%3;v->profile[TR_DIRECT].tx_allowed=v->direct_mod!=TR_AM;v->sql=s->sql_level;v->rx_enabled=true;return true;}
+
+void tr_mic_configure(TrState *s,uint8_t max,uint8_t initial){s->mic_max=max<=8?max:8;s->mic_level=initial<=s->mic_max?initial:s->mic_max;}
+uint16_t tr_mic_register(uint8_t level,bool v3){
+ static const uint8_t v1[]={3,8,16,24,31},v3_gain[]={3,8,16,24,32,40,48,56,63};
+ return (uint16_t)(0xE940u|(v3?v3_gain[level<=8?level:4]:v1[level<=4?level:4]));
+}

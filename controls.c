@@ -48,7 +48,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    unsigned j=c->submenu;
    if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(j)c->submenu=0;else c->menu=0;}
    else if(k==KM&&!longpress){if(!j)c->submenu=1;else if(!c->menu_edit){c->menu_value=j==1?s->led_mode:j==2?s->signal_light:j==3?s->light_time:j==4?s->led_pulse:s->led_cycle;c->menu_edit=true;}else{if(j==1)s->led_mode=c->menu_value;else if(j==2)s->signal_light=c->menu_value!=0;else if(j==3)s->light_time=c->menu_value;else if(j==4)s->led_pulse=c->menu_value;else s->led_cycle=c->menu_value;c->menu_edit=false;return EV_SAVE;}}
-   else if(k==KUP||k==KDOWN){if(c->menu_edit){int lo=j<=2?0:j==3?5:j==4?40:4,hi=j==1?2:j==2?1:j==3?120:j==4?120:12,step=j==3?5:j==4?10:1;int n=c->menu_value+(k==KUP?step:-step);c->menu_value=n>hi?lo:n<lo?hi:n;}else if(j)c->submenu=(j+4+(k==KUP?-1:1))%5+1;else c->menu=k==KUP?10:1;}
+   else if(k==KUP||k==KDOWN){if(c->menu_edit){int lo=j<=2?0:j==3?5:j==4?40:4,hi=j==1?2:j==2?1:j==3?120:j==4?120:12,step=j==3?5:j==4?10:1;int n=c->menu_value+(k==KUP?step:-step);c->menu_value=n>hi?lo:n<lo?hi:n;}else if(j)c->submenu=(j+4+(k==KUP?-1:1))%5+1;else c->menu=k==KUP?10:12;}
    return EV_NONE;
   }
   
@@ -64,6 +64,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   else if(c->menu==3){while(value<7&&steps[value]!=s->slot[0].step_hz)value++;hi=7;}
   else if(c->menu==6){value=s->tot_s;lo=15;hi=180;step=15;}
   else if(c->menu==7){value=s->default_power;hi=2;}
+  else if(c->menu==12){value=s->mic_level;hi=s->mic_max;}
   if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;return EV_NONE;}
   if(k==KM&&!longpress){
    if(!c->submenu && (timing||c->menu==8)){c->submenu=1;c->norm_item=0;return EV_NONE;}
@@ -76,12 +77,13 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    else if(c->menu==3)tr_set_step(s,steps[value]);
    else if(c->menu==6)s->tot_s=value;
    else if(c->menu==7)s->power=s->default_power=(TrPower)value;
+   else if(c->menu==12)s->mic_level=(uint8_t)value;
    c->menu_edit=false;return EV_NONE;
   }
   if(k==KUP||k==KDOWN){int d=k==KUP?-1:1;
    if(c->menu_edit){int32_t n=c->menu_value-d*step;if(n>=lo&&n<=hi)c->menu_value=n;}
    else if(c->submenu){if(c->menu==8){c->norm_item=(c->norm_item+8+d)%8;c->submenu=c->norm_item+1;}else c->submenu=(c->submenu+4+d)%5+1;}
-   else c->menu=(c->menu+10+d)%11+1;
+   else c->menu=(c->menu+11+d)%12+1;
   }
   return EV_NONE;
  }
@@ -110,10 +112,10 @@ static void menu_scroll(TrControls *c){
  if(!c->menu){c->menu_top=c->submenu_top=0;return;}
  unsigned i=c->menu-1u;
  if(!i)c->menu_top=0;
- else if(i==10)c->menu_top=7;
+ else if(i==11)c->menu_top=8;
  else if(i>c->menu_top+2u)c->menu_top=i-2u;
  else if(i<c->menu_top+1u)c->menu_top=i-1u;
- if(c->menu_top>7)c->menu_top=7;
+ if(c->menu_top>8)c->menu_top=8;
  if(!c->submenu){c->submenu_top=0;return;}
  unsigned total=c->menu==8?8:c->menu==10?2:5;
  i=c->submenu-1u;
