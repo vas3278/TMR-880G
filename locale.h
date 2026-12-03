@@ -1,29 +1,27 @@
 #ifndef TR_LOCALE_H
 #define TR_LOCALE_H
-/* Internal single-byte Cyrillic glyph indices 0x80 onward. */
-static const uint8_t tr_cyrillic[][6]={
- {15,8,14,9,9,14}, /* Б */
- {15,8,8,8,8,8}, /* Г */
- {6,10,10,10,15,9}, /* Д */
- {9,9,6,6,9,9}, /* Ж */
- {14,1,6,1,1,14}, /* З */
- {9,9,11,13,9,9}, /* И */
- {6,0,9,11,13,9}, /* Й */
- {3,5,5,5,5,9}, /* Л */
- {15,9,9,9,9,9}, /* П */
- {9,9,7,1,1,14}, /* У */
- {6,15,15,15,6,2}, /* Ф */
- {9,9,9,9,15,1}, /* Ц */
- {9,9,7,1,1,1}, /* Ч */
- {9,9,9,9,9,15}, /* Ш */
- {9,9,9,9,15,1}, /* Щ */
- {12,4,7,5,5,7}, /* Ъ */
- {9,9,13,11,11,13}, /* Ы */
- {8,8,14,9,9,14}, /* Ь */
- {14,1,7,1,1,14}, /* Э */
- {11,13,13,13,13,11}, /* Ю */
- {7,9,9,7,5,9}, /* Я */
- {5,0,15,14,8,15}, /* Ё */
+/* Only glyphs used by the compact menu. ASCII lookalikes and h/p/i reuse the existing font. */
+static const uint8_t tr_cyrillic[][10]={
+ {62,32,32,32,60,34,33,33,34,60}, /* Б */
+ {63,32,32,32,32,32,32,32,32,32}, /* Г */
+ {14,18,18,18,18,18,18,34,63,33}, /* Д */
+ {37,37,37,21,14,14,21,37,37,37}, /* Ж */
+ {30,33,1,1,14,1,1,1,33,30}, /* З */
+ {18,12,33,35,37,41,49,33,33,33}, /* Й */
+ {15,17,17,17,17,17,17,17,17,33}, /* Л */
+ {33,33,33,33,31,1,1,1,2,28}, /* У */
+ {34,34,34,34,34,34,34,34,63,1}, /* Ц */
+ {37,37,37,37,37,37,37,37,37,63}, /* Ш */
+ {42,42,42,42,42,42,42,42,63,1}, /* Щ */
+ {33,33,33,57,37,37,37,37,37,57}, /* Ы */
+ {32,32,32,32,62,33,33,33,33,62}, /* Ь */
+ {31,33,33,33,31,5,9,17,33,33}, /* Я */
 };
-static inline const char *tr_l(bool en,const char *ru,const char *english){return en?english:ru;}
+static const char tr_root_labels[][2][6]={{"\211p","SQL"},{"Tip","TYPE"},{"\211A\201","STEP"},{"AUTO","AUTO"},{"SYL","SYL"},{"TOT","TOT"},{"MO\212H","POWER"},{"KA\206i\200","CAL"},{"KAHA\206","CHAN"},{"TM","TM"},{"LED","LED"},{"MiK","MIC"},{"\202iCp","DISP"},{"iH\203","ENG"}};
+static const char tr_time_labels[][2][6]={{"\207CT","SET"},{"OKHO","WIN"},{"XBOCT","HANG"},{"H\207\206\214","ZERO"},{"\201\206\207\200","DEPTH"}};
+static const char tr_norm_labels[][2][6]={{"RSSI+","RSSI+"},{"RSSI-","RSSI-"},{"NOIS+","NOIS+"},{"NOIS-","NOIS-"},{"GLIT+","GLIT+"},{"GLIT-","GLIT-"},{"VOIC+","VOIC+"},{"VOIC-","VOIC-"}};
+static const char tr_led_labels[][2][6]={{"PE\203iM","MODE"},{"iMp\207\206","PULSE"},{"\210iK\206","CYCLE"}};
+static const char tr_disp_labels[][2][6]={{"CBET","LIGHT"},{"BPEM\215","TIME"},{"\215\204\213K","LANG"}};
+static const char tr_channel_labels[][2][6]={{"HOB\213\205","NEW"},{"PE\202AK","EDIT"},{"\207\202A\206","DEL"}};
+static const char tr_fields_labels[][2][6]={{"iM\215","NAME"},{"RX","RX"},{"TX","TX"},{"MOD","MOD"},{"RCODE","RCODE"},{"TCODE","TCODE"},{"ROGER","ROGER"},{"SAVE","SAVE"}};
 #endif

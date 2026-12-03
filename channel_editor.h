@@ -27,7 +27,7 @@ static inline void tr_ce_open(TrChannelEditor *e){
 static inline void tr_ce_digit(TrChannelEditor *e,unsigned n){
  if(e->item>2||n>9)return;
  if(!e->stage)tr_ce_open(e);
- e->field[e->pos]='0'+n;e->pos=(e->pos+1)%8;e->stage=1;
+ e->field[e->pos]='0'+n;if(e->pos<7)e->pos++;e->stage=1;
 }
 static inline void tr_ce_arrow(TrChannelEditor *e,int d){
  if(!e->stage){e->item=(e->item+8-d)%8;return;}
@@ -39,6 +39,11 @@ static inline void tr_ce_arrow(TrChannelEditor *e,int d){
  const char *a=e->item==0?" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-":"0123456789";
  unsigned n=strlen(a),i=0;while(i+1<n&&a[i]!=e->symbol)i++;
  e->symbol=a[(i+n+d)%n];
+}
+static inline void tr_ce_commit(TrChannelEditor *e){
+ if(e->item==0){if(e->stage==2)e->field[e->pos]=e->symbol;memcpy(e->draft.name,e->field,9);for(int i=7;i>=0&&e->draft.name[i]==' ';i--)e->draft.name[i]=0;}
+ else if(e->item<=2){uint32_t n=tr_ce_frequency(e,true);if(e->item==1){if(e->creating&&!e->tx_edited)e->draft.tx_hz=n;e->draft.rx_hz=n;}else{e->draft.tx_hz=n;e->tx_edited=true;}}
+ e->stage=0;
 }
 static inline void tr_ce_m(TrChannelEditor *e){
  if(!e->stage){tr_ce_open(e);return;}
@@ -52,15 +57,9 @@ static inline void tr_ce_m(TrChannelEditor *e){
  }
  e->stage=0;return;
  }
+ if(e->item!=0){tr_ce_commit(e);return;}
  if(e->stage==1){e->symbol=e->field[e->pos];e->stage=2;}
- else{e->field[e->pos]=e->symbol;e->stage=1;}
+ else{e->field[e->pos]=e->symbol;if(e->pos<7)e->pos++;e->stage=1;}
 }
-static inline void tr_ce_exit(TrChannelEditor *e){
- if(e->stage==2){e->stage=1;return;}
- if(e->stage==1&&e->item<=2){
- if(e->item==0){memcpy(e->draft.name,e->field,9);for(int i=7;i>=0&&e->draft.name[i]==' ';i--)e->draft.name[i]=0;}
- else{uint32_t n=tr_ce_frequency(e,false);if(e->item==1){if(e->creating&&!e->tx_edited)e->draft.tx_hz=n;e->draft.rx_hz=n;}else {e->draft.tx_hz=n;e->tx_edited=true;}}
- }
- e->stage=0;
-}
+static inline void tr_ce_exit(TrChannelEditor *e){e->stage=0;}
 #endif
