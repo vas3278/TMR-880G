@@ -64,12 +64,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   if(k==KM&&!longpress){c->submenu=1;return EV_NONE;}
  }
  if(c->menu){
-  if(c->engineering_warning){
-   if(k==KM&&!longpress){c->engineering_warning=false;c->engineering=true;c->menu=TR_MENU_TYPE;c->menu_top=0;}
-   else if(k==KEXIT&&!longpress)c->engineering_warning=false;
-   return EV_NONE;
-  }
-  if(c->menu==TR_MENU_ENGINEERING&&k==KM&&!longpress){c->engineering_warning=true;return EV_NONE;}
+  if(c->menu==TR_MENU_ENGINEERING&&k==KM&&!longpress){c->engineering=true;c->menu=TR_MENU_TYPE;c->menu_top=0;return EV_NONE;}
   if(c->engineering&&k==KEXIT&&!longpress&&!c->submenu&&!c->menu_edit){c->engineering=false;c->menu=TR_MENU_ENGINEERING;c->menu_top=0;return EV_NONE;}
   static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
   if(c->menu==TR_MENU_LED||c->menu==TR_MENU_DISPLAY){

@@ -6,7 +6,7 @@ int main(void){TrState s;TrControls c;tr_init(&s);tr_controls_init(&c);press(&c,
 press(&c,&s,KM,50);assert(c.menu_edit);press(&c,&s,KUP,50);assert(s.sql_level==3&&c.menu_value==4);press(&c,&s,KEXIT,50);assert(!c.menu_edit&&s.sql_level==3);
 press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.sql_level==4&&!c.menu_edit);
 for(unsigned i=0;i<4;i++){press(&c,&s,KDOWN,50);}
-assert(c.menu==14);press(&c,&s,KM,50);assert(c.engineering_warning);press(&c,&s,KEXIT,50);assert(!c.engineering_warning&&!c.engineering);press(&c,&s,KM,50);press(&c,&s,KM,50);assert(c.menu==2&&c.engineering);press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.syl);
+assert(c.menu==14);press(&c,&s,KM,50);assert(c.menu==2&&c.engineering&&!c.engineering_warning);press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.syl);
 press(&c,&s,KDOWN,50);press(&c,&s,KDOWN,50);assert(c.menu==4);press(&c,&s,KM,50);assert(c.submenu==1);
 press(&c,&s,KDOWN,50);assert(c.submenu==2);press(&c,&s,KM,50);for(unsigned i=0;i<30;i++)press(&c,&s,KDOWN,50);assert(c.menu_value==5&&s.window_ms==10);press(&c,&s,KM,50);assert(s.window_ms==5);
 press(&c,&s,KM,50);for(unsigned i=0;i<40;i++)press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.window_ms==40&&s.syl_window_ms==10);

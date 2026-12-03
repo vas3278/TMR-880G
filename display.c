@@ -247,7 +247,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  bool tx=v->tx==(int)i,rx=r->enabled&&v->rx==(int)i;
  if(r->enabled&&r->signal&&r->tone_pending&&!rx&&!tx)text(b,85,y+2,"C",1);
  if(r->enabled&&r->strength&&!tx)for(unsigned k=0;k<4;k++)if(r->strength>k*25u)for(unsigned h=0;h<2+k;h++)for(unsigned dx=0;dx<2;dx++)pixel(b,103+k*3+dx,y+15-h);
- if(tx)text(b,87,y+10,"TX",1);else if(rx){text(b,87,y+10,"RX",1);}else {if(!r->enabled)text(b,87,y+2,"OFF",1);if(!r->signal&&r->age>=0&&r->age<60){char age[]="RX 00m";age[3]=(char)('0'+r->age/10);age[4]=(char)('0'+r->age%10);text(b,85,y+10,age,1);}}
+ if(tx)text(b,87,y+10,"TX",1);else if(rx){if(r->countdown){char remain[5];unsigned n=(r->remaining_ms+99u)/100u;digits(remain,n,2);remain[2]=0;text(b,87,y+10,remain,1);}else text(b,87,y+10,"RX",1);}else {if(!r->enabled)text(b,87,y+2,"OFF",1);if(!r->signal&&r->age>=0&&r->age<60){char age[]="RX 00m";age[3]=(char)('0'+r->age/10);age[4]=(char)('0'+r->age%10);text(b,85,y+10,age,1);}}
  if(v->edit&&v->selected==i&&(v->edit==2||r->mode==TR_MEMORY)){
   for(unsigned yy=y+1;yy<y+17;yy++)for(unsigned x=1;x<127;x++)b[yy/8][x]&=(uint8_t)~(1u<<(yy%8));
   text(b,3,y+2,v->edit==2?"FREQ":"CH",1);
