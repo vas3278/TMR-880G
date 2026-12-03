@@ -84,7 +84,9 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    else c->menu=tr_menu_move(c->menu,k==KUP?-1:1,false);}
    return EV_NONE;
   }
+#if TR_FEATURE_TELEMETRY
   if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?s->diag_mode:s->baud_index;c->menu_edit=true;}else{if(c->submenu==1){s->diag_mode=(uint8_t)c->menu_value;c->diagnostic=false;}else s->baud_index=c->menu_value;c->menu_edit=false;return EV_NONE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?4:7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=tr_menu_move(c->menu,k==KUP?-1:1,false);}return EV_NONE;}
+#endif
   bool timing=c->menu==4||c->menu==5, syl=c->menu==5;
   uint16_t *p=0; unsigned j=c->norm_item/2;
   int32_t value=0,lo=0,hi=0,step=1;
@@ -142,7 +144,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
 }
 static void menu_scroll(TrControls *c){
  if(!c->menu){c->menu_top=c->submenu_top=0;return;}
- unsigned count=c->engineering?6:8;
+ unsigned count=c->engineering?6:TR_MENU_ROOT_COUNT;
  unsigned i=tr_menu_index(c->menu,c->engineering?tr_menu_engineering:tr_menu_root,count);
  if(i<c->menu_top)c->menu_top=i;
  else if(i>=c->menu_top+4u)c->menu_top=i-3u;
@@ -160,7 +162,7 @@ static void menu_scroll(TrControls *c){
 static bool repeats(TrKey k){return k==KUP||k==KDOWN||k==K7||k==K9;}
 TrEvent tr_controls_tick(TrControls *c,TrState *s,TrKey key,uint32_t now){
  if(c->station_control||c->edit){if(key!=KNONE)c->station_since=now;else if(now-c->station_since>=10000u)tr_controls_cancel(c,s);}
- if(c->f_pending && now-c->f_time>=350u){c->f_pending=false;if(!c->locked&&!c->menu&&!c->edit&&!c->channel_open)c->diagnostic=s->diag_mode==TR_DIAG_LEGACY&&!c->diagnostic;}
+ if(c->f_pending && now-c->f_time>=350u){c->f_pending=false;if(!c->locked&&!c->menu&&!c->edit&&!c->channel_open)c->diagnostic=TR_FEATURE_TELEMETRY&&s->diag_mode==TR_DIAG_LEGACY&&!c->diagnostic;}
  if(s->tx_owner>=0){c->f_pending=false;tr_controls_cancel(c,s);c->held=key;c->fired=true;return EV_NONE;}
  if(key!=c->held){
   TrKey old=c->held;bool fired=c->fired;TrEvent ev=EV_NONE;

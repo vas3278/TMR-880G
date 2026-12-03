@@ -127,6 +127,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   else for(unsigned i=0;i<3&&i<v->list_count;i++){unsigned y=10+i*14;text(b,49,y+3,v->list_names[i],1);char hz[8];digits(hz,v->list_hz[i]/1000000,3);hz[3]='.';digits(hz+4,(v->list_hz[i]%1000000)/1000,3);text(b,91,y+3,hz,1);if(v->channel_list&&v->channel_cursor==v->list_top+i+1)border(b,48,y,79,13,true,v->ants_phase);}
   hints(b,v->channel_list,false);return;
  }
+#if TR_FEATURE_TELEMETRY
  if(v->diagnostic&&!v->menu){
   unsigned i=v->tx>=0?(unsigned)v->tx:v->selected;
   if(i>=3)i=v->selected;
@@ -181,12 +182,13 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(v->station_control)border(b,20,8,108,47,true,v->ants_phase);
   return;
  }
+#endif
  if(v->menu){
   unsigned m=v->menu,sub=v->submenu,lang=v->language==1;
   if(m>14)return;
   if(v->engineering_warning){text(b,28,12,(v->language?"CAUTION":"BHiMAHiE"),2);text(b,14,33,(v->language?"RX SETTINGS":"HACTPO\205Ki pPiEMA"),1);text(b,20,57,"M OK  EXIT",1);return;}
   menu_frame(b);
-  unsigned total=tr_menu_children(m),count=v->engineering?6:8;
+  unsigned total=tr_menu_children(m),count=v->engineering?6:TR_MENU_ROOT_COUNT;
   const uint8_t *order=v->engineering?tr_menu_engineering:tr_menu_root;
   unsigned index=tr_menu_index(m,order,count);
   if(!sub){
@@ -215,7 +217,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(sub&&m==11&&sub==1){static const char *const a[]={"OFF","NORMAL","CODE"};value=a[(unsigned)n<3?(unsigned)n:0];}
   if(sub&&m==13&&sub==1)value=n?"ON":"OFF";
   if(sub&&m==13&&sub==3)value=n?"EN":"RU";
-  if(sub&&m==10){if(sub==1){static const char *const a[]={"OFF","LEGACY","WINDOWS","TIMING"};value=a[(unsigned)n<4?(unsigned)n:0];}else n=tr_uart_baud((unsigned)n);}
+  if(TR_FEATURE_TELEMETRY&&sub&&m==10){if(sub==1){static const char *const a[]={"OFF","LEGACY","WINDOWS","TIMING"};value=a[(unsigned)n<4?(unsigned)n:0];}else n=tr_uart_baud((unsigned)n);}
   if(!sub&&m==2)value=n?"SYL":"AUTO";
   if(!sub&&m==7)value=n==2?"HIGH":n==1?"MID":"LOW";
   if(!sub&&m==3)n=steps[(unsigned)n<8?(unsigned)n:0];
@@ -223,7 +225,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(!sub&&(m==9||m==11||m==13||m==14||m==10||m==4||m==5||m==8)){
    if(m==9||m==11||m==13){const char (*a)[2][6]=m==9?tr_channel_labels:m==11?tr_led_labels:tr_disp_labels;for(unsigned i=0;i<3;i++)text(b,51,12+i*13,a[i][lang],2);}
    else if(m==14){for(unsigned i=0;i<6;i++)text(b,51+(i/3)*40,12+(i%3)*13,tr_root_labels[tr_menu_engineering[i]-1][lang],1);}
-   else if(m==10){text(b,51,12,tr_led_labels[0][lang],2);text(b,51,25,"UART",2);}
+   else if(TR_FEATURE_TELEMETRY&&m==10){text(b,51,12,tr_led_labels[0][lang],2);text(b,51,25,"UART",2);}
    else {const char (*a)[2][6]=m==8?tr_norm_labels:tr_time_labels;unsigned n=m==8?8:5;for(unsigned i=0;i<n;i++)text(b,50+(i/4)*39,10+(i%4)*10,a[i][lang],1);}
   }else right_value(b,value,3);
   if(unit)text(b,47+(81-text_width(unit,1))/2,45,unit,1);

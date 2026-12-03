@@ -1,5 +1,6 @@
 #ifndef TR_RX_STORE_H
 #define TR_RX_STORE_H
+#include "feature.h"
 #include "triple.h"
 #include <string.h>
 #define TR_STORE_SIZE 64u
@@ -68,6 +69,6 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  v->mode=p[0]&3u;v->sql=(p[1]&64u)?((p[1]>>2)&15u):b[9]&15u;v->last_ship=p[1]&3u;v->direct_mod=p[2]&3u;v->rx_enabled=p[3]&1u;v->user_index=(p[3]>>1)?(p[3]>>1)-1u:255u;v->profile[TR_DIRECT]=(TrProfile){hz,hz,hz!=0&&v->direct_mod!=TR_AM};
  }
  unsigned mic=b[50]>>4;s->mic_level=mic&&mic<=9&&mic-1<=s->mic_max?(uint8_t)(mic-1):4u;
- s->language=(b[25]>>7)&1u;s->selected=b[8]&3u;s->sql_level=b[9]&15u;s->light_time=(b[8]>>2)?(b[8]>>2)*5u:20u;s->led_pulse=(b[9]>>4)?30u+(b[9]>>4)*10u:60u;s->led_cycle=(b[11]>>2)?3u+(b[11]>>2):4u;s->syl=b[10]&1u;s->diag_mode=((b[10]>>1)&1u)|((b[50]>>1)&2u);s->baud_index=((b[10]>>2)&7u)?((b[10]>>2)&7u)-1u:4u;s->led_mode=((b[10]>>5)&3u)?((b[10]>>5)&3u)-1u:2u;s->signal_light=((b[10]>>5)&3u)?(b[10]&128u)!=0:true;s->power=s->default_power=b[11]&3u;return true;
+ s->language=(b[25]>>7)&1u;s->selected=b[8]&3u;s->sql_level=b[9]&15u;s->light_time=(b[8]>>2)?(b[8]>>2)*5u:20u;s->led_pulse=(b[9]>>4)?30u+(b[9]>>4)*10u:60u;s->led_cycle=(b[11]>>2)?3u+(b[11]>>2):4u;s->syl=b[10]&1u;s->diag_mode=TR_FEATURE_TELEMETRY?(((b[10]>>1)&1u)|((b[50]>>1)&2u)):0;s->baud_index=((b[10]>>2)&7u)?((b[10]>>2)&7u)-1u:4u;s->led_mode=((b[10]>>5)&3u)?((b[10]>>5)&3u)-1u:2u;s->signal_light=((b[10]>>5)&3u)?(b[10]&128u)!=0:true;s->power=s->default_power=b[11]&3u;return true;
 }
 #endif
