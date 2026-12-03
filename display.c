@@ -222,7 +222,9 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(!value){unsigned neg=n<0,mag=neg?-n:n,w=1;for(unsigned z=mag;z>=10;z/=10)w++;if(neg)buf[0]='-';digits(buf+neg,mag,w);value=buf;}
   if(!sub&&(m==9||m==11||m==13||m==14||m==10||m==4||m==5||m==8)){
    if(m==9||m==11||m==13){const char (*a)[2][6]=m==9?tr_channel_labels:m==11?tr_led_labels:tr_disp_labels;for(unsigned i=0;i<3;i++)text(b,51,12+i*13,a[i][lang],2);}
-   else right_value(b,"OPEN",3);
+   else if(m==14){for(unsigned i=0;i<6;i++)text(b,51+(i/3)*40,12+(i%3)*13,tr_root_labels[tr_menu_engineering[i]-1][lang],1);}
+   else if(m==10){text(b,51,12,tr_led_labels[0][lang],2);text(b,51,25,"UART",2);}
+   else {const char (*a)[2][6]=m==8?tr_norm_labels:tr_time_labels;unsigned n=m==8?8:5;for(unsigned i=0;i<n;i++)text(b,50+(i/4)*39,10+(i%4)*10,a[i][lang],1);}
   }else right_value(b,value,3);
   if(unit)text(b,47+(81-text_width(unit,1))/2,45,unit,1);
   if(v->menu_edit)border(b,48,20,79,23,true,v->ants_phase);

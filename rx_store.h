@@ -45,13 +45,15 @@ static inline bool tr_store_decode(const uint8_t b[64],TrState *s){
  t.settle_ms=tr_store_get(b+16,2);t.window_ms=tr_store_get(b+18,2);t.auto_hang_ms=tr_store_get(b+20,2);t.syl_hang_ms=tr_store_get(b+22,2);
  if(old){if(t.auto_hang_ms>1500)t.auto_hang_ms=1500;if(t.syl_hang_ms>1500)t.syl_hang_ms=1500;}
  t.syl_settle_ms=old?t.settle_ms:b[43];t.syl_window_ms=old?15:b[55];
- if(t.syl_settle_ms<1||t.syl_settle_ms>20||t.syl_window_ms<10||t.syl_window_ms>100)return false;
+ if(t.syl_settle_ms<1||t.syl_settle_ms>20||t.syl_window_ms<5||t.syl_window_ms>100)return false;
  if(t.settle_ms<1||t.settle_ms>20||t.window_ms<5||t.window_ms>100||t.auto_hang_ms<50||t.auto_hang_ms>1500||t.syl_hang_ms<50||t.syl_hang_ms>1500)return false;
  /* Normalize legacy 1 ms AUTO settings without discarding other saved data. */
- if(t.settle_ms>10)t.settle_ms=10;
- if(t.syl_settle_ms>10)t.syl_settle_ms=10;
- t.window_ms=t.window_ms<10?10:((t.window_ms+2)/5)*5;
- t.syl_window_ms=((t.syl_window_ms+2)/5)*5;
+ if(t.settle_ms<5)t.settle_ms=5;
+ if(t.settle_ms>15)t.settle_ms=15;
+ if(t.syl_settle_ms<5)t.syl_settle_ms=5;
+ if(t.syl_settle_ms>15)t.syl_settle_ms=15;
+ if(t.window_ms>40)t.window_ms=40;
+ if(t.syl_window_ms>40)t.syl_window_ms=40;
  for(unsigned i=0;i<3;i++){const uint8_t *p=b+24+i*12;uint32_t hz=tr_store_get(p+8,4);
  if((p[0]&3u)>TR_DIRECT||(p[1]&3u)>TR_AVIA||(p[2]&3u)>TR_AM||((p[1]&64u)&&((p[1]>>2)&15u)>9)||(p[3]>>1)>64||(hz&&!tr_rx_frequency_valid(hz))||((p[0]&3u)==TR_DIRECT&&!hz))return false;
  for(unsigned j=0;j<3;j++){if((p[4+j]&127u)>=s->plans[j].count)return false;}
