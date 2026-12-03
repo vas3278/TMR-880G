@@ -53,17 +53,17 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   if(c->engineering&&k==KEXIT&&!longpress&&!c->submenu&&!c->menu_edit){c->engineering=false;c->menu=TR_MENU_ENGINEERING;c->menu_top=0;return EV_NONE;}
   static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
   if(c->menu==TR_MENU_LED||c->menu==TR_MENU_DISPLAY){
-   unsigned j=c->submenu;bool led=c->menu==TR_MENU_LED;unsigned count=led?3:2;
+   unsigned j=c->submenu;bool led=c->menu==TR_MENU_LED;unsigned count=3;
    if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(j)c->submenu=0;else c->menu=0;}
    else if(k==KM&&!longpress){
     if(!j)c->submenu=1;
-    else if(!c->menu_edit){c->menu_value=led?(j==1?s->led_mode:j==2?s->led_pulse:s->led_cycle):(j==1?s->signal_light:s->light_time);c->menu_edit=true;}
+    else if(!c->menu_edit){c->menu_value=led?(j==1?s->led_mode:j==2?s->led_pulse:s->led_cycle):(j==1?s->signal_light:j==2?s->light_time:s->language);c->menu_edit=true;}
     else{if(led){if(j==1)s->led_mode=c->menu_value;else if(j==2)s->led_pulse=c->menu_value;else s->led_cycle=c->menu_value;}
-     else if(j==1)s->signal_light=c->menu_value!=0;else s->light_time=c->menu_value;
+     else if(j==1)s->signal_light=c->menu_value!=0;else if(j==2)s->light_time=c->menu_value;else s->language=(uint8_t)c->menu_value;
      c->menu_edit=false;return EV_NONE;}
    }
    else if(k==KUP||k==KDOWN){if(c->menu_edit){
-    int lo=led?(j==1?0:j==2?40:4):(j==1?0:5),hi=led?(j==1?2:j==2?120:12):(j==1?1:120),step=led?(j==2?10:1):(j==2?5:1);
+    int lo=led?(j==1?0:j==2?40:4):(j==2?5:0),hi=led?(j==1?2:j==2?120:12):(j==2?120:1),step=led?(j==2?10:1):(j==2?5:1);
     int n=c->menu_value+(k==KUP?step:-step);c->menu_value=n>hi?lo:n<lo?hi:n;
    }else if(j)c->submenu=(j-1+count+(k==KUP?-1:1))%count+1;
    else c->menu=tr_menu_move(c->menu,k==KUP?-1:1,false);}

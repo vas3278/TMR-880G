@@ -10,20 +10,20 @@ v.row[0].tone_pending=true;tr_display(c,&v);assert(memcmp(b,c,sizeof b));memcpy(
 v.rx=1;tr_display(b,&v);FILE *f=fopen("/tmp/triple_display.bin","wb");assert(f);assert(fwrite(b,1,sizeof b,f)==sizeof b);fclose(f);TrState s;TrSquelch q[3]={0};tr_init(&s);q[0].history=true;q[0].last_rx_end_ms=100;tr_display_view(&v,&s,q,60100,-1,-1,4);assert(v.row[0].age==1);/* Two-column menu: fixed status, divider, parent and three child rows. */
  v=(TrDisplayView){.menu=4,.engineering=true,.menu_top=0,.rx=-1,.tx=-1,.settle_ms=2,.window_ms=20,.auto_hang_ms=150,.evidence=10};
  tr_display(b,&v);
- for(unsigned y=8;y<64;y++)assert(px(b,64,y));
+ for(unsigned y=8;y<64;y++)assert(px(b,79,y));
  v.submenu=1;tr_display(c,&v);
  assert(!memcmp(b[0],c[0],128));
- for(unsigned y=8;y<64;y++)assert(px(c,64,y));
- for(unsigned x=5;x<61;x++)assert(px(c,x,18));
+ for(unsigned y=8;y<64;y++)assert(px(c,79,y));
+ for(unsigned x=5;x<76;x++)assert(px(c,x,18));
  memcpy(b,c,sizeof b);
  v.submenu=2;tr_display(c,&v);
- for(unsigned y=8;y<22;y++)for(unsigned x=0;x<64;x++)assert(px(b,x,y)==px(c,x,y));
+ for(unsigned y=8;y<22;y++)for(unsigned x=0;x<79;x++)assert(px(b,x,y)==px(c,x,y));
  assert(memcmp(b,c,sizeof b));
  memcpy(b,c,sizeof b);v.menu_edit=true;v.menu_value=25;tr_display(c,&v);
  assert(memcmp(b,c,sizeof b));
- for(unsigned y=23;y<49;y++)for(unsigned x=0;x<64;x++)if(x>5&&x<63&&y!=36)assert(px(b,x,y)==px(c,x,y));
+ for(unsigned y=23;y<49;y++)for(unsigned x=0;x<79;x++)if(x>5&&x<78&&y!=36)assert(px(b,x,y)==px(c,x,y));
  v.menu_edit=false;v.submenu=5;v.submenu_top=2;tr_display(c,&v);
- for(unsigned y=8;y<22;y++)for(unsigned x=0;x<64;x++)assert(px(b,x,y)==px(c,x,y));
+ for(unsigned y=8;y<22;y++)for(unsigned x=0;x<79;x++)assert(px(b,x,y)==px(c,x,y));
  TrLcdDirty d={0};TrDisplayView w={0};assert(tr_lcd_view_changed(&d,&w));assert(!tr_lcd_view_changed(&d,&w));w.selected=1;assert(tr_lcd_view_changed(&d,&w));
  uint8_t a0[128]={0},a1[7][128]={0},b0[128]={0},b1[7][128]={0};
  assert(!tr_lcd_diff(a0,a1,b0,b1));a0[127]=1;a1[3][64]=128;a1[6][0]=1;

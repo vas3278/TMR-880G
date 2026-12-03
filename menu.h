@@ -15,6 +15,6 @@ static inline uint8_t tr_menu_move(uint8_t m,int d,bool eng){
  return a[(tr_menu_index(m,a,n)+n+d)%n];
 }
 static inline unsigned tr_menu_children(unsigned m){
- return m==8?8:m==10||m==13?2:m==11?3:5;
+ return m==8?8:m==10?2:m==11||m==13?3:5;
 }
 #endif
