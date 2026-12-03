@@ -19,16 +19,11 @@ int main(void){
   assert(out.user_count==1&&out.users[0].rx_hz==(ok?156800000u:145620000u));
   assert(b.store.user_seq==(ok?2u:1u));
  }
- /* Foreign data in an unclaimed target sector must survive untouched. */
- memset(mem,255,sizeof mem);mem[TR_V3_USERS_B-TR_V3_SETTINGS_A+100]=0x42;
- memcpy(backup,mem,sizeof mem);cut=UINT32_MAX;ops=0;
+ /* Unknown data inside our fixed allocation is reclaimed. */
+ memset(mem,0x42,sizeof mem);cut=UINT32_MAX;ops=0;
  assert(tr_v3_storage_init(&b,&io));
+ assert(tr_v3_storage_save(&b,&s,true));assert(b.store.user_bank==1);
  assert(tr_v3_storage_save(&b,&s,true));assert(b.store.user_bank==0);
- assert(!memcmp(mem+TR_V3_USERS_B-TR_V3_SETTINGS_A,backup+TR_V3_USERS_B-TR_V3_SETTINGS_A,TR_V3_SECTOR));
- assert(!tr_v3_storage_save(&b,&s,true)); /* never erase sole valid record */
- memset(mem,255,sizeof mem);mem[TR_V3_USERS_A-TR_V3_SETTINGS_A+100]=0x42;mem[TR_V3_USERS_B-TR_V3_SETTINGS_A+100]=0x43;
- memcpy(backup,mem,sizeof mem);ops=0;assert(tr_v3_storage_init(&b,&io));
- assert(!tr_v3_storage_save(&b,&s,true));assert(!memcmp(mem,backup,sizeof mem)&&ops==0);
  /* A second write to an owned bank must erase only the inactive bank. */
  memset(mem,255,sizeof mem);assert(tr_v3_storage_init(&b,&io));
  assert(tr_v3_storage_save(&b,&s,true));s.users[0].rx_hz=145620000;
@@ -46,6 +41,10 @@ int main(void){
  unsigned bad=r.store.store_bank;mem[bases[bad]-TR_V3_SETTINGS_A+60]^=1;
  assert(tr_v3_storage_init(&r,&io));assert(tr_v3_storage_recover(&r,&s));assert(r.store.store_seq==2);
  memset(mem,255,sizeof mem);mem[100]=0x42;memcpy(backup,mem,sizeof mem);
- assert(tr_v3_storage_init(&r,&io));assert(!tr_v3_storage_recover(&r,&s));assert(!memcmp(mem,backup,TR_V3_SECTOR));
+ assert(tr_v3_storage_init(&r,&io));assert(tr_v3_storage_recover(&r,&s));assert(memcmp(mem,backup,TR_V3_SECTOR));
+ /* Lost owner tag does not destroy a valid record or cause an erase. */
+ memset(mem+TR_V3_OWNER_OFFSET,255,TR_V3_OWNER_BYTES);ops=0;
+ assert(tr_v3_storage_init(&r,&io));assert(tr_v3_storage_recover(&r,&s));assert(ops==0);
+ assert(!tr_v3_flash_range(0x00AFFF,1));assert(!tr_v3_flash_range(0x00EFFF,2));assert(!tr_v3_flash_range(0x010000,1));
  return 0;
 }
