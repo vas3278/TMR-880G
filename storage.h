@@ -9,6 +9,7 @@ typedef struct {
  uint32_t store_seq,user_seq;
  unsigned store_bank,user_bank;
 } TrStorage;
+bool tr_storage_user_check(TrStorage *,unsigned,uint8_t [32]);
 void tr_storage_user_load(TrStorage *,TrState *);
 bool tr_storage_user_save(TrStorage *,TrState *);
 void tr_storage_store_load(TrStorage *,TrState *);
