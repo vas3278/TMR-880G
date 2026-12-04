@@ -127,11 +127,17 @@ if(r->windows_diag)memset(&r->wd,0,sizeof r->wd);}
  unsigned depth=s->syl?s->syl_evidence:s->evidence;
  unsigned window=s->syl?s->syl_window_ms:s->window_ms,settle=s->syl?s->syl_settle_ms:s->settle_ms;
  if(r->evidence_depth!=depth||r->evidence_syl!=s->syl||r->applied_window!=window||r->applied_settle!=settle){if(r->slot>=0)stop(r,q,io,ms);clear_history(r,q,true);r->evidence_depth=depth;r->evidence_syl=s->syl;r->applied_window=window;r->applied_settle=settle;}
- if(!r->norm_valid||memcmp(&r->sql_cal,&s->sql_cal,sizeof r->sql_cal)||memcmp(r->norm_gain,s->norm_gain,sizeof r->norm_gain)||memcmp(r->norm_offset,s->norm_offset,sizeof r->norm_offset)){
+ if(!r->norm_valid||memcmp(&r->sql_cal,&s->sql_cal,sizeof r->sql_cal)
+#if TR_FEATURE_LEGACY
+ ||memcmp(r->norm_gain,s->norm_gain,sizeof r->norm_gain)||memcmp(r->norm_offset,s->norm_offset,sizeof r->norm_offset)
+#endif
+ ){
   if(r->slot>=0)stop(r,q,io,ms);
   clear_history(r,q,false);
+#if TR_FEATURE_LEGACY
   memcpy(r->norm_gain,s->norm_gain,sizeof r->norm_gain);
   memcpy(r->norm_offset,s->norm_offset,sizeof r->norm_offset);
+#endif
   r->sql_cal=s->sql_cal;
   r->norm_valid=true;
  }

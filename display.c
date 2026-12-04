@@ -206,7 +206,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   const char *value=0,*unit=0;char buf[16];int32_t n=0;bool timing=m==4||m==5,syl=m==5;
   static const uint32_t steps[]={2500,5000,6250,10000,12500,25000,50000,100000};
   if(sub&&timing){unsigned a[]={syl?v->syl_settle_ms:v->settle_ms,syl?v->syl_window_ms:v->window_ms,syl?v->syl_hang_ms:v->auto_hang_ms,syl?v->syl_zero_s:v->auto_zero_s,syl?v->syl_evidence:v->evidence};n=a[sub-1];if(sub<5)unit=sub==4?"S":"MS";}
-  else if(sub&&m==8)n=tr_sql_cal_get(&v->sql_cal,sub-1);
+  else if(sub&&m==8){if(sub>=14&&sub<=19){unsigned j=(sub-14)/2;n=(sub%2)?v->rssi_cal[j].anchor:v->rssi_cal[j].slope;}else n=tr_sql_cal_get(&v->sql_cal,sub-1);}
   else if(sub&&m==11){n=sub==1?v->led_mode:sub==2?v->led_pulse:v->led_cycle;if(sub==2)unit="MS";}
   else if(sub&&m==13){n=sub==1?v->signal_light:sub==2?v->light_time:v->language;if(sub==2)unit="S";}
   else if(sub&&m==10)n=sub==1?v->diag_mode:v->baud_index;
@@ -218,7 +218,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   else if(m==7)n=v->default_power;
   else value="OPEN";
   if(v->menu_edit)n=v->menu_value;
-  if(sub&&m==8){if(sub>=3&&sub<=5){n*=5;unit="%";}else if(sub==6)unit="%";else if(sub==8||sub==9)unit="MS";else if(sub==12){n*=50;unit="MS";}else if(sub==13)value=n?"YES":"NO";}
+  if(sub&&m==8){if(sub>=3&&sub<=5){n*=5;unit="%";}else if(sub==6)unit="%";else if(sub==8||sub==9)unit="MS";else if(sub==12){n*=50;unit="MS";}else if(sub==13||sub==20)value=n?"YES":"NO";else if(sub>=14&&sub<=19)unit=sub%2?"DBM":"0.01DB";}
   if(sub&&m==11&&sub==1){static const char *const a[]={"OFF","NORMAL","CODE"};value=a[(unsigned)n<3?(unsigned)n:0];}
   if(sub&&m==13&&sub==1)value=n?"ON":"OFF";
   if(sub&&m==13&&sub==3)value=n?"EN":"RU";
@@ -267,7 +267,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
 void tr_display(uint8_t b[8][128],const TrDisplayView *v){uint8_t *pages[8];for(unsigned i=0;i<8;i++)pages[i]=b[i];render(pages,v);}
 void tr_display_split(uint8_t status[128],uint8_t frame[7][128],const TrDisplayView *v){uint8_t *pages[8]={status};for(unsigned i=1;i<8;i++)pages[i]=frame[i-1];render(pages,v);}
 void tr_display_view(TrDisplayView *v,const TrState *s,const TrSquelch q[3],uint32_t now,int rx,int tx,unsigned battery){
- memset(v,0,sizeof *v);v->sql_cal=s->sql_cal;v->language=s->language;v->diag_mode=s->diag_mode;v->mic_level=s->mic_level;v->led_mode=s->led_mode;v->light_time=s->light_time;v->led_pulse=s->led_pulse;v->led_cycle=s->led_cycle;v->signal_light=s->signal_light;v->baud_index=s->baud_index;v->selected=s->selected;v->sql_default=s->sql_level;v->auto_zero_s=s->auto_zero_s;v->syl_zero_s=s->syl_zero_s;v->syl=s->syl;v->power=s->power;v->rx=rx;v->tx=tx;v->battery=battery>4?4:battery;
+ memset(v,0,sizeof *v);v->sql_cal=s->sql_cal;memcpy(v->rssi_cal,s->rssi_cal,sizeof v->rssi_cal);v->language=s->language;v->diag_mode=s->diag_mode;v->mic_level=s->mic_level;v->led_mode=s->led_mode;v->light_time=s->light_time;v->led_pulse=s->led_pulse;v->led_cycle=s->led_cycle;v->signal_light=s->signal_light;v->baud_index=s->baud_index;v->selected=s->selected;v->sql_default=s->sql_level;v->auto_zero_s=s->auto_zero_s;v->syl_zero_s=s->syl_zero_s;v->syl=s->syl;v->power=s->power;v->rx=rx;v->tx=tx;v->battery=battery>4?4:battery;
  for(unsigned i=0;i<3;i++){const TrSlot *a=&s->slot[i];TrDisplayRow *r=&v->row[i];r->mode=a->mode;r->mod=tr_mod(a);if(a->mode==TR_MEMORY){memcpy(r->name,a->user.name,9);r->rx_type=a->user.rx_type;r->rx_code=a->user.rx_code;r->tx_type=a->user.tx_type;r->tx_code=a->user.tx_code;r->roger=a->user.roger;}r->channel=a->mode<3&&a->channel[a->mode]<s->plans[a->mode].count?s->plans[a->mode].entries[a->channel[a->mode]].number:0;r->hz=a->profile[a->mode].rx_hz;r->tx_hz=a->profile[a->mode].tx_hz;r->sql_level=a->sql;r->enabled=a->rx_enabled;r->age=tr_sq_age(&q[i],now);r->signal=q[i].signal&&now-q[i].last_signal_ms<3000u;r->strength=q[i].strength;}
 }
 

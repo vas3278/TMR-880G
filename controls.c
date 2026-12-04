@@ -94,7 +94,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   else if(timing && c->submenu){unsigned i=c->submenu;p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);value=*p;step=i==3?25:1;lo=i==4?0:i==3?50:5;hi=i==4?60:i==3?1500:i==2?40:15;}
   else if(c->menu==8 && c->submenu){
    static const uint8_t lows[]={10,5,0,0,0,100,0,1,1,5,0,2,0},highs[]={80,60,20,20,20,200,20,30,30,60,30,16,1};
-   unsigned j=c->submenu-1;value=tr_sql_cal_get(&s->sql_cal,j);lo=lows[j];hi=highs[j];step=j==5?5:1;
+   unsigned j=c->submenu-1;if(j<13){value=tr_sql_cal_get(&s->sql_cal,j);lo=lows[j];hi=highs[j];step=j==5?5:1;}else if(j<19){unsigned b=(j-13)/2;bool off=(j-13)%2;value=off?s->rssi_cal[b].anchor:s->rssi_cal[b].slope;lo=off?-125:25;hi=off?-75:100;}else{lo=0;hi=1;}
   }
   else if(c->menu==1){value=s->sql_level;hi=9;}
   else if(c->menu==2){value=s->syl;hi=1;}
@@ -108,7 +108,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    if(!c->menu_edit){c->menu_value=value;c->menu_edit=true;return EV_NONE;}
    value=c->menu_value;
    if(p)*p=(uint16_t)value;
-   else if(c->menu==8){if(c->submenu==13){if(value)s->sql_cal=tr_sql_cal_default();}else if(!tr_sql_cal_set(&s->sql_cal,c->submenu-1,(unsigned)value))return EV_ERROR;}
+   else if(c->menu==8){if(c->submenu==13){if(value)s->sql_cal=tr_sql_cal_default();}else if(c->submenu==20){if(value)for(unsigned i=0;i<3;i++)s->rssi_cal[i]=tr_rssi_default();}else if(c->submenu>=14){unsigned b=(c->submenu-14)/2;if(c->submenu%2)s->rssi_cal[b].anchor=(int8_t)value;else s->rssi_cal[b].slope=(uint8_t)value;}else if(!tr_sql_cal_set(&s->sql_cal,c->submenu-1,(unsigned)value))return EV_ERROR;}
    else if(c->menu==1)s->sql_level=value;
    else if(c->menu==2)s->syl=value;
    else if(c->menu==3)tr_set_step(s,steps[value]);
@@ -119,7 +119,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   }
   if(k==KUP||k==KDOWN){int d=k==KUP?-1:1;
    if(c->menu_edit){int32_t n=c->menu_value-d*step;if(n>=lo&&n<=hi)c->menu_value=n;}
-   else if(c->submenu){if(c->menu==8){c->submenu=(c->submenu+12+d)%13+1;}else c->submenu=(c->submenu+4+d)%5+1;}
+   else if(c->submenu){if(c->menu==8){c->submenu=(c->submenu+19+d)%20+1;}else c->submenu=(c->submenu+4+d)%5+1;}
    else c->menu=tr_menu_move(c->menu,d,c->engineering);
   }
   return EV_NONE;

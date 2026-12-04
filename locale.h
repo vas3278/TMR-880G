@@ -19,7 +19,7 @@ static const uint8_t tr_cyrillic[][10]={
 };
 static const char tr_root_labels[][2][6]={{"\211p","SQL"},{"Tip","TYPE"},{"\211A\201","STEP"},{"AUTO","AUTO"},{"SYL","SYL"},{"TOT","TOT"},{"MO\212H","POWER"},{"KA\206i\200","CAL"},{"KAHA\206","CHAN"},{"TM","TM"},{"LED","LED"},{"MiK","MIC"},{"\202iCp","DISP"},{"iH\203","ENG"}};
 static const char tr_time_labels[][2][6]={{"\207CT","SET"},{"OKHO","WIN"},{"XBOCT","HANG"},{"H\207\206\214","ZERO"},{"\201\206\207\200","DEPTH"}};
-static const char tr_norm_labels[][2][6]={{"QBASE","QBASE"},{"QFAST","QFAST"},{"GAIN","GAIN"},{"STABN","STABN"},{"STABG","STABG"},{"HOLD","HOLD"},{"ADD","ADD"},{"MUTE","MUTE"},{"UNMUT","UNMUT"},{"AFMIN","AFMIN"},{"BONUS","BONUS"},{"AFTIM","AFTIM"},{"RESET","RESET"}};
+static const char tr_norm_labels[][2][6]={{"QBASE","QBASE"},{"QFAST","QFAST"},{"GAIN","GAIN"},{"STABN","STABN"},{"STABG","STABG"},{"HOLD","HOLD"},{"ADD","ADD"},{"MUTE","MUTE"},{"UNMUT","UNMUT"},{"AFMIN","AFMIN"},{"BONUS","BONUS"},{"AFTIM","AFTIM"},{"RESET","RESET"},{"VGAIN","VGAIN"},{"VOFF","VOFF"},{"MGAIN","MGAIN"},{"MOFF","MOFF"},{"UGAIN","UGAIN"},{"UOFF","UOFF"},{"R-RST","R-RST"}};
 static const char tr_led_labels[][2][6]={{"PE\203iM","MODE"},{"iMp\207\206","PULSE"},{"\210iK\206","CYCLE"}};
 static const char tr_disp_labels[][2][6]={{"CBET","LIGHT"},{"BPEM\215","TIME"},{"\215\204\213K","LANG"}};
 static const char tr_channel_labels[][2][6]={{"HOB\213\205","NEW"},{"PE\202AK","EDIT"},{"\207\202A\206","DEL"}};

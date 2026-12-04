@@ -31,5 +31,10 @@ int main(void){
  uint8_t snap[TR_SETTINGS_SNAPSHOT_SIZE],snap2[TR_SETTINGS_SNAPSHOT_SIZE];
  tr_settings_snapshot(snap,&a);a.sql_cal.base=55;tr_settings_snapshot(snap2,&a);
  assert(!memcmp(snap,snap2,64)&&memcmp(snap,snap2,sizeof snap));
+ a.rssi_cal[1]=(TrRssiCal){55,-103};tr_cal_state_encode(data,&a,100);
+ assert(tr_cal_state_decode(data,&b)&&b.rssi_cal[1].slope==55&&b.rssi_cal[1].anchor==-103);
+ assert(tr_rssi_dbm(tr_rssi_default(),154)==-100&&tr_rssi_dbm(tr_rssi_default(),214)==-70);
+ assert(tr_rssi_band(145000000)==0&&tr_rssi_band(300000000)==1&&tr_rssi_band(433000000)==2);
+ tr_cal_encode(data,&cal,101);assert(tr_cal_state_decode(data,&b)&&b.rssi_cal[1].slope==50);
  return 0;
 }

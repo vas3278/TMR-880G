@@ -39,7 +39,11 @@ bool legacy_diag,legacy_window;
 #endif
 bool windows_diag; uint8_t wd_window,wd_settle,wd_syl; uint16_t wd_hang; uint32_t wd_now; bool wd_tx; uint8_t wd_tx_phase,wd_tx_owner;
 #endif
- uint32_t window_last[3]; bool window_valid[3]; uint16_t previous; uint8_t scanned, zero_cursor, level; TrSqlCal sql_cal; bool zero_pending, history_dirty, norm_valid; uint16_t norm_gain[4]; int16_t norm_offset[4]; } TrScheduler;
+ uint32_t window_last[3]; bool window_valid[3]; uint16_t previous; uint8_t scanned, zero_cursor, level; TrSqlCal sql_cal; bool zero_pending, history_dirty, norm_valid;  
+#if TR_FEATURE_LEGACY
+ uint16_t norm_gain[4]; int16_t norm_offset[4];
+#endif
+ } TrScheduler;
 /* Clock domains: monotonic wrapping us for acquisition, independent ms for UI. */
 typedef struct { void (*mute)(void *,bool); bool (*tune)(void *,uint32_t,TrMod); bool (*sample)(void *,TrProbeSample *); void *ctx; bool (*carrier)(void *,const TrProbeSample *,uint8_t *strength); } TrRxIO;
 void tr_sched_init(TrScheduler *r);
