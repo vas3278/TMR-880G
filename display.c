@@ -81,7 +81,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  char status[]="0/3";status[0]=(char)('0'+count);text(b,1,1,status,1);text(b,60,1,v->syl?"SYL":"AUTO",1);
  char sql[]="SQL0";sql[3]=(char)('0'+(v->row[0].sql_level>9?9:v->row[0].sql_level));(void)sql;if(v->notice)text(b,30,1,v->notice==1?"SAVED":"ERR",1);else if(v->locked)text(b,30,1,"LOCK",1);else text(b,27,1,v->power==TR_HIGH?"HIGH":v->power==TR_MID?"MID":"LOW",1);
  if(!v->menu&&!v->channel_open&&!v->channel_list&&!v->notice&&!v->locked){
-  unsigned i=v->selected;for(unsigned j=0;j<3;j++)if(v->row[j].tone_pending&&v->row[j].signal){i=j;break;}
+  unsigned i=v->selected;if(!v->diagnostic)for(unsigned j=0;j<3;j++)if(v->row[j].tone_pending&&v->row[j].signal){i=j;break;}
   const TrDisplayRow *r=&v->row[i];if(r->received_type){
    char code[7];bool ok=false;
    if(r->received_type==1&&r->received_code<50){unsigned n=tr_ctcss_values[r->received_code];digits(code,n/10,3);code[3]='.';code[4]='0'+n%10;code[5]=0;ok=true;}
@@ -127,7 +127,6 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   else for(unsigned i=0;i<3&&i<v->list_count;i++){unsigned y=10+i*14;text(b,49,y+3,v->list_names[i],1);char hz[8];digits(hz,v->list_hz[i]/1000000,3);hz[3]='.';digits(hz+4,(v->list_hz[i]%1000000)/1000,3);text(b,91,y+3,hz,1);if(v->channel_list&&v->channel_cursor==v->list_top+i+1)border(b,48,y,79,13,true,v->ants_phase);}
   hints(b,v->channel_list,false);return;
  }
-#if TR_FEATURE_LEGACY
  if(v->diagnostic&&!v->menu){
   unsigned i=v->tx>=0?(unsigned)v->tx:v->selected;
   if(i>=3)i=v->selected;
@@ -155,15 +154,21 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   digits(num,r->hz/1000000,3);num[3]='.';digits(num+4,(r->hz%1000000)/10,5);
   char heading[12];strcpy(heading,mode);
   if(r->mode==TR_MEMORY){memcpy(heading,r->name,9);heading[8]=0;}else if(r->mode!=TR_DIRECT&&r->mode!=TR_AVIA){unsigned w=r->channel>999?4:r->channel>99?3:2;unsigned l=strlen(heading);heading[l++]=' ';digits(heading+l,r->channel,w);}
-  unsigned sc=4;while(sc>1&&text_width(heading,sc)>108)sc--;
-  text(b,20+(108-text_width(heading,sc))/2,9,heading,sc);
+  unsigned sc=4;while(sc>1&&text_width(heading,sc)>68)sc--;
+  text(b,21,10,heading,sc);
+  /* Dedicated header cell: x94..123, y10..26. No CSS/frequency overlap. */
+  char dbm[5]="----";
+  if(r->dbm_valid&&r->enabled&&v->tx<0&&r->dbm<=0&&r->dbm>=-999){
+   dbm[0]='-';digits(dbm+1,(unsigned)-r->dbm,3);
+  }
+  text(b,94,10,dbm,2);text(b,101,21,"DBM",1);
   bool duplex=r->tx_hz&&r->tx_hz!=r->hz;
   if(duplex){
    text(b,21,32,"RX",1);text(b,36,30,num,2);
    digits(num,r->tx_hz/1000000,3);num[3]='.';digits(num+4,(r->tx_hz%1000000)/10,5);
    text(b,21,45,"TX",1);text(b,36,43,num,2);
   }else{
-   text(b,20,30,num,3);
+   text(b,21,30,num,3);
    text(b,55,47,r->mod==TR_AM||!r->tx_hz?"RX ONLY":"SIMPLEX",1);
   }
   for(unsigned x=20;x<128;x++)pixel(b,x,55);
@@ -182,7 +187,6 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(v->station_control)border(b,20,8,108,47,true,v->ants_phase);
   return;
  }
-#endif
  if(v->menu){
   unsigned m=v->menu,sub=v->submenu,lang=v->language==1;
   if(m>14)return;

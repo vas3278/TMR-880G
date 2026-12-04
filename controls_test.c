@@ -18,6 +18,6 @@ press(&c,&s,KEXIT,50);assert(c.menu==4&&!c.submenu&&!c.submenu_top);press(&c,&s,
 c.menu=8;c.engineering=true;c.submenu=1;press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.sql_cal.base==37);
 c.submenu=13;press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.sql_cal.base==36);c.menu=c.submenu=0;c.engineering=false;
 assert(press(&c,&s,KF,50)==EV_NONE);assert(press(&c,&s,KF,50)==EV_LIGHT);assert(!c.diagnostic);
-s.diag_mode=TR_DIAG_LEGACY;press(&c,&s,KF,50);t+=400;tr_controls_tick(&c,&s,KNONE,t);assert(c.diagnostic==!!TR_FEATURE_LEGACY);
+s.diag_mode=TR_DIAG_OFF;press(&c,&s,KF,50);t+=400;tr_controls_tick(&c,&s,KNONE,t);assert(c.diagnostic);press(&c,&s,KF,50);t+=400;tr_controls_tick(&c,&s,KNONE,t);assert(!c.diagnostic);
 press(&c,&s,KF,700);assert(c.locked);press(&c,&s,KF,700);assert(!c.locked);
 tr_init(&s);tr_controls_init(&c);assert(s.diag_mode==TR_DIAG_OFF);c.menu=10;c.submenu=1;for(unsigned i=1;i<=(TR_FEATURE_LEGACY?4u:2u);i++){press(&c,&s,KM,50);press(&c,&s,KUP,50);assert(press(&c,&s,KM,50)==EV_NONE);assert(s.diag_mode==(TR_FEATURE_LEGACY?i%4:(i%2?TR_DIAG_WINDOWS:TR_DIAG_OFF)));assert(!c.diagnostic);}return 0;}

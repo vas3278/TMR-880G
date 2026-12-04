@@ -38,4 +38,13 @@ v.rx=1;tr_display(b,&v);FILE *f=fopen("/tmp/triple_display.bin","wb");assert(f);
  uint8_t a0[128]={0},a1[7][128]={0},b0[128]={0},b1[7][128]={0};
  assert(!tr_lcd_diff(a0,a1,b0,b1));a0[127]=1;a1[3][64]=128;a1[6][0]=1;
  uint8_t mask=tr_lcd_diff(a0,a1,b0,b1);assert(mask==0x91);assert(tr_lcd_next(mask)==0);mask&=~1u;assert(tr_lcd_next(mask)==4);mask&=~16u;assert(tr_lcd_next(mask)==7);assert(tr_lcd_next(0)==8);
+ /* Detailed screen works without legacy telemetry; changing dBm changes only its cell. */
+ v=(TrDisplayView){.diagnostic=true,.selected=0,.rx=0,.tx=-1,.battery=4};
+ v.row[0]=(TrDisplayRow){.mode=TR_MEMORY,.mod=TR_FMW,.name="REPEATER",.hz=145625000,.tx_hz=145025000,.enabled=true,.sql_level=3,.rx_type=1,.rx_code=49,.tx_type=3,.tx_code=103,.received_type=1,.received_code=15,.dbm_valid=true,.dbm=-108};
+ for(unsigned duplex=0;duplex<2;duplex++){
+  v.row[0].tx_hz=duplex?145025000:145625000;
+  v.row[0].dbm=-108;tr_display(b,&v);v.row[0].dbm=-129;tr_display(c,&v);
+  unsigned diff=0;for(unsigned y=0;y<64;y++)for(unsigned x=0;x<128;x++){unsigned dpx=px(b,x,y)!=px(c,x,y);if(x>=94&&x<=123&&y>=10&&y<=19)diff+=dpx;else assert(!dpx);}
+  assert(diff);v.row[0].dbm_valid=false;tr_display(c,&v);assert(memcmp(b,c,sizeof b));v.row[0].dbm_valid=true;
+ }
  puts("PASS display");}
