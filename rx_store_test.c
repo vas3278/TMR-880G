@@ -1,4 +1,5 @@
 #include "rx_store.h"
+#include "cal_store.h"
 #include "plans.h"
 #include <assert.h>
 int main(void){
@@ -22,5 +23,13 @@ int main(void){
  assert(tr_uart_baud(6)==460800u);
  tr_store_payload(out,&a,47);assert(!memcmp(data,out,60));assert(tr_store_get(out+60,4)==0);
  for(unsigned i=0;i<4;i++){a.diag_mode=i;tr_store_encode(data,&a,48);assert(tr_store_decode(data,&b)&&b.diag_mode==i&&b.baud_index==6);}
+ TrSqlCal cal=tr_sql_cal_default(),decoded=tr_sql_cal_default();
+ cal.base=55;cal.af_time_50ms=16;tr_cal_encode(data,&cal,99);
+ assert(tr_cal_decode(data,&decoded)&&!memcmp(&cal,&decoded,sizeof cal));
+ data[10]^=1;assert(!tr_cal_decode(data,&decoded)&&decoded.base==55);
+ memset(data,255,64);assert(!tr_cal_decode(data,&decoded));
+ uint8_t snap[TR_SETTINGS_SNAPSHOT_SIZE],snap2[TR_SETTINGS_SNAPSHOT_SIZE];
+ tr_settings_snapshot(snap,&a);a.sql_cal.base=55;tr_settings_snapshot(snap2,&a);
+ assert(!memcmp(snap,snap2,64)&&memcmp(snap,snap2,sizeof snap));
  return 0;
 }
