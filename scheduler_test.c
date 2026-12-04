@@ -72,7 +72,7 @@ static void window_events(void){
 }
 int main(void){intermittent_invalid_windows();window_events();diagnostic_equivalence();invalid_active_window();TrState s;tr_init(&s);s.diag_mode=TR_DIAG_LEGACY;s.window_ms=10;s.syl_window_ms=50;TrScheduler r;tr_sched_init(&r);TrSquelch q[3]={0};Mock m={0};TrRxIO io={mute,tune,sample,&m,carrier};for(unsigned i=0;i<3;i++){tr_select(&s,i);assert(tr_direct_commit(&s,145000000+i*25000));}for(unsigned t=0;t<600;t++)tick(&r,&s,q,&io,t,-1,false);assert(m.tunes>=20&&q[0].signal&&!q[0].history&&m.muted);/* Legacy histories exist only in the archival profile. */
 #if TR_FEATURE_LEGACY
-for(unsigned i=0;i<3;i++)assert(r.detector[i].history.count>=5);
+for(unsigned i=0;i<3;i++){assert(r.detector[i].history.count>=5);}
 #endif
 s.syl=true;m.speech=true;for(unsigned t=600;t<850;t++)tick(&r,&s,q,&io,t,-1,false);assert(r.phase==TR_ACTIVE&&!m.muted);int i=r.slot;
 #if TR_FEATURE_LEGACY

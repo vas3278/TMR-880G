@@ -12,8 +12,11 @@ assert(r.rx.detector[0].history.count>0);
 #else
 assert(r.rx.diag_seq[0]>0);
 #endif
-for(unsigned t=200;t<400;t++)tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,KNONE,1,true);assert(s.tx_owner==-1&&muted);
+for(unsigned t=200;t<400;t++){
+ tr_runtime_tick_tx(&r,&s,&io,&tx,t*1000,t,KNONE,1,true);
+}
+assert(s.tx_owner==-1&&muted);
 #if TR_FEATURE_LEGACY
-for(unsigned i=0;i<3;i++)assert(r.rx.detector[i].history.count>0);
+for(unsigned i=0;i<3;i++){assert(r.rx.detector[i].history.count>0);}
 #endif
 TrDisplayView v;tr_runtime_view(&r,&s,200,3,&v);assert(v.tx==-1);return 0;}
