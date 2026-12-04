@@ -1,6 +1,6 @@
 #include "triple.h"
 #include <string.h>
-void tr_init(TrState *s) { memset(s,0,sizeof *s); for(unsigned j=0;j<4;j++)s->norm_gain[j]=100; s->mic_level=4;s->mic_max=4;s->baud_index=4;s->led_mode=2;s->light_time=20;s->led_pulse=60;s->led_cycle=4;s->signal_light=true; s->tx_owner=-1; s->cursor=2; s->sql_level=3; s->evidence=s->syl_evidence=10;s->settle_ms=10;s->window_ms=10;s->syl_settle_ms=10;s->syl_window_ms=10;s->auto_hang_ms=250;s->syl_hang_ms=250;s->tot_s=60;s->auto_zero_s=s->syl_zero_s=5; for(unsigned i=0;i<3;i++) {s->slot[i].sql=s->sql_level;s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
+void tr_init(TrState *s) { memset(s,0,sizeof *s); s->sql_cal=tr_sql_cal_default(); for(unsigned j=0;j<4;j++)s->norm_gain[j]=100; s->mic_level=4;s->mic_max=4;s->baud_index=4;s->led_mode=2;s->light_time=20;s->led_pulse=60;s->led_cycle=4;s->signal_light=true; s->tx_owner=-1; s->cursor=2; s->sql_level=3; s->evidence=s->syl_evidence=10;s->settle_ms=10;s->window_ms=10;s->syl_settle_ms=10;s->syl_window_ms=10;s->auto_hang_ms=250;s->syl_hang_ms=250;s->tot_s=60;s->auto_zero_s=s->syl_zero_s=5; for(unsigned i=0;i<3;i++) {s->slot[i].sql=s->sql_level;s->slot[i].rx_enabled=true;s->slot[i].step_hz=12500;} }
 bool tr_select(TrState *s,unsigned i) { if(i>=3 || s->tx_owner>=0)return false; s->selected=i; return true; }
 bool tr_user_select(TrState *s,unsigned slot,unsigned index){
  if(slot>=TR_COUNT||index>=s->user_count||s->tx_owner>=0)return false;

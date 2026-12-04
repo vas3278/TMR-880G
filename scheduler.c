@@ -27,21 +27,21 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
   pass=tr082_open(m,level,r->evidence_depth,syl&&r->af_available,rr,noise,g,af,da,dv,us,&acc,&activity);
   if(r->phase==TR_ACTIVE)pass=tr082_hold_window(m,syl&&r->af_available,da,dv);
  }else{
-  unsigned cost=tr085_cost(&r->quality);
-  unsigned limit=tr085_limit(level),bonus=0;
-  if(syl&&cost<=limit+120u&&noise<=38.f&&g<=35.f){
+  unsigned cost=tr085_cost_cal(&r->quality,&r->sql_cal);
+  unsigned limit=tr085_limit_cal(level,&r->sql_cal),bonus=0;
+  if(syl&&cost<=limit+10u*r->sql_cal.af_bonus&&noise<=38.f&&g<=35.f){
    tr085_af_add(&r->quality_af[i],&r->quality,us);
-   bonus=tr085_bonus(&r->quality_af[i],us);
+   bonus=tr085_bonus_cal(&r->quality_af[i],us,&r->sql_cal);
   }
   activity=bonus!=0;
   bool good=cost<=limit+bonus;
-  bool fast=cost<=tr085_fast(level);
+  bool fast=cost<=tr085_fast_cal(level,&r->sql_cal);
   unsigned depth=r->evidence_depth;if(depth<4)depth=4;if(depth>16)depth=16;
   bool previous=m->used&&!m->copied&&m->evidence[m->used-1]>0;
   if(m->used>=depth){memmove(m->evidence,m->evidence+m->used-depth+1,depth-1);m->used=depth-1;}
   m->evidence[m->used++]=good?4:-4;m->copied=false;
   for(unsigned j=0;j<m->used;j++){acc+=m->evidence[j];if(acc<0)acc=0;}
-  pass=r->phase==TR_ACTIVE?cost<=tr085_hold(level)&&!m->muted:fast||(good&&previous);
+  pass=r->phase==TR_ACTIVE?cost<=tr085_hold_cal(level,&r->sql_cal)&&!m->muted:fast||(good&&previous);
  }
  r->evidence_seen[i]=us;r->evidence_seen_valid[i]=true;
 
@@ -127,11 +127,12 @@ if(r->windows_diag)memset(&r->wd,0,sizeof r->wd);}
  unsigned depth=s->syl?s->syl_evidence:s->evidence;
  unsigned window=s->syl?s->syl_window_ms:s->window_ms,settle=s->syl?s->syl_settle_ms:s->settle_ms;
  if(r->evidence_depth!=depth||r->evidence_syl!=s->syl||r->applied_window!=window||r->applied_settle!=settle){if(r->slot>=0)stop(r,q,io,ms);clear_history(r,q,true);r->evidence_depth=depth;r->evidence_syl=s->syl;r->applied_window=window;r->applied_settle=settle;}
- if(!r->norm_valid||memcmp(r->norm_gain,s->norm_gain,sizeof r->norm_gain)||memcmp(r->norm_offset,s->norm_offset,sizeof r->norm_offset)){
+ if(!r->norm_valid||memcmp(&r->sql_cal,&s->sql_cal,sizeof r->sql_cal)||memcmp(r->norm_gain,s->norm_gain,sizeof r->norm_gain)||memcmp(r->norm_offset,s->norm_offset,sizeof r->norm_offset)){
   if(r->slot>=0)stop(r,q,io,ms);
   clear_history(r,q,false);
   memcpy(r->norm_gain,s->norm_gain,sizeof r->norm_gain);
   memcpy(r->norm_offset,s->norm_offset,sizeof r->norm_offset);
+  r->sql_cal=s->sql_cal;
   r->norm_valid=true;
  }
  for(unsigned i=0;i<3;i++){
@@ -178,9 +179,9 @@ if(accepted){if(r->window.count>1?us-r->last_good>3000u:us-r->window.start>3000u
 #if TR_FEATURE_LEGACY
 if(r->legacy_window)r->model_samples[r->window.count-1]=tr_normalize(p,r->norm_gain,r->norm_offset);
 #endif
-r->last_good=us;if(r->phase==TR_ACTIVE){TrSql082 *m=&r->sql082[i];bool was=m->muted;if(r->mod[i]==TR_AM){if(!tr082_sample(m,r->level,p.rssi,p.noise,p.glitch,us)){stop(r,q,io,ms);return;}}else (void)tr085_sample(m,r->level,p.noise,p.glitch,us);if(was!=m->muted){io->mute(io->ctx,m->muted);wd_event(r,i,m->muted?WD_MUTE:WD_UNMUTE);}}r->diag_raw[i]=p;r->diag_ms[i]=ms;r->diag_seq[i]++;uint8_t strength=0;if(io->carrier&&io->carrier(io->ctx,&p,&strength)){a->signal=true;a->last_signal_ms=ms;a->strength=strength;}
+r->last_good=us;if(r->phase==TR_ACTIVE){TrSql082 *m=&r->sql082[i];bool was=m->muted;if(r->mod[i]==TR_AM){if(!tr082_sample(m,r->level,p.rssi,p.noise,p.glitch,us)){stop(r,q,io,ms);return;}}else (void)tr085_sample_cal(m,r->level,p.noise,p.glitch,us,&r->sql_cal);if(was!=m->muted){io->mute(io->ctx,m->muted);wd_event(r,i,m->muted?WD_MUTE:WD_UNMUTE);}}r->diag_raw[i]=p;r->diag_ms[i]=ms;r->diag_seq[i]++;uint8_t strength=0;if(io->carrier&&io->carrier(io->ctx,&p,&strength)){a->signal=true;a->last_signal_ms=ms;a->strength=strength;}
  if(r->phase==TR_PROBE&&r->mod[i]!=TR_AM&&r->level&&!r->tone_type[i]){
-  unsigned c=tr085_cost(&r->quality),fast=tr085_fast(r->level);
+  unsigned c=tr085_cost_cal(&r->quality,&r->sql_cal),fast=tr085_fast_cal(r->level,&r->sql_cal);
   if((r->quality.count==1&&c<=fast/2u)||(r->quality.count>=2&&c<=fast)){
    a->open=true;a->hang=false;r->phase=TR_ACTIVE;
    tr082_start(&r->sql082[i],p.rssi,us);io->mute(io->ctx,false);wd_event(r,i,WD_OPEN);
