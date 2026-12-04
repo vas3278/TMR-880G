@@ -38,10 +38,21 @@ static void border(uint8_t *b[8],unsigned x,unsigned y,unsigned w,unsigned h,boo
  for(unsigned k=1;k+1<h;k++)border_dot(b,x,y+h-1-k,n++,ants,phase);
 }
 static unsigned text_width(const char *s,unsigned scale){return (unsigned)strlen(s)*(scale==1?5:4*scale);}
-static void text(uint8_t *b[8],unsigned x,unsigned y,const char *s,unsigned scale){
+#ifdef TR_DISPLAY_AUDIT
+extern void tr_audit_text(const char *,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+extern void tr_audit_clear(unsigned,unsigned,unsigned,unsigned);
+#endif
+static void text_impl(uint8_t *b[8],unsigned x,unsigned y,const char *s,unsigned scale
+#ifdef TR_DISPLAY_AUDIT
+,unsigned line
+#endif
+){
  static const uint8_t widths[]={4,6,9,13},heights[]={6,10,15,19};
  if(scale<1||scale>4)return;
  unsigned w=widths[scale-1],h=heights[scale-1],pitch=scale==1?5:4*scale;
+#ifdef TR_DISPLAY_AUDIT
+ if(*s)tr_audit_text(s,x,y,(unsigned)(strlen(s)-1)*pitch+w,h,scale,line);
+#endif
  for(;*s;s++,x+=pitch){
   unsigned ch=(uint8_t)*s;
   if(ch>=128&&ch-128<sizeof tr_cyrillic/sizeof tr_cyrillic[0]){
@@ -55,6 +66,11 @@ static void text(uint8_t *b[8],unsigned x,unsigned y,const char *s,unsigned scal
   }
  }
 }
+#ifdef TR_DISPLAY_AUDIT
+#define text(b,x,y,s,scale) text_impl((b),(x),(y),(s),(scale),__LINE__)
+#else
+#define text text_impl
+#endif
 static void digits(char *s,unsigned n,unsigned width){s[width]=0;while(width){s[--width]=(char)('0'+n%10);n/=10;}}
 static void menu_frame(uint8_t *b[8]){
  for(unsigned y=8;y<64;y++)pixel(b,46,y);
@@ -256,6 +272,9 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  if(r->enabled&&r->strength&&!tx)for(unsigned k=0;k<4;k++)if(r->strength>k*25u)for(unsigned h=0;h<2+k;h++)for(unsigned dx=0;dx<2;dx++)pixel(b,103+k*3+dx,y+15-h);
  if(tx)text(b,87,y+10,"TX",1);else if(rx){text(b,87,y+10,"RX",1);}else {if(!r->enabled)text(b,87,y+2,"OFF",1);if(r->enabled&&r->age>=0&&r->age<60){char age[]="00m";age[0]=(char)('0'+r->age/10);age[1]=(char)('0'+r->age%10);text(b,85,y+10,age,1);}}
  if(v->edit&&v->selected==i&&(v->edit==2||r->mode==TR_MEMORY)){
+  #ifdef TR_DISPLAY_AUDIT
+  tr_audit_clear(1,y+1,126,16);
+#endif
   for(unsigned yy=y+1;yy<y+17;yy++)for(unsigned x=1;x<127;x++)b[yy/8][x]&=(uint8_t)~(1u<<(yy%8));
   text(b,3,y+2,v->edit==2?"FREQ":"CH",1);
   unsigned n=v->n>8?8:v->n;digits(num,v->digits,n);num[n]='-';num[n+1]=0;text(b,3,y+7,num,2);text(b,85,y+2,"M OK",1);text(b,85,y+10,"EXIT",1);
