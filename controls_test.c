@@ -15,6 +15,8 @@ press(&c,&s,KDOWN,50);press(&c,&s,KDOWN,50);press(&c,&s,KDOWN,50);assert(c.subme
 press(&c,&s,KM,50);for(unsigned i=0;i<20;i++)press(&c,&s,KDOWN,50);assert(c.menu_value==4);press(&c,&s,KM,50);assert(s.evidence==4&&s.syl_evidence==10);
 press(&c,&s,KM,50);for(unsigned i=0;i<20;i++)press(&c,&s,KUP,50);assert(c.menu_value==16);press(&c,&s,KM,50);assert(s.evidence==16);
 press(&c,&s,KEXIT,50);assert(c.menu==4&&!c.submenu&&!c.submenu_top);press(&c,&s,KEXIT,50);assert(c.menu==14&&!c.engineering);press(&c,&s,KEXIT,50);assert(!c.menu);
+c.menu=8;c.engineering=true;c.submenu=1;press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.sql_cal.base==37);
+c.submenu=13;press(&c,&s,KM,50);press(&c,&s,KUP,50);press(&c,&s,KM,50);assert(s.sql_cal.base==36);c.menu=c.submenu=0;c.engineering=false;
 assert(press(&c,&s,KF,50)==EV_NONE);assert(press(&c,&s,KF,50)==EV_LIGHT);assert(!c.diagnostic);
 s.diag_mode=TR_DIAG_LEGACY;press(&c,&s,KF,50);t+=400;tr_controls_tick(&c,&s,KNONE,t);assert(c.diagnostic==!!TR_FEATURE_LEGACY);
 press(&c,&s,KF,700);assert(c.locked);press(&c,&s,KF,700);assert(!c.locked);

@@ -88,11 +88,14 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   if(c->menu==10){if(k==KEXIT&&!longpress){if(c->menu_edit)c->menu_edit=false;else if(c->submenu)c->submenu=0;else c->menu=0;}else if(k==KM&&!longpress){if(!c->submenu)c->submenu=1;else if(!c->menu_edit){c->menu_value=c->submenu==1?(TR_FEATURE_LEGACY?s->diag_mode:s->diag_mode==TR_DIAG_WINDOWS):s->baud_index;c->menu_edit=true;}else{if(c->submenu==1){s->diag_mode=TR_FEATURE_LEGACY?(uint8_t)c->menu_value:(c->menu_value?TR_DIAG_WINDOWS:TR_DIAG_OFF);c->diagnostic=false;}else s->baud_index=c->menu_value;c->menu_edit=false;return EV_NONE;}}else if(k==KUP||k==KDOWN){if(c->menu_edit){int n=c->submenu==1?(TR_FEATURE_LEGACY?4:2):7;c->menu_value=(c->menu_value+n+(k==KUP?1:-1))%n;}else if(c->submenu)c->submenu=3-c->submenu;else c->menu=tr_menu_move(c->menu,k==KUP?-1:1,false);}return EV_NONE;}
 #endif
   bool timing=c->menu==4||c->menu==5, syl=c->menu==5;
-  uint16_t *p=0; unsigned j=c->norm_item/2;
+  uint16_t *p=0;
   int32_t value=0,lo=0,hi=0,step=1;
   if(timing && c->submenu==5){p=syl?&s->syl_evidence:&s->evidence;value=*p;lo=4;hi=16;}
   else if(timing && c->submenu){unsigned i=c->submenu;p=i==1?(syl?&s->syl_settle_ms:&s->settle_ms):i==2?(syl?&s->syl_window_ms:&s->window_ms):i==3?(syl?&s->syl_hang_ms:&s->auto_hang_ms):(syl?&s->syl_zero_s:&s->auto_zero_s);value=*p;step=i==3?25:1;lo=i==4?0:i==3?50:5;hi=i==4?60:i==3?1500:i==2?40:15;}
-  else if(c->menu==8 && c->submenu){value=c->norm_item%2?s->norm_offset[j]:s->norm_gain[j];lo=c->norm_item%2?-9999:1;hi=9999;}
+  else if(c->menu==8 && c->submenu){
+   static const uint8_t lows[]={10,5,0,0,0,100,0,1,1,5,0,2,0},highs[]={80,60,20,20,20,200,20,30,30,60,30,16,1};
+   unsigned j=c->submenu-1;value=tr_sql_cal_get(&s->sql_cal,j);lo=lows[j];hi=highs[j];step=j==5?5:1;
+  }
   else if(c->menu==1){value=s->sql_level;hi=9;}
   else if(c->menu==2){value=s->syl;hi=1;}
   else if(c->menu==3){while(value<7&&steps[value]!=s->slot[0].step_hz)value++;hi=7;}
@@ -105,7 +108,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    if(!c->menu_edit){c->menu_value=value;c->menu_edit=true;return EV_NONE;}
    value=c->menu_value;
    if(p)*p=(uint16_t)value;
-   else if(c->menu==8){if(c->norm_item%2)s->norm_offset[j]=value;else s->norm_gain[j]=value;}
+   else if(c->menu==8){if(c->submenu==13){if(value)s->sql_cal=tr_sql_cal_default();}else if(!tr_sql_cal_set(&s->sql_cal,c->submenu-1,(unsigned)value))return EV_ERROR;}
    else if(c->menu==1)s->sql_level=value;
    else if(c->menu==2)s->syl=value;
    else if(c->menu==3)tr_set_step(s,steps[value]);
@@ -116,7 +119,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
   }
   if(k==KUP||k==KDOWN){int d=k==KUP?-1:1;
    if(c->menu_edit){int32_t n=c->menu_value-d*step;if(n>=lo&&n<=hi)c->menu_value=n;}
-   else if(c->submenu){if(c->menu==8){c->norm_item=(c->norm_item+8+d)%8;c->submenu=c->norm_item+1;}else c->submenu=(c->submenu+4+d)%5+1;}
+   else if(c->submenu){if(c->menu==8){c->submenu=(c->submenu+12+d)%13+1;}else c->submenu=(c->submenu+4+d)%5+1;}
    else c->menu=tr_menu_move(c->menu,d,c->engineering);
   }
   return EV_NONE;
