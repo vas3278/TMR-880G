@@ -1,5 +1,5 @@
 #include "feature.h"
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
 #include "telemetry.h"
 #include "user_store.h"
 _Static_assert(sizeof(float)==4,"TDR4 float size");

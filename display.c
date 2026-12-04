@@ -127,7 +127,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   else for(unsigned i=0;i<3&&i<v->list_count;i++){unsigned y=10+i*14;text(b,49,y+3,v->list_names[i],1);char hz[8];digits(hz,v->list_hz[i]/1000000,3);hz[3]='.';digits(hz+4,(v->list_hz[i]%1000000)/1000,3);text(b,91,y+3,hz,1);if(v->channel_list&&v->channel_cursor==v->list_top+i+1)border(b,48,y,79,13,true,v->ants_phase);}
   hints(b,v->channel_list,false);return;
  }
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
  if(v->diagnostic&&!v->menu){
   unsigned i=v->tx>=0?(unsigned)v->tx:v->selected;
   if(i>=3)i=v->selected;
@@ -217,7 +217,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
   if(sub&&m==11&&sub==1){static const char *const a[]={"OFF","NORMAL","CODE"};value=a[(unsigned)n<3?(unsigned)n:0];}
   if(sub&&m==13&&sub==1)value=n?"ON":"OFF";
   if(sub&&m==13&&sub==3)value=n?"EN":"RU";
-  if(TR_FEATURE_TELEMETRY&&sub&&m==10){if(sub==1){static const char *const a[]={"OFF","LEGACY","WINDOWS","TIMING"};value=a[(unsigned)n<4?(unsigned)n:0];}else n=tr_uart_baud((unsigned)n);}
+  if(TR_FEATURE_TELEMETRY&&sub&&m==10){if(sub==1){static const char *const a[]={"OFF","LEGACY","WINDOWS","TIMING"};value=TR_FEATURE_LEGACY?a[(unsigned)n<4?(unsigned)n:0]:(n==TR_DIAG_WINDOWS|| (v->menu_edit&&n==1)?"WINDOWS":"OFF");}else n=tr_uart_baud((unsigned)n);}
   if(!sub&&m==2)value=n?"SYL":"AUTO";
   if(!sub&&m==7)value=n==2?"HIGH":n==1?"MID":"LOW";
   if(!sub&&m==3)n=steps[(unsigned)n<8?(unsigned)n:0];

@@ -14,7 +14,7 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
  bool activity=false,pass;
  int acc=0;
 
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
  if(r->legacy_window){
  TrModelBackground *bg=&r->background[i];
  if(!bg->valid){bg->r=80;bg->n=75;bg->k=0;bg->valid=true;}
@@ -50,6 +50,9 @@ static bool model_open(TrScheduler *r,unsigned i,unsigned level,bool syl,uint32_
   uint8_t b[24]={0};b[0]=r->window.count;b[1]=(uint8_t)acc;b[2]=(uint8_t)m->score;b[3]=(pass?1u:0u)|(activity?2u:0u)|(m->muted?4u:0u)|(m->active?8u:0u);b[4]=m->used;b[5]=m->hits;b[6]=r->af_samples;b[7]=(uint8_t)da;memcpy(b+8,m->evidence,16);
   tr_wd_end(&r->wd,us,0,b,sizeof b);
  }
+
+#endif
+#if TR_FEATURE_LEGACY
  if(r->legacy_diag){r->trace_acc=(float)acc;
  r->trace_flags|=(pass?8:0)|(activity?16:0);}
 
@@ -69,7 +72,7 @@ if(r->windows_diag)tr_wd_event(&r->wd,r->wd_now,slot,kind);
 }
 static void clear_slot(TrScheduler *r,TrSquelch q[3],unsigned i,uint32_t hz,bool keep_env){
 
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
   TrEnvironment env=r->detector[i].env;
   tr_detector_reset(&r->detector[i],hz);
   if(keep_env)r->detector[i].env=env;
@@ -77,7 +80,7 @@ static void clear_slot(TrScheduler *r,TrSquelch q[3],unsigned i,uint32_t hz,bool
 
 #endif
   r->carrier_hits[i]=0;r->sql082[i]=(TrSql082){0};r->evidence_seen_valid[i]=false;r->quality_af[i]=(Tr085AF){0};
-#if !TR_FEATURE_TELEMETRY
+#if !TR_FEATURE_LEGACY
  (void)hz;
 #endif
   q[i].signal=false;q[i].strength=0;q[i].pending=false;
@@ -98,15 +101,24 @@ if(r->slot>=0){wd_event(r,r->slot,WD_CLOSE);}
  io->mute(io->ctx,true);if(r->slot>=0){r->carrier_hits[r->slot]=0;r->sql082[r->slot].active=false;tr_sq_leave(&q[r->slot],ms);}r->slot=-1;r->phase=TR_IDLE;r->invalid_run=0;r->zero_pending=false;r->tone_wait=false;}
 static void begin(TrScheduler *r,uint32_t us){tr_window_begin(&r->window,r->hz[r->slot],us);r->next=us;r->previous=0;r->sample_gap=false;r->quality=(Tr085Window){0};r->af_total=0;r->af_samples=0;r->af_lo=127;r->af_hi=0;
 #if TR_FEATURE_TELEMETRY
-r->legacy_window=r->legacy_diag;if(r->windows_diag)tr_wd_start(&r->wd,us,r->hz[r->slot],r->slot,r->phase,r->level,r->wd_syl,r->evidence_depth,r->wd_window,r->wd_settle,r->mod[r->slot],r->wd_hang);
+#if TR_FEATURE_LEGACY
+r->legacy_window=r->legacy_diag;
+#endif
+if(r->windows_diag)tr_wd_start(&r->wd,us,r->hz[r->slot],r->slot,r->phase,r->level,r->wd_syl,r->evidence_depth,r->wd_window,r->wd_settle,r->mod[r->slot],r->wd_hang);
 #endif
 }
 void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uint32_t us,uint32_t ms,int monitor,bool tx_request){
 
 #if TR_FEATURE_TELEMETRY
- if(TR_FEATURE_TELEMETRY&&r->windows_diag!=(s->diag_mode==TR_DIAG_WINDOWS)){r->windows_diag=s->diag_mode==TR_DIAG_WINDOWS;r->legacy_window=false;if(r->windows_diag)memset(&r->wd,0,sizeof r->wd);}
+ if(TR_FEATURE_TELEMETRY&&r->windows_diag!=(s->diag_mode==TR_DIAG_WINDOWS)){r->windows_diag=s->diag_mode==TR_DIAG_WINDOWS;
+#if TR_FEATURE_LEGACY
+r->legacy_window=false;
+#endif
+if(r->windows_diag)memset(&r->wd,0,sizeof r->wd);}
  if(r->windows_diag){r->wd_now=us;r->wd_window=s->syl?s->syl_window_ms:s->window_ms;r->wd_settle=s->syl?s->syl_settle_ms:s->settle_ms;r->wd_syl=s->syl;r->wd_hang=s->syl?s->syl_hang_ms:s->auto_hang_ms;}
- if(TR_FEATURE_TELEMETRY&&r->legacy_diag!=(s->diag_mode==TR_DIAG_LEGACY)){
+#endif
+#if TR_FEATURE_LEGACY
+ if(r->legacy_diag!=(s->diag_mode==TR_DIAG_LEGACY)){
   r->legacy_diag=(s->diag_mode==TR_DIAG_LEGACY);r->legacy_window=false;
   if(r->legacy_diag){for(unsigned j=0;j<3;j++){tr_detector_reset(&r->detector[j],r->hz[j]);r->background[j].valid=false;}r->trace_seq=0;r->trace_flags=0;}
  }
@@ -163,7 +175,7 @@ void tr_sched_tick(TrScheduler *r,TrState *s,TrSquelch q[3],const TrRxIO *io,uin
 if(r->windows_diag&&r->wd.capture)tr_wd_sample(&r->wd,read?p:(TrProbeSample){0},r->af_current,read&&r->af_available,us,(read?1u:0u)|(accepted?2u:0u)|(r->sql082[i].muted?4u:0u));
 #endif
 if(accepted){if(r->window.count>1?us-r->last_good>3000u:us-r->window.start>3000u){r->sample_gap=true;r->quality=(Tr085Window){0};}tr085_add(&r->quality,p.noise,p.glitch,r->af_available,r->af_current);if(r->af_available){unsigned af=r->af_current;r->af_total+=af;r->af_samples++;if(af<r->af_lo)r->af_lo=af;if(af>r->af_hi)r->af_hi=af;}
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
 if(r->legacy_window)r->model_samples[r->window.count-1]=tr_normalize(p,r->norm_gain,r->norm_offset);
 #endif
 r->last_good=us;if(r->phase==TR_ACTIVE){TrSql082 *m=&r->sql082[i];bool was=m->muted;if(r->mod[i]==TR_AM){if(!tr082_sample(m,r->level,p.rssi,p.noise,p.glitch,us)){stop(r,q,io,ms);return;}}else (void)tr085_sample(m,r->level,p.noise,p.glitch,us);if(was!=m->muted){io->mute(io->ctx,m->muted);wd_event(r,i,m->muted?WD_MUTE:WD_UNMUTE);}}r->diag_raw[i]=p;r->diag_ms[i]=ms;r->diag_seq[i]++;uint8_t strength=0;if(io->carrier&&io->carrier(io->ctx,&p,&strength)){a->signal=true;a->last_signal_ms=ms;a->strength=strength;}
@@ -180,14 +192,14 @@ r->last_good=us;if(r->phase==TR_ACTIVE){TrSql082 *m=&r->sql082[i];bool was=m->mu
  if(us-r->window.start<(uint32_t)(s->syl?s->syl_window_ms:s->window_ms)*1000u)return;
  bool valid=!r->sample_gap&&r->window.hz&&r->window.count>=(r->mod[i]==TR_AM?5u:1u)&&us-r->window.end<=3000u&&r->window.count<=TR_WINDOW_MAX&&(!r->window_valid[i]||(r->window.end-r->window_last[i]>0u&&r->window.end-r->window_last[i]<=UINT32_MAX/2u));
  if(valid){r->invalid_run=0;r->window_valid[i]=true;r->window_last[i]=r->window.end;
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
 if(r->legacy_window)(void)tr_detector_push(&r->detector[i],&r->window,false);
 #endif
 }
  unsigned level=s->slot[i].sql;
  /* SQL zero bypasses scoring, but never the sample watchdog. */
 
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
  if(r->legacy_diag){r->trace_af_total=r->af_total;r->trace_af_samples=r->af_samples;r->trace_af_lo=r->af_samples?r->af_lo:0;r->trace_af_hi=r->af_hi;r->trace_af_last=r->af_current;
  r->trace_seq++;r->trace_slot=i;r->trace_count=r->window.count;r->trace_flags=valid?1:0;r->trace_features=(TrFastFeatures){0};r->trace_acc=0;}
 
@@ -221,7 +233,7 @@ if(r->windows_diag)tr_wd_end(&r->wd,us,1,0,0);
   }else {r->tone_blocked[i]=false;r->tone_wait=false;}
  }
  
-#if TR_FEATURE_TELEMETRY
+#if TR_FEATURE_LEGACY
 if(pass&&r->legacy_diag)r->trace_flags|=32;
 #endif
 
