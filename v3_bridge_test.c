@@ -45,6 +45,22 @@ int main(void){
  /* Lost owner tag does not destroy a valid record or cause an erase. */
  memset(mem+TR_V3_OWNER_OFFSET,255,TR_V3_OWNER_BYTES);ops=0;
  assert(tr_v3_storage_init(&r,&io));assert(tr_v3_storage_recover(&r,&s));assert(ops==0);
+ /* Current V4 settings must win over the older user-table selection on reboot. */
+ memset(mem,255,sizeof mem);ops=0;cut=UINT32_MAX;
+ tr_init(&s);assert(tr_install_builtin_plans(&s));
+ s.user_count=2;s.users[0]=(TrUserChannel){.rx_hz=145620000,.tx_hz=145620000};
+ s.users[1]=(TrUserChannel){.rx_hz=145650000,.tx_hz=145650000};
+ assert(tr_user_select(&s,0,0));assert(tr_user_select(&s,1,0));
+ assert(tr_v3_storage_init(&b,&io));assert(tr_v3_storage_save(&b,&s,true));
+ assert(tr_user_select(&s,0,1));s.slot[0].sql=7;s.slot[0].rx_enabled=false;
+ assert(tr_select(&s,1));assert(tr_direct_commit(&s,145700000));
+ assert(tr_select(&s,2));assert(tr_direct_commit(&s,145750000));
+ assert(tr_v3_storage_save(&b,&s,false));
+ tr_init(&out);assert(tr_install_builtin_plans(&out));
+ assert(tr_v3_storage_init(&r,&io));assert(tr_v3_storage_recover(&r,&out));
+ assert(out.slot[0].mode==TR_MEMORY&&out.slot[0].user_index==1&&out.slot[0].sql==7&&!out.slot[0].rx_enabled);
+ assert(out.slot[1].mode==TR_DIRECT&&out.slot[1].profile[TR_DIRECT].rx_hz==145700000);
+ assert(out.slot[2].mode==TR_DIRECT&&out.slot[2].profile[TR_DIRECT].rx_hz==145750000&&out.selected==2);
  assert(!tr_v3_flash_range(0x00AFFF,1));assert(!tr_v3_flash_range(0x00EFFF,2));assert(!tr_v3_flash_range(0x010000,1));
  return 0;
 }

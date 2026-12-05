@@ -8,6 +8,7 @@ typedef struct {
  uint32_t rx_addr[2],user_addr[2];
  uint32_t store_seq,user_seq;
  unsigned store_bank,user_bank;
+ bool settings_v4;
 } TrStorage;
 bool tr_storage_user_check(TrStorage *,unsigned,uint8_t [32]);
 void tr_storage_user_load(TrStorage *,TrState *);

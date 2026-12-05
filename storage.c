@@ -17,7 +17,8 @@ void tr_storage_user_load(TrStorage *st,TrState *s){
  st->user_bank=vb&&(!va||(int32_t)(tr_store_get(b+4,4)-tr_store_get(a+4,4))>0);
  const uint8_t *h=st->user_bank?b:a;st->user_seq=tr_store_get(h+4,4);(*s).user_count=h[8];
  for(unsigned i=0;i<h[8];i++){st->read(st->ctx,user_addr(st,st->user_bank)+32+i*24,rec,24);tr_user_decode(rec,&(*s).users[i]);}
- for(unsigned i=0;i<TR_COUNT;i++){if(h[9+i]<(*s).user_count){bool enabled=(*s).slot[i].rx_enabled;tr_user_select(&(*s),i,h[9+i]);(*s).slot[i].rx_enabled=enabled;}}
+ /* V4 stores the current selection in settings, independently of the user table. */
+ for(unsigned i=0;i<TR_COUNT;i++){unsigned idx=st->settings_v4?s->slot[i].user_index:h[9+i];if(idx<s->user_count){bool enabled=s->slot[i].rx_enabled;uint8_t sql=s->slot[i].sql;tr_user_select(s,i,idx);s->slot[i].rx_enabled=enabled;s->slot[i].sql=sql;}}
 }
 bool tr_storage_user_save(TrStorage *st,TrState *s){
  unsigned bank=st->user_bank^1u;uint32_t a=user_addr(st,bank);uint8_t h[32]={0},b[24],check[32];
@@ -34,8 +35,8 @@ void tr_storage_store_load(TrStorage *st,TrState *s){
  uint8_t a[64],b[64];
  st->read(st->ctx,st->rx_addr[0],a,64);st->read(st->ctx,st->rx_addr[1],b,64);
  bool va=tr_store_decode(a,&(*s));
- if(va){st->store_seq=tr_store_get(a+4,4);st->store_bank=0;}
- if((!va||(int32_t)(tr_store_get(b+4,4)-st->store_seq)>0)&&tr_store_decode(b,&(*s))){st->store_seq=tr_store_get(b+4,4);st->store_bank=1;}
+ if(va){st->store_seq=tr_store_get(a+4,4);st->store_bank=0;st->settings_v4=tr_store_get(a,4)==0x34585254u;}
+ if((!va||(int32_t)(tr_store_get(b+4,4)-st->store_seq)>0)&&tr_store_decode(b,&(*s))){st->store_seq=tr_store_get(b+4,4);st->store_bank=1;st->settings_v4=tr_store_get(b,4)==0x34585254u;}
 }
 bool tr_storage_store_save(TrStorage *st,TrState *s){
  uint8_t b[64],check[64];unsigned bank=st->store_bank^1u;uint32_t addr=bank?st->rx_addr[1]:st->rx_addr[0];
@@ -43,5 +44,5 @@ bool tr_storage_store_save(TrStorage *st,TrState *s){
  for(unsigned i=0;i<64;i+=8)st->write8(st->ctx,addr+i,b+i);
  st->read(st->ctx,addr,check,64);
  if(memcmp(b,check,64))return false;
- st->store_bank=bank;st->store_seq++;return true;
+ st->store_bank=bank;st->store_seq++;st->settings_v4=true;return true;
 }
