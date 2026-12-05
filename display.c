@@ -270,7 +270,7 @@ static void render(uint8_t *b[8],const TrDisplayView *v){
  bool tx=v->tx==(int)i,rx=r->enabled&&v->rx==(int)i;
  if(r->enabled&&r->signal&&r->tone_pending&&!rx&&!tx)text(b,85,y+2,"C",1);
  if(r->enabled&&r->strength&&!tx)for(unsigned k=0;k<4;k++)if(r->strength>k*25u)for(unsigned h=0;h<2+k;h++)for(unsigned dx=0;dx<2;dx++)pixel(b,103+k*3+dx,y+15-h);
- if(tx)text(b,87,y+10,"TX",1);else if(rx){text(b,87,y+10,"RX",1);}else {if(!r->enabled)text(b,87,y+2,"OFF",1);if(r->enabled&&r->age>=0&&r->age<60){char age[]="00m";age[0]=(char)('0'+r->age/10);age[1]=(char)('0'+r->age%10);text(b,85,y+10,age,1);}}
+ if(tx)text(b,87,y+10,"TX",1);else if(rx){text(b,87,y+10,"RX",1);}else {if(!r->enabled)text(b,87,y+2,"OFF",1);if(r->enabled&&r->age>=0&&r->age<3600){unsigned n=(unsigned)r->age;char age[]="00s";if(n>=60){n/=60;age[2]='m';}age[0]=(char)('0'+n/10);age[1]=(char)('0'+n%10);text(b,85,y+10,age,1);}}
  if(v->edit&&v->selected==i&&(v->edit==2||r->mode==TR_MEMORY)){
   #ifdef TR_DISPLAY_AUDIT
   tr_audit_clear(1,y+1,126,16);
@@ -287,7 +287,7 @@ void tr_display(uint8_t b[8][128],const TrDisplayView *v){uint8_t *pages[8];for(
 void tr_display_split(uint8_t status[128],uint8_t frame[7][128],const TrDisplayView *v){uint8_t *pages[8]={status};for(unsigned i=1;i<8;i++)pages[i]=frame[i-1];render(pages,v);}
 void tr_display_view(TrDisplayView *v,const TrState *s,const TrSquelch q[3],uint32_t now,int rx,int tx,unsigned battery){
  memset(v,0,sizeof *v);v->sql_cal=s->sql_cal;memcpy(v->rssi_cal,s->rssi_cal,sizeof v->rssi_cal);v->language=s->language;v->diag_mode=s->diag_mode;v->mic_level=s->mic_level;v->led_mode=s->led_mode;v->light_time=s->light_time;v->led_pulse=s->led_pulse;v->led_cycle=s->led_cycle;v->signal_light=s->signal_light;v->baud_index=s->baud_index;v->selected=s->selected;v->sql_default=s->sql_level;v->auto_zero_s=s->auto_zero_s;v->syl_zero_s=s->syl_zero_s;v->syl=s->syl;v->power=s->power;v->rx=rx;v->tx=tx;v->battery=battery>4?4:battery;
- for(unsigned i=0;i<3;i++){const TrSlot *a=&s->slot[i];TrDisplayRow *r=&v->row[i];r->mode=a->mode;r->mod=tr_mod(a);if(a->mode==TR_MEMORY){memcpy(r->name,a->user.name,9);r->rx_type=a->user.rx_type;r->rx_code=a->user.rx_code;r->tx_type=a->user.tx_type;r->tx_code=a->user.tx_code;r->roger=a->user.roger;}r->channel=a->mode<3&&a->channel[a->mode]<s->plans[a->mode].count?s->plans[a->mode].entries[a->channel[a->mode]].number:0;r->hz=a->profile[a->mode].rx_hz;r->tx_hz=a->profile[a->mode].tx_hz;r->sql_level=a->sql;r->enabled=a->rx_enabled;r->age=tr_sq_age(&q[i],now);r->signal=q[i].signal&&now-q[i].last_signal_ms<3000u;r->strength=q[i].strength;}
+ for(unsigned i=0;i<3;i++){const TrSlot *a=&s->slot[i];TrDisplayRow *r=&v->row[i];r->mode=a->mode;r->mod=tr_mod(a);if(a->mode==TR_MEMORY){memcpy(r->name,a->user.name,9);r->rx_type=a->user.rx_type;r->rx_code=a->user.rx_code;r->tx_type=a->user.tx_type;r->tx_code=a->user.tx_code;r->roger=a->user.roger;}r->channel=a->mode<3&&a->channel[a->mode]<s->plans[a->mode].count?s->plans[a->mode].entries[a->channel[a->mode]].number:0;r->hz=a->profile[a->mode].rx_hz;r->tx_hz=a->profile[a->mode].tx_hz;r->sql_level=a->sql;r->enabled=a->rx_enabled;r->age=tr_sq_age(&q[i],now);if(r->age>=60)r->age=(r->age/60)*60;r->signal=q[i].signal&&now-q[i].last_signal_ms<3000u;r->strength=q[i].strength;}
 }
 
 /* Approved 128x52 logo, page-major RLE, decoded into existing LCD buffers. */

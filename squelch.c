@@ -4,7 +4,7 @@ void tr_sq_reset(TrSquelch *q){memset(q,0,sizeof *q);}
 void tr_sq_leave(TrSquelch *q,uint32_t now){if(q->open){q->history=true;q->last_rx_end_ms=now;}q->open=q->pending=q->hang=false;}
 void tr_sq_disable(TrSquelch *q,uint32_t now){tr_sq_leave(q,now);q->signal=false;}
 void tr_sq_expire(TrSquelch *q,uint32_t now){if(q->signal && now-q->last_signal_ms>=3000u)q->signal=false;if(q->history&&now-q->last_rx_end_ms>=3600000u)q->history=false;}
-int tr_sq_age(const TrSquelch *q,uint32_t now){uint32_t age=now-q->last_rx_end_ms;return q->history&&age<3600000u?(int)(age/60000u):-1;}
+int tr_sq_age(const TrSquelch *q,uint32_t now){uint32_t age=now-q->last_rx_end_ms;return q->history&&age<3600000u?(int)(age/1000u):-1;}
 void tr_sq_sample(TrSquelch *q,TrSqlType type,unsigned level,TrSample s,uint32_t now){
  tr_sq_expire(q,now); if(level>9)level=9;
  /* Experimental thresholds, not calibrated BK4819 values. */
