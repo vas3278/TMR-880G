@@ -8,7 +8,7 @@ out.mkdir(parents=True,exist_ok=True)
 flags=["-mcpu=cortex-m4","-mthumb","-mfloat-abi=soft"]
 def run(*args):
     subprocess.run(args,check=True,cwd=root)
-names=["diag_core","diag_events","diag_stream","diag_learn","diag_gsv","diag_ident","diag_probe","diag_app","diag_ui","diag_tft","bsp_guard","bsp_mmio","bsp_uart","bsp_startup","bsp_target","bsp_clock","bsp_rf","bsp_boot","bsp_target_boot","bsp_heap","bsp_panel","lcd_queue","bsp_lcd_dma"]
+names=["diag_core","diag_events","diag_stream","diag_learn","diag_gsv","diag_ident","diag_probe","diag_app","diag_ui","diag_tft","bsp_guard","bsp_mmio","bsp_uart","bsp_startup","bsp_target","bsp_clock","bsp_rf","bsp_boot","bsp_target_boot","bsp_heap","bsp_panel","lcd_queue","bsp_lcd_dma","bsp_gps","bsp_nor_id"]
 objs=[]
 for name in names:
     obj=out/(name+".o")

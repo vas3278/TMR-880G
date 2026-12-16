@@ -3,9 +3,13 @@
  * No TX application, NOR writes or GPS commands. */
 #include "bsp_target.h"
 #include "bsp_panel.h"
+#include "bsp_gps.h"
+#include "bsp_nor_id.h"
 #include <stdio.h>
 #include <string.h>
 static bsp_boot boot;
+static bsp_gps gps;
+static unsigned gps_ok;
 static unsigned lcd,keys,ptt_ok,adc,rf,raw_last=65535,raw_draw=65535;
 static uint32_t ticks,seq,stable,pending,seen,changed;
 static uint32_t last_counter,cycle_rem,cycle_total,ms,scan_at,beat_at,raw_at,draw_at;
@@ -17,7 +21,7 @@ static uint32_t matrix_last,scan_error_at;
 static int scan_error_last;
 static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
 static int rf_gates(void){return bsp_mmio_check_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_check_low(&bsp_target_mmio,1,0x800)||bsp_mmio_check_low(&bsp_target_mmio,5,0x100);}
-static void delay(void *ctx,unsigned us){(void)ctx;for(unsigned n=0;n<us;n++)for(unsigned i=0;i<8;i++)__asm volatile("nop");}
+static void delay(void *ctx,unsigned us){(void)ctx;for(unsigned n=0;n<us;n++)for(unsigned i=0;i<core_hz/1000000u;i++)__asm volatile("nop");}
 static void flush(void){
  for(unsigned n=0;n<100000u&&boot.app.log.used;n++){bsp_uart6_drain(&boot.uart,&boot.app.log,128);if(!(n&255u))(void)bsp_watchdog_reload(&bsp_target_mmio);}
 }
@@ -117,7 +121,9 @@ static int clock_sweep(void){
   if(i){
    if(bsp_panel_suspend())return -2;
    int e=fast_clock(hz[i]);if(e<0)return -3;
-   if(bsp_panel_set_clock(core_hz)||bsp_panel_resume(spi_div()))return -4;
+   if(bsp_panel_set_clock(core_hz))return -4;
+   if(!e){const bsp_io io={.ctx=&boot.rf,.rf_read=bsp_rf_read,.rf_write=bsp_rf_off_write};int re=bsp_rf_verify_off(&io);stage("clock_rf_readback",re);if(re)return -6;}
+   if(bsp_panel_resume(spi_div()))return -4;
    if(e>0)break;
   }
   int e=frame_bench(1,0x2104u);if(!e)e=frame_bench(2,core_hz/1000000u);
@@ -155,6 +161,12 @@ int bsp_target_boot(void){
  e=bsp_panel_ptt_init();ptt_ok=e==0;stage("ptt",e);
  e=bsp_panel_adc_init();adc=e==0;stage("side_adc",e);
  stage("tft",lcd?0:-1);
+ /* Read-only NOR identification once, no storage mutation. */
+ uint8_t jedec[3]={0};e=bsp_nor_id(&bsp_target_mmio,delay,jedec);
+ char nor[112];int nn=snprintf(nor,sizeof nor,"{\"event\":\"nor_jedec\",\"status\":%d,\"id\":\"%02X%02X%02X\"}",e,(unsigned)jedec[0],(unsigned)jedec[1],(unsigned)jedec[2]);
+ if(nn>0&&(size_t)nn<sizeof nor)diag_log_push(&boot.app.log,nor,(size_t)nn);
+ /* GPS power and RX only after the clock sweep; no commands to GNSS. */
+ if(rf){e=bsp_gps_init(&gps,&bsp_target_mmio,&boot.app.stream,&boot.app.log,bus_hz(),0);gps_ok=e==0;stage("gps_rx",e);}
  if(lcd){unsigned count;bsp_panel_metrics(&lcd_base_bytes,&lcd_base_strips,&count);e=bsp_panel_status(rf,keys,adc);if(e){lcd=0;stage("lcd_queue",e);}}
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);
  bsp_target_mmio.write(0,0xe000e018u,0);
@@ -169,6 +181,7 @@ int bsp_target_service(void){
  uint32_t cur=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
  uint32_t delta=(last_counter-cur)&0xffffffu;last_counter=cur;cycle_total+=delta;
  uint32_t cycles=delta+cycle_rem;ms+=cycles/cycles_per_ms;cycle_rem=cycles%cycles_per_ms;
+ if(gps_ok){int e=bsp_gps_poll(&gps,ms);if(e){gps_ok=0;stage_record("gps_poll_fail",e);}}
 
  /* Service physical inputs on every loop; only timestamp checks during
     electrical settling or ADC conversion. UI sample cadence is 10 ms. */
