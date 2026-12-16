@@ -61,6 +61,7 @@ static int fast_clock(uint32_t hz){
  if(e!=CLOCK_OK){
   /* Restore UART only if the original HICK8 and APB2 profile are
      still positively identified. Never assume a partially switched clock. */
+  if(!hick_ok()&&bsp_clock_recover_hick(&bsp_target_mmio,clock_settle,100000u)!=CLOCK_OK)return -1;
   if(!hick_ok())return -1;
   if(bsp_uart6_init(&boot.uart,&bsp_target_mmio,8000000u,115200u))return -1;
   core_hz=8000000u;cycles_per_ms=8000u;stage("clock_fallback",-(int)e);return 1;
@@ -124,7 +125,7 @@ static int clock_sweep(void){
    if(bsp_panel_set_clock(core_hz))return -4;
    if(!e){const bsp_io io={.ctx=&boot.rf,.rf_read=bsp_rf_read,.rf_write=bsp_rf_off_write};int re=bsp_rf_verify_off(&io);stage("clock_rf_readback",re);if(re)return -6;}
    if(bsp_panel_resume(spi_div()))return -4;
-   if(e>0)break;
+   if(e>0){stage("clock_sweep_recovered",(int)(hz[i]/1000000u));break;}
   }
   int e=frame_bench(1,0x2104u);if(!e)e=frame_bench(2,core_hz/1000000u);
   if(e){stage("clock_frame_fail",e);return -5;}
@@ -176,8 +177,8 @@ int bsp_target_boot(void){
 }
 int bsp_target_service(void){
  if(!boot.ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio))return -1;
- /* Free-running downcounter; retain elapsed time even during LCD updates
-    (each individual update must be shorter than the ~2.1 s counter period). */
+ /* Free-running 24-bit counter; every foreground visit must be shorter
+    than the wrap interval (111.8 ms at the highest nominal clock). */
  uint32_t cur=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
  uint32_t delta=(last_counter-cur)&0xffffffu;last_counter=cur;cycle_total+=delta;if(delta>loop_peak_cycles)loop_peak_cycles=delta;
  uint32_t cycles=delta+cycle_rem;ms+=cycles/cycles_per_ms;cycle_rem=cycles%cycles_per_ms;

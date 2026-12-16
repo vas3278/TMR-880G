@@ -1,11 +1,11 @@
 #include "bsp_clock.h"
 #include <assert.h>
 #include <stdio.h>
-typedef struct{uint32_t a[128],v[128];unsigned n,w,feeds,settles;int stuck;} fixture;
+typedef struct{uint32_t a[128],v[128];unsigned n,w,feeds,settles;int stuck,stuck_pll;} fixture;
 static unsigned slot(fixture *f,uint32_t a){for(unsigned i=0;i<f->n;i++)if(f->a[i]==a)return i;assert(f->n<128);f->a[f->n]=a;return f->n++;}
 static uint32_t rd(void *c,uint32_t a){fixture *f=c;return f->v[slot(f,a)];}
 static void wr(void *c,uint32_t a,uint32_t v){fixture *f=c;f->w++;
- if(a==0x40023800u&&!f->stuck){v=(v&~((1u<<25)|2u))|((v&(1u<<24))?1u<<25:0)|((v&1u)?2u:0);}
+ if(a==0x40023800u&&!f->stuck){v=(v&~((1u<<25)|2u))|((v&(1u<<24))&&!f->stuck_pll?1u<<25:0)|((v&1u)?2u:0);}
  if(a==0x40023808u&&!f->stuck)v=(v&~12u)|((v&3u)<<2);
  if(a==0x40003000u){assert(v==0xaaaau);f->feeds++;}
  f->v[slot(f,a)]=v;
@@ -34,5 +34,11 @@ int main(void){
   assert(p.core==mhz[i]*1000000u&&p.apb1<=37500000u&&p.apb2==p.core);
  }
  uint32_t pll,apb;assert(bsp_clock_plan(151000000u,&p,&pll,&apb)<0);
+ f.stuck_pll=1;
+ assert(bsp_clock_select(&m,settle,100,48000000u,&p)==CLOCK_TIMEOUT);
+ assert(!p.core);
+ assert(bsp_clock_recover_hick(&m,settle,100)==CLOCK_OK);
+ assert((rd(&f,0x40023808u)&0xfcffu)==(4u<<10));
+ assert(!(rd(&f,0x400238a4u)&0x70030u));
  puts("PASS: clock prerequisites, watchdog window rejection, bounded timeout, nominal 48/24/48 profile");
 }

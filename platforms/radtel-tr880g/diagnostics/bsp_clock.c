@@ -82,3 +82,23 @@ bsp_clock_result bsp_clock_select(const bsp_mmio *m,void (*settle)(void *),uint3
 }
 
 bsp_clock_result bsp_clock_init(const bsp_mmio *m,void (*settle)(void *),uint32_t budget,bsp_clock_profile *out){return bsp_clock_select(m,settle,budget,48000000u,out);}
+
+/* Recovery only for software-visible switch/lock failure, not a dead CPU.
+ * Preserve high voltage/wait state settings; do not touch peripheral pins.
+ * Caller has suspended display and drained UART. */
+bsp_clock_result bsp_clock_recover_hick(const bsp_mmio *m,void (*settle)(void *),uint32_t budget){
+ if(!m||!m->read||!m->write||!settle||!budget||budget>100000u)return CLOCK_PRECONDITION;
+ if(bsp_mmio_check_low(m,2,0x8030)||bsp_mmio_check_low(m,1,0x800)||bsp_mmio_check_low(m,5,0x100)||bsp_mmio_check_low(m,0,0x10))return CLOCK_PRECONDITION;
+ if((rd(m,CRM+0x40)&0xc000u)||(rd(m,CRM+0x20)&0xc000u)!=0xc000u)return CLOCK_PRECONDITION;
+ if(bsp_watchdog_reload(m))return CLOCK_WATCHDOG;
+ mod(m,CRM+0xa4,0x30u,0x30u);mod(m,CRM,0,1u);WAIT(CRM,2,2);
+ mod(m,CRM+0xa4,7u<<16,4u<<16);settle(m->ctx);
+ mod(m,CRM+0xa0,1u<<14,0);
+ mod(m,CRM+8,3,0);WAIT(CRM+8,12,0);
+ mod(m,CRM+8,0xfcf0u,4u<<10);
+ mod(m,CRM,1u<<24,0);WAIT(CRM,1u<<25,0);
+ mod(m,CRM+0xa4,7u<<16,0);settle(m->ctx);
+ mod(m,CRM+0xa4,0x30u,0);
+ if((rd(m,CRM+8)&0xfcffu)!=(4u<<10)||(rd(m,CRM+0xa0)&0x4000u)||(rd(m,CRM+0xa4)&0x70030u))return CLOCK_READBACK;
+ return CLOCK_OK;
+}
