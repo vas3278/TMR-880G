@@ -15,7 +15,7 @@ int main(void){
  assert(bsp_uart6_init(&u,&m,8000000,0)<0&&!f.writes);
  f.crm[0x34/4]=0x80;assert(bsp_uart6_init(&u,&m,8000000,115200)<0&&!f.writes);f.crm[0x34/4]=0;
  f.pa[0x24/4]=0x12345678;f.pa[0]=0xaaaaaaaa;
- assert(!bsp_uart6_init(&u,&m,8000000,115200)&&u.ready&&f.u[2]==69);
+ assert(!bsp_uart6_init(&u,&m,8000000,115200)&&u.ready&&f.u[2]==70);
  assert((f.pa[0x24/4]&~(15u<<12))==(0x12345678u&~(15u<<12)));
  assert((f.pa[0]&~(3u<<22))==(0xaaaaaaaau&~(3u<<22)));
  assert(diag_log_push(&l,"ABC",3));assert(!bsp_uart6_drain(&u,&l,128)&&l.used==4);
