@@ -72,6 +72,7 @@ bsp_clock_result bsp_clock_select(const bsp_mmio *m,void (*settle)(void *),uint3
  wr(m,CRM+0xc,0x009f0000u);
  mod(m,CRM,0,1u<<24);WAIT(CRM,1u<<25,1u<<25);
  mod(m,CRM+8,3,2);WAIT(CRM+8,12,8);
+ settle(m->ctx);
  mod(m,CRM+0xa4,0x30u,0);
  if((rd(m,CRM+4)&pllmask)!=pll||(rd(m,CRM+8)&0xfcffu)!=(apb_bits|10u)||
     (rd(m,CRM+0xa0)&0x5000u)!=0x1000u||(rd(m,CRM+0xa4)&0x70030u))return CLOCK_READBACK;

@@ -16,7 +16,7 @@ static uint32_t last_counter,cycle_rem,cycle_total,ms,scan_at,beat_at,raw_at,dra
 static unsigned adc_value=65535;
 static uint32_t core_hz=8000000u,cycles_per_ms=8000u;
 static uint32_t lcd_cpu_cycles,lcd_base_bytes,lcd_base_strips;
-static uint32_t dirty,lcd_peak_cycles,lcd_first_frame_ms;
+static uint32_t dirty,lcd_peak_cycles,lcd_first_frame_ms,loop_peak_cycles;
 static uint32_t matrix_last,scan_error_at;
 static int scan_error_last;
 static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
@@ -179,7 +179,7 @@ int bsp_target_service(void){
  /* Free-running downcounter; retain elapsed time even during LCD updates
     (each individual update must be shorter than the ~2.1 s counter period). */
  uint32_t cur=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
- uint32_t delta=(last_counter-cur)&0xffffffu;last_counter=cur;cycle_total+=delta;
+ uint32_t delta=(last_counter-cur)&0xffffffu;last_counter=cur;cycle_total+=delta;if(delta>loop_peak_cycles)loop_peak_cycles=delta;
  uint32_t cycles=delta+cycle_rem;ms+=cycles/cycles_per_ms;cycle_rem=cycles%cycles_per_ms;
  if(gps_ok){int e=bsp_gps_poll(&gps,ms);if(e){gps_ok=0;stage_record("gps_poll_fail",e);}}
 
@@ -226,7 +226,7 @@ int bsp_target_service(void){
   if(ms-beat_at>=1000u){
    beat_at=ms;uint32_t bytes,strips;unsigned pending_count;
    bsp_panel_metrics(&bytes,&strips,&pending_count);
-   char s[256];int n=snprintf(s,sizeof s,"{\"event\":\"heartbeat\",\"seq\":%lu,\"rf_readback\":%s,\"tft\":%u,\"keys\":%u,\"adc\":%u,\"lcd_bytes\":%lu,\"lcd_strips\":%lu,\"lcd_pending\":%u,\"lcd_slice_max_us\":%lu}",(unsigned long)++seq,rf?"true":"false",lcd,keys,adc,(unsigned long)bytes,(unsigned long)strips,pending_count,(unsigned long)((lcd_peak_cycles+core_hz/1000000u-1u)/(core_hz/1000000u)));
+   char s[352];int n=snprintf(s,sizeof s,"{\"event\":\"heartbeat\",\"seq\":%lu,\"rf_readback\":%s,\"tft\":%u,\"keys\":%u,\"adc\":%u,\"lcd_bytes\":%lu,\"lcd_strips\":%lu,\"lcd_pending\":%u,\"lcd_slice_max_us\":%lu,\"loop_max_us\":%lu,\"gps_bytes\":%lu,\"gps_errors\":%lu}",(unsigned long)++seq,rf?"true":"false",lcd,keys,adc,(unsigned long)bytes,(unsigned long)strips,pending_count,(unsigned long)((lcd_peak_cycles+core_hz/1000000u-1u)/(core_hz/1000000u)),(unsigned long)((loop_peak_cycles+core_hz/1000000u-1u)/(core_hz/1000000u)),(unsigned long)gps.bytes,(unsigned long)gps.errors);
    if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
   }
  }

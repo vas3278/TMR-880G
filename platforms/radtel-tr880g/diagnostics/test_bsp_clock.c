@@ -22,7 +22,7 @@ int main(void){
  assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_PRECONDITION&&!p.core&&!f.w);
  prepare(&f);wr(&f,0x40003010u,0x123);assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_WATCHDOG&&!f.feeds);
  wr(&f,0x40003010u,0xfff);f.stuck=1;assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_TIMEOUT&&!p.core);
- f.stuck=0;assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_OK&&p.core==48000000&&p.apb1==24000000&&p.apb2==48000000&&f.settles==2);
+ f.stuck=0;assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_OK&&p.core==48000000&&p.apb1==24000000&&p.apb2==48000000&&f.settles==3);
  assert(rd(&f,0x40023820u)==0xc000);
  static const uint32_t mhz[]={24,48,72,96,120,135,150};
  for(unsigned i=0;i<sizeof mhz/sizeof mhz[0];i++){
