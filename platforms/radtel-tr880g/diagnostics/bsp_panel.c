@@ -1,9 +1,10 @@
-/* Experimental RT880G physical panel. Only mapped LCD and input pins.
- * SPI3 remains reset; bitbang the stock 4-wire DCS bus with manual CS.
- * No RF enable, NOR command, or persistent write. */
+/* RT880G physical panel: proven GPIO reset/init commands, followed by
+ * asynchronous SPI3/DMA RGB565 zones. No RF, NOR or persistent write. */
 #include "bsp_panel.h"
 #include "bsp_target.h"
-#include "diag_tft.h"
+#include "lcd_queue.h"
+#include "bsp_lcd_dma.h"
+#include <string.h>
 #include <stdio.h>
 #define PA 0x40020000u
 #define PB 0x40020400u
@@ -46,13 +47,10 @@ static int command(void *ctx,uint8_t c,const uint8_t *d,size_t n){
  for(size_t i=0;i<n;i++)byte(d[i]);
  pin(PA,15,1);return wd();
 }
-static int pixels(void *ctx,const uint8_t *d,size_t n){
- (void)ctx;pin(PC,13,1);pin(PA,15,0);
- for(size_t i=0;i<n;i++)byte(d[i]);
- pin(PA,15,1);return wd();
-}
-static int solid(unsigned x,unsigned y,unsigned w,unsigned h,uint16_t c){return diag_tft_solid(command,pixels,0,x,y,w,h,c);}
 static int cmd(uint8_t c,const uint8_t *d,size_t n){return command(0,c,d,n);}
+static lcdq display;
+static bsp_lcd_dma transport;
+static void render_row(void *,unsigned,const uint8_t *,lcdq_rect,unsigned,uint8_t *);
 int bsp_panel_init(void){
  if((rd(CRM+0x40)&0xc000u)||(rd(CRM+0x20)&0xc000u)!=0xc000u)return -1;
  if(setup(PA,15,1,0,0,1)||setup(PB,3,1,0,0,0)||setup(PB,5,1,0,0,0)||
@@ -64,10 +62,10 @@ int bsp_panel_init(void){
   0xb7,1,0x35,0xbb,1,0x2b,0xc0,1,0x2c,0xc2,1,1,0xc3,1,0x23,0xc4,1,0x20,
   0xc6,1,0x0f,0xd0,2,0xa4,0xa1,0x29,0};
  for(unsigned i=0;i<sizeof seq;){uint8_t c=seq[i++],n=seq[i++];if(cmd(c,seq+i,n))return -1;i+=n;}
- /* Visible RGB stripes immediately, then dark test area. */
- pin(PA,4,1);
- if(solid(0,0,80,24,0xf800)||solid(80,0,80,24,0x07e0)||solid(160,0,80,24,0x001f))return -1;
- return solid(0,24,240,296,0x0000);
+ /* No blocking pixel transfer. Hand off to SPI3/DMA with CS high. */
+ int e=bsp_lcd_dma_init(&transport,&bsp_target_mmio);if(e)return -100+e;
+ lcdq_init(&display,(lcdq_bus){&transport,bsp_lcd_dma_start,bsp_lcd_dma_poll},render_row,0);
+ pin(PA,4,1);return 0;
 }
 static const unsigned cols[]={10,2,1,0};
 int bsp_panel_keys_init(void){
@@ -165,30 +163,63 @@ static unsigned glyph(char c,unsigned y){
  for(unsigned i=0;i<sizeof letters-1;i++)if(c==letters[i])return alpha[i][y];
  return 0;
 }
-static int tile(unsigned x,unsigned y,unsigned w,unsigned h,uint16_t bg,const char *label){
+
+/* UI model is a snapshot, not a framebuffer or a pointer to live state. */
+typedef struct {uint32_t down,seen;uint16_t raw;uint8_t rf,keys,adc;} panel_model;
+_Static_assert(sizeof(panel_model)<=LCDQ_MODEL,"panel model budget");
+static const char *const labels[]={"0","1","2","3","4","5","6","7","8","9","MENU","UP","DOWN","EXIT","*","#","PTT","SIDE2","SIDE1","ALARM"};
+static lcdq_rect cell_rect(unsigned k){return (lcdq_rect){(uint16_t)((k%4)*60+1),(uint16_t)(60+(k/4)*42),58,40};}
+static uint16_t cell_bg(const panel_model *m,unsigned k){return m->down&(1u<<k)?0x07e0:m->seen&(1u<<k)?0x03e0:0x2104;}
+static void paint(uint8_t *out,lcdq_rect slice,unsigned y,lcdq_rect r,uint16_t bg,const char *label){
+ if(y<r.y||y>=r.y+r.h)return;
+ unsigned x0=slice.x>r.x?slice.x:r.x,x1=slice.x+slice.w<r.x+r.w?slice.x+slice.w:r.x+r.w;
+ if(x0>=x1)return;
  unsigned len=0;while(label[len]&&len<18)len++;
- unsigned start=w>len*12?(w-len*12)/2:0,top=h>14?(h-14)/2:0;
- if(diag_tft_window(command,0,x,y,w,h))return -1;
- uint8_t buf[128];unsigned used=0;
- for(unsigned yy=0;yy<h;yy++)for(unsigned xx=0;xx<w;xx++){
-  uint16_t color=bg;
+ unsigned start=r.w>len*12?(r.w-len*12)/2:0,top=r.h>14?(r.h-14)/2:0;
+ unsigned yy=y-r.y;
+ for(unsigned x=x0;x<x1;x++){
+  unsigned xx=x-r.x;uint16_t c=bg;
   if(xx>=start&&yy>=top&&yy<top+14){unsigned a=(xx-start)/12,b=(xx-start)%12;
-   if(a<len&&b<10&&(glyph(label[a],(yy-top)/2)&(16u>>(b/2))))color=0xffff;}
-  buf[used++]=(uint8_t)(color>>8);buf[used++]=(uint8_t)color;
-  if(used==sizeof buf){if(pixels(0,buf,used))return -1;used=0;}
+   if(a<len&&b<10&&(glyph(label[a],(yy-top)/2)&(16u>>(b/2))))c=0xffff;}
+  unsigned j=2*(x-slice.x);out[j]=(uint8_t)(c>>8);out[j+1]=(uint8_t)c;
  }
- return used?pixels(0,buf,used):0;
+}
+static void paint_raw(uint8_t *out,lcdq_rect r,unsigned y,unsigned raw){
+ char text[]="ADC ----";if(raw<=4095)for(unsigned i=8;i>4;){text[--i]=(char)('0'+raw%10);raw/=10;}
+ paint(out,r,y,(lcdq_rect){0,296,240,24},0x0010,text);
+}
+static void render_row(void *ctx,unsigned id,const uint8_t *bytes,lcdq_rect r,unsigned y,uint8_t *out){
+ (void)ctx;panel_model m;memcpy(&m,bytes,sizeof m);
+ if(id>=1&&id<=20){unsigned k=id-1;paint(out,r,y,cell_rect(k),cell_bg(&m,k),labels[k]);return;}
+ if(id==21){paint_raw(out,r,y,m.raw);return;}
+ /* One initial full scene, composed row by row; no separate screen clear. */
+ memset(out,0,2u*r.w);
+ if(y<24){
+  paint(out,r,y,(lcdq_rect){0,0,80,24},0xf800,"");
+  paint(out,r,y,(lcdq_rect){80,0,80,24},0x07e0,"");
+  paint(out,r,y,(lcdq_rect){160,0,80,24},0x001f,"");
+ }else if(y>=26&&y<58){
+  paint(out,r,y,(lcdq_rect){0,26,240,32},m.rf?0x0320:0x7800,m.rf?"RF READ OK TX OFF":"RF FAIL TX OFF");
+ }else if(y>=60&&y<270){
+  unsigned first=4*((y-60)/42);
+  for(unsigned k=first;k<first+4;k++)paint(out,r,y,cell_rect(k),cell_bg(&m,k),labels[k]);
+ }else if(y>=272&&y<294){
+  paint(out,r,y,(lcdq_rect){0,272,240,22},0x0010,m.keys?(m.adc?"KEYS ADC OK":"KEYS ADC FAIL"):"KEYS FAIL");
+ }else if(y>=296)paint_raw(out,r,y,m.raw);
+}
+int bsp_panel_status(unsigned rf,unsigned keys,unsigned adc){
+ panel_model m={.raw=65535,.rf=(uint8_t)rf,.keys=(uint8_t)keys,.adc=(uint8_t)adc};
+ return lcdq_submit(&display,0,(lcdq_rect){0,0,240,320},&m,sizeof m);
 }
 int bsp_panel_draw(unsigned cell,int down,int seen){
- static const char *const labels[]={"0","1","2","3","4","5","6","7","8","9","MENU","UP","DOWN","EXIT","*","#","PTT","SIDE2","SIDE1","ALARM"};
  if(cell>=20)return -1;
- return tile((cell%4)*60+1,60+(cell/4)*42,58,40,down?0x07e0:seen?0x03e0:0x2104,labels[cell]);
-}
-int bsp_panel_status(unsigned rf_ok,unsigned keys_ok,unsigned adc_ok){
- if(tile(0,26,240,32,rf_ok?0x0320:0x7800,rf_ok?"RF READ OK TX OFF":"RF FAIL TX OFF"))return -1;
- return tile(0,272,240,22,0x0010,keys_ok?(adc_ok?"KEYS ADC OK":"KEYS ADC FAIL"):"KEYS FAIL");
+ panel_model m={.down=down?1u<<cell:0,.seen=seen?1u<<cell:0};
+ return lcdq_submit(&display,cell+1,cell_rect(cell),&m,sizeof m);
 }
 int bsp_panel_raw(unsigned raw){
- char s[20];snprintf(s,sizeof s,"ADC %04u",raw);
- return tile(0,296,240,24,0x0010,s);
+ panel_model m={.raw=(uint16_t)raw};return lcdq_submit(&display,21,(lcdq_rect){0,296,240,24},&m,sizeof m);
+}
+int bsp_panel_service(uint32_t now){return lcdq_service(&display,now);}
+void bsp_panel_metrics(uint32_t *bytes,uint32_t *strips,unsigned *pending){
+ *bytes=display.bytes;*strips=display.strips;*pending=lcdq_pending(&display);
 }

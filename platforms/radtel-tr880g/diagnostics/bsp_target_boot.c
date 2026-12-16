@@ -9,7 +9,7 @@ static bsp_boot boot;
 static unsigned lcd,keys,ptt_ok,adc,rf,raw_last=65535,raw_draw=65535;
 static uint32_t ticks,seq,stable,pending,seen,changed;
 static uint32_t last_counter,cycle_rem,ms,scan_at,beat_at,raw_at,draw_at;
-static uint32_t dirty;
+static uint32_t dirty,lcd_peak_cycles;
 static uint32_t matrix_last,scan_error_at;
 static int scan_error_last;
 static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
@@ -48,8 +48,8 @@ int bsp_target_boot(void){
  e=bsp_panel_keys_init();keys=e==0;stage("keyboard",e);
  e=bsp_panel_ptt_init();ptt_ok=e==0;stage("ptt",e);
  e=bsp_panel_adc_init();adc=e==0;stage("side_adc",e);
- lcd=bsp_panel_init()==0;stage("tft",lcd?0:-1);
- if(lcd){if(bsp_panel_status(rf,keys,adc))lcd=0;else dirty=0xfffffu;}
+ e=bsp_panel_init();lcd=e==0;stage("tft",e);
+ if(lcd){e=bsp_panel_status(rf,keys,adc);if(e){lcd=0;stage("lcd_queue",e);}}
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);
  bsp_target_mmio.write(0,0xe000e018u,0);
  bsp_target_mmio.write(0,0xe000e010u,5);
@@ -95,11 +95,23 @@ int bsp_target_service(void){
    char s[160];int n=snprintf(s,sizeof s,"{\"event\":\"panel_keys\",\"mask\":%lu,\"changed\":%lu,\"seen\":%lu,\"adc\":%u,\"tick\":%lu}",(unsigned long)stable,(unsigned long)diff,(unsigned long)seen,raw,(unsigned long)ticks);
    if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
   }
-  if(ms-beat_at>=1000u){beat_at=ms;char s[128];int n=snprintf(s,sizeof s,"{\"event\":\"heartbeat\",\"seq\":%lu,\"rf_readback\":%s,\"tft\":%u,\"keys\":%u,\"adc\":%u}",(unsigned long)++seq,rf?"true":"false",lcd,keys,adc);if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);}
+  if(ms-beat_at>=1000u){
+   beat_at=ms;uint32_t bytes,strips;unsigned pending_count;
+   bsp_panel_metrics(&bytes,&strips,&pending_count);
+   char s[256];int n=snprintf(s,sizeof s,"{\"event\":\"heartbeat\",\"seq\":%lu,\"rf_readback\":%s,\"tft\":%u,\"keys\":%u,\"adc\":%u,\"lcd_bytes\":%lu,\"lcd_strips\":%lu,\"lcd_pending\":%u,\"lcd_slice_max_us\":%lu}",(unsigned long)++seq,rf?"true":"false",lcd,keys,adc,(unsigned long)bytes,(unsigned long)strips,pending_count,(unsigned long)((lcd_peak_cycles+7u)/8u));
+   if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
+  }
  }
  bsp_uart6_drain(&boot.uart,&boot.app.log,128);
- /* At most one dirty cell per service iteration; no framebuffer. */
+ /* Publish at most one zone; transfer and rendering advance independently. */
  if(lcd&&dirty){unsigned i=0;while(!(dirty&(1u<<i)))i++;dirty&=~(1u<<i);if(bsp_panel_draw(i,(stable>>i)&1u,(seen>>i)&1u))lcd=0;}
  else if(lcd&&raw_last!=65535&&(raw_draw==65535||ms-draw_at>=200u)&&raw_draw!=raw_last){raw_draw=raw_last;draw_at=ms;if(bsp_panel_raw(raw_draw))lcd=0;}
+ if(lcd){
+  uint32_t start=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
+  int e=bsp_panel_service(ms);
+  uint32_t elapsed=(start-bsp_target_mmio.read(0,0xe000e018u))&0xffffffu;
+  if(elapsed>lcd_peak_cycles)lcd_peak_cycles=elapsed;
+  if(e){lcd=0;stage("lcd_dma_fault",e);}
+ }
  diag_app_report_losses(&boot.app,ms);return 0;
 }

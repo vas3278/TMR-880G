@@ -1,0 +1,36 @@
+#ifndef TMR_LCD_QUEUE_H
+#define TMR_LCD_QUEUE_H
+#include <stdint.h>
+#include <stddef.h>
+#define LCDQ_W 240u
+#define LCDQ_H 320u
+#define LCDQ_ROWS 4u
+#define LCDQ_ZONES 32u
+#define LCDQ_MODEL 32u
+#define LCDQ_BYTES (LCDQ_W*LCDQ_ROWS*2u)
+typedef struct {uint16_t x,y,w,h;} lcdq_rect;
+/* render writes exactly 2*w bytes, RGB565 MSB first, for one logical row.
+ * Model is a private immutable snapshot. No blocking IO in render. */
+typedef void (*lcdq_render)(void *,unsigned,const uint8_t *,lcdq_rect,unsigned,uint8_t *);
+typedef struct {
+ void *ctx;
+ int (*start)(void *,lcdq_rect,const uint8_t *,size_t,uint32_t);
+ int (*poll)(void *,uint32_t); /* 0 pending, 1 complete, <0 fatal; no wait */
+} lcdq_bus;
+typedef struct {lcdq_rect rect;uint32_t gen;uint16_t next;uint8_t model[LCDQ_MODEL];} lcdq_zone;
+typedef struct {
+ lcdq_rect rect;uint32_t gen;unsigned zone,rows,state;
+ uint8_t model[LCDQ_MODEL];
+ _Alignas(4) uint8_t pixels[LCDQ_BYTES];
+} lcdq_slot;
+typedef struct {
+ lcdq_zone zone[LCDQ_ZONES];lcdq_slot slot[2];
+ lcdq_bus bus;lcdq_render render;void *ctx;
+ uint32_t dirty,bytes,strips,coalesced;unsigned rr;
+ int active,fault;
+} lcdq;
+void lcdq_init(lcdq *,lcdq_bus,lcdq_render,void *);
+int lcdq_submit(lcdq *,unsigned,lcdq_rect,const void *,size_t);
+int lcdq_service(lcdq *,uint32_t);
+unsigned lcdq_pending(const lcdq *);
+#endif
