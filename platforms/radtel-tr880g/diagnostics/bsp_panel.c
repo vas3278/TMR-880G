@@ -165,7 +165,7 @@ static unsigned glyph(char c,unsigned y){
 }
 
 /* UI model is a snapshot, not a framebuffer or a pointer to live state. */
-typedef struct {uint32_t down,seen;uint16_t raw;uint8_t rf,keys,adc;} panel_model;
+typedef struct {uint32_t down,seen;uint16_t raw;uint8_t rf,keys,adc,reserved[3];} panel_model;
 _Static_assert(sizeof(panel_model)<=LCDQ_MODEL,"panel model budget");
 static const char *const labels[]={"0","1","2","3","4","5","6","7","8","9","MENU","UP","DOWN","EXIT","*","#","PTT","SIDE2","SIDE1","ALARM"};
 static lcdq_rect cell_rect(unsigned k){return (lcdq_rect){(uint16_t)((k%4)*60+1),(uint16_t)(60+(k/4)*42),58,40};}
@@ -176,12 +176,15 @@ static void paint(uint8_t *out,lcdq_rect slice,unsigned y,lcdq_rect r,uint16_t b
  if(x0>=x1)return;
  unsigned len=0;while(label[len]&&len<18)len++;
  unsigned start=r.w>len*12?(r.w-len*12)/2:0,top=r.h>14?(r.h-14)/2:0;
- unsigned yy=y-r.y;
- for(unsigned x=x0;x<x1;x++){
-  unsigned xx=x-r.x;uint16_t c=bg;
-  if(xx>=start&&yy>=top&&yy<top+14){unsigned a=(xx-start)/12,b=(xx-start)%12;
-   if(a<len&&b<10&&(glyph(label[a],(yy-top)/2)&(16u>>(b/2))))c=0xffff;}
-  unsigned j=2*(x-slice.x);out[j]=(uint8_t)(c>>8);out[j+1]=(uint8_t)c;
+ /* Fill once, then evaluate each glyph once per row, not per pixel. */
+ for(unsigned x=x0,j=2*(x0-slice.x);x<x1;x++,j+=2){out[j]=(uint8_t)(bg>>8);out[j+1]=(uint8_t)bg;}
+ unsigned yy=y-r.y;if(yy<top||yy>=top+14)return;
+ for(unsigned a=0;a<len;a++){
+  unsigned bits=glyph(label[a],(yy-top)/2),gx=r.x+start+12*a;
+  for(unsigned bit=0;bit<5;bit++)if(bits&(16u>>bit)){
+   unsigned x=gx+bit*2;
+   for(unsigned k=0;k<2;k++)if(x+k>=x0&&x+k<x1){unsigned j=2*(x+k-slice.x);out[j]=out[j+1]=0xff;}
+  }
  }
 }
 static void paint_raw(uint8_t *out,lcdq_rect r,unsigned y,unsigned raw){

@@ -17,7 +17,7 @@ typedef struct {
  int (*start)(void *,lcdq_rect,const uint8_t *,size_t,uint32_t);
  int (*poll)(void *,uint32_t); /* 0 pending, 1 complete, <0 fatal; no wait */
 } lcdq_bus;
-typedef struct {lcdq_rect rect;uint32_t gen;uint16_t next;uint8_t model[LCDQ_MODEL];} lcdq_zone;
+typedef struct {lcdq_rect rect;uint32_t gen,work_gen;uint16_t next;uint8_t model[LCDQ_MODEL],work_model[LCDQ_MODEL];} lcdq_zone;
 typedef struct {
  lcdq_rect rect;uint32_t gen;unsigned zone,rows,state;
  uint8_t model[LCDQ_MODEL];

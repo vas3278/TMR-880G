@@ -9,7 +9,7 @@ static bsp_boot boot;
 static unsigned lcd,keys,ptt_ok,adc,rf,raw_last=65535,raw_draw=65535;
 static uint32_t ticks,seq,stable,pending,seen,changed;
 static uint32_t last_counter,cycle_rem,ms,scan_at,beat_at,raw_at,draw_at;
-static uint32_t dirty,lcd_peak_cycles;
+static uint32_t dirty,lcd_peak_cycles,lcd_first_frame_ms;
 static uint32_t matrix_last,scan_error_at;
 static int scan_error_last;
 static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
@@ -45,6 +45,10 @@ int bsp_target_boot(void){
  char id[160];int n=snprintf(id,sizeof id,"{\"event\":\"target_identity\",\"pid\":%lu,\"series\":%lu,\"flash_kib\":%lu,\"core_hz_nominal\":8000000}",(unsigned long)boot.identity.pid,(unsigned long)boot.identity.series,(unsigned long)boot.identity.flash_kib);
  if(n>0&&(size_t)n<sizeof id)diag_log_push(&boot.app.log,id,(size_t)n);
  stage("B07_panel_begin",0);
+ unsigned apb1_code=(bsp_target_mmio.read(0,0x40023808u)>>10)&7u;
+ unsigned apb1_hz=8000000u>>(apb1_code<4?0:apb1_code-3);
+ char clock_info[128];int cn=snprintf(clock_info,sizeof clock_info,"{\"event\":\"lcd_clock\",\"hclk_hz\":8000000,\"pclk1_hz\":%u,\"spi_hz\":%u}",apb1_hz,apb1_hz/2u);
+ if(cn>0&&(size_t)cn<sizeof clock_info)diag_log_push(&boot.app.log,clock_info,(size_t)cn);
  e=bsp_panel_keys_init();keys=e==0;stage("keyboard",e);
  e=bsp_panel_ptt_init();ptt_ok=e==0;stage("ptt",e);
  e=bsp_panel_adc_init();adc=e==0;stage("side_adc",e);
@@ -112,6 +116,9 @@ int bsp_target_service(void){
   uint32_t elapsed=(start-bsp_target_mmio.read(0,0xe000e018u))&0xffffffu;
   if(elapsed>lcd_peak_cycles)lcd_peak_cycles=elapsed;
   if(e){lcd=0;stage("lcd_dma_fault",e);}
+  else if(!lcd_first_frame_ms){uint32_t bytes,strips;unsigned pending_count;bsp_panel_metrics(&bytes,&strips,&pending_count);
+   if(bytes>=153600u){lcd_first_frame_ms=ms?ms:1;char s[128];int n=snprintf(s,sizeof s,"{\"event\":\"lcd_first_frame\",\"ms\":%lu,\"bytes\":%lu,\"strips\":%lu}",(unsigned long)lcd_first_frame_ms,(unsigned long)bytes,(unsigned long)strips);if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);}
+  }
  }
  diag_app_report_losses(&boot.app,ms);return 0;
 }

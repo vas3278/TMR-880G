@@ -11,13 +11,14 @@ int lcdq_submit(lcdq *q,unsigned id,lcdq_rect r,const void *model,size_t n){
  if(id>=LCDQ_ZONES||!valid(r)||n>LCDQ_MODEL||(n&&!model))return -1;
  lcdq_zone *z=&q->zone[id];uint8_t data[LCDQ_MODEL]={0};
  if(n)memcpy(data,model,n);
- if(z->gen&&z->rect.x==r.x&&z->rect.y==r.y&&z->rect.w==r.w&&z->rect.h==r.h&&!memcmp(z->model,data,sizeof data))return 0;
+ if(z->gen&&(z->rect.x!=r.x||z->rect.y!=r.y||z->rect.w!=r.w||z->rect.h!=r.h))return -2;
+ if(z->gen&&!memcmp(z->model,data,sizeof data))return 0;
  if(q->dirty&(1u<<id))q->coalesced++;
- z->rect=r;memcpy(z->model,data,sizeof data);z->next=0;if(!++z->gen)z->gen=1;
+ z->rect=r;memcpy(z->model,data,sizeof data);if(!++z->gen)z->gen=1;
  q->dirty|=1u<<id;
- /* Cancel only non-DMA buffers. An in-flight old strip is immutable and
-    finishes before the latest version is transferred. */
- for(unsigned i=0;i<2;i++)if((q->slot[i].state==RENDER||q->slot[i].state==READY)&&q->slot[i].zone==id)q->slot[i].state=FREE;
+ /* Snapshot a whole zone revision at its first strip. Do not restart a
+    partly rendered zone on every producer update: that could starve it.
+    Subsequent submissions only replace the pending latest value. */
  return 0;
 }
 static int choose(lcdq *q){
@@ -56,10 +57,12 @@ int lcdq_service(lcdq *q,uint32_t now){
   int id=choose(q);
   if(id>=0){
    lcdq_zone *z=&q->zone[id];lcdq_slot *s=&q->slot[free_slot];
-   s->zone=(unsigned)id;s->gen=z->gen;s->rect=z->rect;s->rect.y+=z->next;
+   if(!z->work_gen){z->work_gen=z->gen;memcpy(z->work_model,z->model,LCDQ_MODEL);z->next=0;}
+   s->zone=(unsigned)id;s->gen=z->work_gen;s->rect=z->rect;s->rect.y+=z->next;
    unsigned rem=z->rect.h-z->next;s->rect.h=(uint16_t)(rem>LCDQ_ROWS?LCDQ_ROWS:rem);
-   memcpy(s->model,z->model,LCDQ_MODEL);s->rows=0;s->state=RENDER;render=free_slot;
-   z->next+=s->rect.h;if(z->next==z->rect.h)q->dirty&=~(1u<<id);
+   memcpy(s->model,z->work_model,LCDQ_MODEL);s->rows=0;s->state=RENDER;render=free_slot;
+   z->next+=s->rect.h;
+   if(z->next==z->rect.h){if(z->work_gen==z->gen)q->dirty&=~(1u<<id);z->work_gen=0;z->next=0;}
   }
  }
  if(render>=0){

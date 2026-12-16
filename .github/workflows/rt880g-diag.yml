@@ -50,8 +50,12 @@ jobs:
           /tmp/rt880-bsp-mmio
           cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_uart.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_uart.c -o /tmp/rt880-bsp-uart
           /tmp/rt880-bsp-uart
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST platforms/radtel-tr880g/diagnostics/bsp_panel.c platforms/radtel-tr880g/diagnostics/diag_tft.c platforms/radtel-tr880g/diagnostics/test_bsp_panel.c -o /tmp/test_bsp_panel
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST platforms/radtel-tr880g/diagnostics/bsp_panel.c platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_panel.c -o /tmp/test_bsp_panel
           /tmp/test_bsp_panel
+          cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/test_lcd_queue.c -o /tmp/test_lcd_queue
+          /tmp/test_lcd_queue
+          cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_lcd_dma.c -o /tmp/test_bsp_lcd_dma
+          /tmp/test_bsp_lcd_dma
           cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_startup.c platforms/radtel-tr880g/diagnostics/bsp_guard.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_startup.c -o /tmp/rt880-bsp-startup
           /tmp/rt880-bsp-startup
           cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_clock.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_clock.c -o /tmp/rt880-bsp-clock
