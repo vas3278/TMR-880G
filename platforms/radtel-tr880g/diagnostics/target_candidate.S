@@ -64,7 +64,11 @@
  bne .Lwait\@
  b.w .Luart_done
 .Lsend\@:
+ .if \byte == 0
+ mov r2,r12
+ .else
  movs r2,#\byte
+ .endif
  str r2,[r0,#4]
 .endm
 
@@ -204,9 +208,16 @@ Reset_Handler:
  bl Early_Low
  cmp r0,#0
  bne Fault_Handler
+ bl Early_HICK8
+ cmp r0,#0
+ bne Fault_Handler
+ mov.w r12,#51
+ bl Early_Fault_UART
  bl Early_RF_Off
  cmp r0,#0
  bne Fault_Handler
+ mov.w r12,#52
+ bl Early_Fault_UART
  /* RAM initialization. */
  ldr r0, =_sidata
  ldr r1, =_sdata
@@ -227,6 +238,8 @@ Reset_Handler:
  str r3,[r1],#4
  b 4b
 5:
+ mov.w r12,#53
+ bl Early_Fault_UART
  bl bsp_target_boot
  cmp r0,#0
  bne Fault_Handler
@@ -244,6 +257,7 @@ Fault_Handler:
  cmp r0,#0
  bne .Lterminal
  bl Early_RF_Off
+ mov.w r12,#70
  bl Early_Fault_UART
 .Lterminal:
  b .Lterminal
@@ -303,10 +317,11 @@ Early_Fault_UART:
     Do not change clock profile on an exception. */
  ldr r0, =0x40023800
  ldr r1,[r0,#8]
+ ldr r2, =0xe0ff
+ tst r1,r2
+ beq .Lhick
  ldr r2, =0xfcff
  and r1,r1,r2
- cmp r1,#0
- beq .Lhick
  ldr r2, =0x100a
  cmp r1,r2
  bne .Luart_done
@@ -368,6 +383,13 @@ Early_Fault_UART:
  change 0x40020024,0xf000,0x8000
  change 0x40020000,0xc00000,0x800000
  dsb
+ cmp r12,#70
+ beq .Lfault_text
+ uart_mark 66
+ uart_mark 48
+ uart_mark 0
+ b .Lnewline
+.Lfault_text:
  uart_mark 68
  uart_mark 73
  uart_mark 65
@@ -380,8 +402,17 @@ Early_Fault_UART:
  uart_mark 85
  uart_mark 76
  uart_mark 84
+.Lnewline:
  uart_mark 13
  uart_mark 10
+ ldr r0, =0x40011400
+ movw r1,#65535
+.Ltc:
+ ldr r2,[r0]
+ tst r2,#0x40
+ bne .Luart_done
+ subs r1,#1
+ bne .Ltc
 .Luart_done:
  bx lr
 .ltorg
@@ -434,6 +465,58 @@ Early_RF_Off:
  movs r0,#0
  bx lr
 .Lrfbad:
+ movs r0,#1
+ bx lr
+.ltorg
+
+/* HICK8 bootstrap: preserve PLL, HEXT, Flash/PWC, APB1 and watchdog policy.
+ * Sequence independently implemented from pinned public AT32 startup evidence.
+ * Entry after identity, DMA/OTG stop and verified external-low containment. */
+.macro hick_poll addr, mask, value
+ ldr r0, =\addr
+ ldr r2, =\mask
+ ldr r3, =\value
+ ldr r1, =100000
+.Lhp\@:
+ ldr r4,[r0]
+ and r4,r4,r2
+ cmp r4,r3
+ beq .Lhpok\@
+ subs r1,#1
+ bne .Lhp\@
+ b.w .Lhbad
+.Lhpok\@:
+.endm
+.section .text.Early_HICK8,"ax",%progbits
+.thumb_func
+Early_HICK8:
+ change 0x400238a4,0x30,0x30
+ change 0x40023800,0,1
+ hick_poll 0x40023800,2,2
+ change 0x400238a4,0x70000,0x40000
+ .rept 40
+ nop
+ .endr
+ dsb
+ isb
+ change 0x400238a0,0x4000,0
+ change 0x40023808,3,0
+ hick_poll 0x40023808,12,0
+ change 0x40023808,0xe0f0,0
+ change 0x400238a4,0x70000,0
+ .rept 40
+ nop
+ .endr
+ dsb
+ isb
+ change 0x400238a4,0x30,0
+ hick_poll 0x40023800,3,3
+ hick_poll 0x40023808,0xe0ff,0
+ hick_poll 0x400238a0,0x4000,0
+ hick_poll 0x400238a4,0x70030,0
+ movs r0,#0
+ bx lr
+.Lhbad:
  movs r0,#1
  bx lr
 .ltorg

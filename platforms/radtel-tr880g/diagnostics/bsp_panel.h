@@ -1,0 +1,12 @@
+#ifndef BSP_PANEL_H
+#define BSP_PANEL_H
+#include "diag_app.h"
+int bsp_panel_init(void);
+int bsp_panel_keys_init(void);
+int bsp_panel_adc_init(void);
+int bsp_panel_scan(uint16_t *matrix,unsigned *ptt);
+int bsp_panel_adc(unsigned *raw);
+int bsp_panel_draw(unsigned cell,int down,int seen);
+int bsp_panel_status(unsigned rf_ok,unsigned keys_ok,unsigned adc_ok);
+int bsp_panel_raw(unsigned raw);
+#endif

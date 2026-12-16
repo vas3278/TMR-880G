@@ -1,55 +1,84 @@
-/* Target composition, deliberately not entered by the link-check vector. */
+/* DIAG01 panel bench: normalized HICK8, early UART, fail-closed RF.
+ * Readback failure is reported; panel is allowed only with external RF gates low.
+ * No TX application, NOR writes or GPS commands. */
 #include "bsp_target.h"
+#include "bsp_panel.h"
 #include <stdio.h>
+#include <string.h>
 static bsp_boot boot;
-static uint32_t beat,sequence;
-_Static_assert(sizeof(bsp_boot)<18000,"BSP state budget");
-static int cpu(void *c,bsp_identity *i){(void)c;return bsp_target_prepare(i);}
-static int low(void *c){
- (void)c;
- const unsigned ports[]={2,1,5,0};const uint16_t masks[]={0x8030,0x800,0x100,0x10};
- for(unsigned i=0;i<4;i++)if(bsp_mmio_low(&bsp_target_mmio,ports[i],masks[i]))return -1;
- return 0;
+static unsigned lcd,keys,adc,rf,raw_last=65535,raw_draw=65535;
+static uint32_t ticks,seq,stable,pending,seen,changed;
+static uint32_t dirty;
+static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
+static int rf_gates(void){return bsp_mmio_check_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_check_low(&bsp_target_mmio,1,0x800)||bsp_mmio_check_low(&bsp_target_mmio,5,0x100);}
+static void delay(void *ctx,unsigned us){(void)ctx;for(unsigned n=0;n<us;n++)for(unsigned i=0;i<8;i++)__asm volatile("nop");}
+static void flush(void){
+ for(unsigned n=0;n<100000u&&boot.app.log.used;n++){bsp_uart6_drain(&boot.uart,&boot.app.log,128);if(!(n&255u)&&bsp_watchdog_reload(&bsp_target_mmio))break;}
 }
-static void settle(void *c){(void)c;__asm volatile(".rept 40\n nop\n .endr\n dsb\n isb" ::: "memory");}
-static int clocks(void *c,bsp_clock_profile *p){(void)c;return bsp_clock_init(&bsp_target_mmio,settle,100000,p);}
-static void delay(void *c,unsigned us){
- (void)c;
- /* At nominal 48 MHz, at least 48 CPU cycles per requested us.
-    Counted instructions, no dependency on an inherited DWT configuration. */
- for(unsigned n=0;n<us;n++)for(unsigned i=0;i<48;i++)__asm volatile("nop" ::: "memory");
+static void stage(const char *name,int status){
+ char s[128];int n=snprintf(s,sizeof s,"{\"event\":\"startup\",\"stage\":\"%s\",\"status\":%d}",name,status);
+ if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
+ flush();
 }
-static int rf_bus(void *c,bsp_rf *r){(void)c;return bsp_rf_prepare(r,&bsp_target_mmio,delay);}
-static int off(void *c,bsp_rf *r){(void)c;const bsp_io io={.ctx=r,.rf_read=bsp_rf_read,.rf_write=bsp_rf_off_write};return bsp_rf_verify_off(&io);}
-static int uart(void *c,bsp_uart *u,const bsp_clock_profile *p){(void)c;return bsp_uart6_init(u,&bsp_target_mmio,p->apb2,115200);}
+static int hick_ok(void){
+ const bsp_mmio *m=&bsp_target_mmio;
+ return (m->read(0,0x40023800u)&3u)==3u&&!(m->read(0,0x40023808u)&0xe0ffu)&&
+ !(m->read(0,0x400238a0u)&0x4000u)&&!(m->read(0,0x400238a4u)&0x70030u);
+}
 int bsp_target_boot(void){
- const bsp_boot_ops ops={0,cpu,low,clocks,rf_bus,off,uart};
- int e=bsp_boot_run(&boot,&ops);
- if(e && boot.stage>=BOOT_RF_BUS && boot.clock.apb2==48000000u){
-  /* Best effort: export retained failure journal, not an RF-ready signal. */
-  if(!bsp_uart6_init(&boot.uart,&bsp_target_mmio,boot.clock.apb2,115200)){
-   for(unsigned i=0;i<1000000u && boot.app.log.used;i++){
-    bsp_uart6_drain(&boot.uart,&boot.app.log,128);
-   }
-   for(unsigned i=0;i<100000u;i++)if(bsp_target_mmio.read(bsp_target_mmio.ctx,0x40011400u)&0x40u)break;
-  }
- }
- if(!e){
-  /* Polled SysTick, no interrupt or external clock dependency. */
-  bsp_target_mmio.write(0,0xe000e014u,4799999u);
-  bsp_target_mmio.write(0,0xe000e018u,0);
-  bsp_target_mmio.write(0,0xe000e010u,5);
-  char buf[192];int n=snprintf(buf,sizeof buf,"{\"event\":\"target_identity\",\"pid\":%lu,\"series\":%lu,\"flash_kib\":%lu,\"core_hz_nominal\":%lu}",(unsigned long)boot.identity.pid,(unsigned long)boot.identity.series,(unsigned long)boot.identity.flash_kib,(unsigned long)boot.clock.core);
-  if(n>0&&(size_t)n<sizeof buf)diag_log_push(&boot.app.log,buf,(size_t)n);
- }
- return e;
+ diag_app_init(&boot.app,0);
+ if(!hick_ok())return -1;
+ if(bsp_uart6_init(&boot.uart,&bsp_target_mmio,8000000,115200))return -1;
+ stage("B06_ram_hick8",0);
+ int e=bsp_target_prepare(&boot.identity);stage("cpu",e);if(e)return -1;
+ e=low();stage("external_low",e);if(e)return -1;
+ if(bsp_watchdog_reload(&bsp_target_mmio))return -1;
+ e=bsp_rf_prepare(&boot.rf,&bsp_target_mmio,delay);stage("rf_bus",e);
+ if(!e){const bsp_io io={.ctx=&boot.rf,.rf_read=bsp_rf_read,.rf_write=bsp_rf_off_write};e=bsp_rf_verify_off(&io);}
+ rf=!e;stage("rf_off_readback",e);
+ if(rf_gates())return -1;
+ /* RF write-only shutdown already attempted in ASM; never enable TX even if
+    readback failed. Do not retry RF writes after turning on the backlight. */
+ char id[160];int n=snprintf(id,sizeof id,"{\"event\":\"target_identity\",\"pid\":%lu,\"series\":%lu,\"flash_kib\":%lu,\"core_hz_nominal\":8000000}",(unsigned long)boot.identity.pid,(unsigned long)boot.identity.series,(unsigned long)boot.identity.flash_kib);
+ if(n>0&&(size_t)n<sizeof id)diag_log_push(&boot.app.log,id,(size_t)n);
+ stage("B07_panel_begin",0);
+ keys=bsp_panel_keys_init()==0;stage("keyboard",keys?0:-1);
+ adc=bsp_panel_adc_init()==0;stage("side_adc",adc?0:-1);
+ lcd=bsp_panel_init()==0;stage("tft",lcd?0:-1);
+ if(lcd){if(bsp_panel_status(rf,keys,adc))lcd=0;else dirty=0xfffffu;}
+ bsp_target_mmio.write(0,0xe000e014u,79999u);
+ bsp_target_mmio.write(0,0xe000e018u,0);
+ bsp_target_mmio.write(0,0xe000e010u,5);
+ boot.ready=1;stage("B09_ready",0);return 0;
 }
 int bsp_target_service(void){
- if(!boot.ready)return -1;
- if(bsp_watchdog_reload(&bsp_target_mmio)){boot.ready=0;return -1;}
+ if(!boot.ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio))return -1;
  if(bsp_target_mmio.read(0,0xe000e010u)&0x10000u){
-  if(++beat>=10){beat=0;char line[96];int n=snprintf(line,sizeof line,"{\"event\":\"heartbeat\",\"seq\":%lu}",(unsigned long)++sequence);if(n>0&&(size_t)n<sizeof line)diag_log_push(&boot.app.log,line,(size_t)n);}
+  ticks++;
+  uint16_t matrix=0;unsigned ptt=0,raw=65535;uint32_t mask=0;
+  if(keys&&!bsp_panel_scan(&matrix,&ptt)){
+   diag_app_key(&boot.app,matrix,ticks*10);
+   for(unsigned i=0;i<16;i++)if(matrix&(1u<<i)){int k=diag_key((uint16_t)(1u<<i));if(k>=0)mask|=1u<<k;}
+   if(ptt)mask|=1u<<16;
+  }
+  if(adc&&!bsp_panel_adc(&raw)){
+   if(raw>=1300&&raw<2000)mask|=1u<<17;
+   if(raw>=2000&&raw<2850)mask|=1u<<18;
+   if(raw>=2850&&raw<=3100)mask|=1u<<19;
+   unsigned delta=raw>raw_last?raw-raw_last:raw_last-raw;
+   if(delta>=16||ticks%100==0){char s[100];int n=snprintf(s,sizeof s,"{\"event\":\"side_adc\",\"raw\":%u,\"tick\":%lu}",raw,(unsigned long)ticks);if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);raw_last=raw;}
+  }else if(adc){adc=0;stage("side_adc_timeout",-1);}
+  if(mask!=pending){pending=mask;changed=ticks;}
+  else if(mask!=stable&&ticks-changed>=2){
+   uint32_t diff=stable^mask;stable=mask;seen|=mask;dirty|=diff;
+   char s[160];int n=snprintf(s,sizeof s,"{\"event\":\"panel_keys\",\"mask\":%lu,\"changed\":%lu,\"seen\":%lu,\"adc\":%u,\"tick\":%lu}",(unsigned long)stable,(unsigned long)diff,(unsigned long)seen,raw,(unsigned long)ticks);
+   if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
+  }
+  if(ticks%100==0){char s[128];int n=snprintf(s,sizeof s,"{\"event\":\"heartbeat\",\"seq\":%lu,\"rf_readback\":%s,\"tft\":%u,\"keys\":%u,\"adc\":%u}",(unsigned long)++seq,rf?"true":"false",lcd,keys,adc);if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);}
  }
  bsp_uart6_drain(&boot.uart,&boot.app.log,128);
- return 0;
+ /* At most one dirty cell per service iteration; no framebuffer. */
+ if(lcd&&dirty){unsigned i=0;while(!(dirty&(1u<<i)))i++;dirty&=~(1u<<i);if(bsp_panel_draw(i,(stable>>i)&1u,(seen>>i)&1u))lcd=0;}
+ else if(lcd&&raw_last!=65535&&(raw_draw==65535||ticks%20==0)&&raw_draw!=raw_last){raw_draw=raw_last;if(bsp_panel_raw(raw_draw))lcd=0;}
+ diag_app_report_losses(&boot.app,ticks*10);return 0;
 }
