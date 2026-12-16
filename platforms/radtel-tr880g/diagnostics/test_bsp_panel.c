@@ -90,7 +90,17 @@ static void reset(void){
  f.crm[0xa0/4]=1u<<15;
  f.common=0x800000;
 }
+extern void bsp_panel_test_fill(uint8_t *,unsigned,uint16_t);
 int main(void){
+ _Alignas(4) uint8_t pix[32];
+ for(unsigned off=0;off<=2;off+=2)for(unsigned n=0;n<=11;n++){
+  memset(pix,0x55,sizeof pix);
+  bsp_panel_test_fill(pix+off,n,0x2104);
+  for(unsigned i=0;i<sizeof pix;i++)assert(pix[i]==(i>=off&&i<off+2*n?((i-off)&1?4:0x21):0x55));
+ }
+ memset(pix,0x55,sizeof pix);bsp_panel_test_fill(pix+2,9,0);
+ for(unsigned i=0;i<sizeof pix;i++)assert(pix[i]==(i>=2&&i<20?0:0x55));
+ assert(bsp_panel_set_clock(123)==-1);
  reset();
  assert(bsp_panel_keys_init()==0);
  assert(f.crm[0x30/4]==0x2f);
@@ -128,6 +138,14 @@ int main(void){
  assert(!bsp_panel_key_step(now,&matrix));
  assert(bsp_panel_key_step(now+8000,&matrix)==-257&&matrix==123);
  f.sticky_rows=0;
+ assert(!bsp_panel_set_clock(48000000u));
+ f.pressed=1;matrix=0;
+ now+=16000u;assert(!bsp_panel_key_step(now,&matrix));
+ assert(!bsp_panel_key_step(now+47999u,&matrix));
+ int result=0;
+ for(unsigned j=0;j<20&&!result;j++){now+=48000;f.residual=0;result=bsp_panel_key_step(now,&matrix);}
+ assert(result==1&&matrix==1);
+ assert(!bsp_panel_set_clock(8000000u));
  assert(!bsp_panel_adc_init());
  assert(f.crm[0x44/4]==0x120&&f.crm[0x24/4]==0x40);
  assert(f.reset_asserts==1&&f.reset_releases==1);

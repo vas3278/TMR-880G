@@ -37,7 +37,9 @@ static int setup(uint32_t p,unsigned n,unsigned mode,unsigned pull,unsigned od,i
  return 0;
 }
 static int wd(void){return bsp_watchdog_reload(&bsp_target_mmio);}
-static int pause_ms(unsigned ms){while(ms--){for(unsigned n=0;n<8000;n++)__asm volatile("nop");if(wd())return -1;}return 0;}
+static uint32_t panel_cycles_ms=8000u;
+int bsp_panel_set_clock(uint32_t hz){if(hz!=8000000u&&hz!=48000000u)return -1;panel_cycles_ms=hz/1000u;return 0;}
+static int pause_ms(unsigned ms){while(ms--){for(unsigned n=0;n<panel_cycles_ms;n++)__asm volatile("nop");if(wd())return -1;}return 0;}
 static void byte(uint8_t v){
  for(unsigned n=0;n<8;n++){pin(PB,3,0);pin(PB,5,(v&0x80)!=0);pin(PB,3,1);v<<=1;}
  pin(PB,3,0);
@@ -130,7 +132,7 @@ int bsp_panel_scan(uint16_t *matrix,unsigned *ptt){
 enum {KS_IDLE,KS_RELEASE,KS_SELECTED};
 static struct {uint32_t due;uint16_t forward,pass;uint8_t state,col,reverse;} ks;
 static void ks_release(uint32_t now){
- wr(PB+0x18,0x407u);ks.state=KS_RELEASE;ks.due=now+8000u;
+ wr(PB+0x18,0x407u);ks.state=KS_RELEASE;ks.due=now+panel_cycles_ms;
 }
 static int ks_end(int result,uint16_t *matrix){
  wr(PB+0x18,0x407u);
@@ -147,7 +149,7 @@ int bsp_panel_key_step(uint32_t now,uint16_t *matrix){
    else return ks_end(ks.pass==ks.forward?1:-512,matrix);
   }
   unsigned c=ks.reverse?3u-ks.col:ks.col;
-  pin(PB,cols[c],0);ks.state=KS_SELECTED;ks.due=now+8000u;return 0;
+  pin(PB,cols[c],0);ks.state=KS_SELECTED;ks.due=now+panel_cycles_ms;return 0;
  }
  unsigned c=ks.reverse?3u-ks.col:ks.col;
  ks.pass|=(uint16_t)(key_rows_low()<<(4*c));ks.col++;ks_release(now);
@@ -196,7 +198,7 @@ int bsp_panel_adc_step(uint32_t now,unsigned *raw){
  unsigned sts=rd(ADC);
  if(sts&32u){wr(ADC+8,0);adc_active=0;return -3;}
  if(!(sts&2u)){
-  if(now-adc_started>=160000u){wr(ADC+8,0);adc_active=0;return -2;}
+  if(now-adc_started>=20u*panel_cycles_ms){wr(ADC+8,0);adc_active=0;return -2;}
   return 0;
  }
  unsigned value=rd(ADC+0x4c);adc_active=0;
@@ -221,6 +223,19 @@ _Static_assert(sizeof(panel_model)<=LCDQ_MODEL,"panel model budget");
 static const char *const labels[]={"0","1","2","3","4","5","6","7","8","9","MENU","UP","DOWN","EXIT","*","#","PTT","SIDE2","SIDE1","ALARM"};
 static lcdq_rect cell_rect(unsigned k){return (lcdq_rect){(uint16_t)((k%4)*60+1),(uint16_t)(60+(k/4)*42),58,40};}
 static uint16_t cell_bg(const panel_model *m,unsigned k){return m->down&(1u<<k)?0x07e0:m->seen&(1u<<k)?0x03e0:0x2104;}
+/* RGB565 MSB first. Special case black/white and use packed two-pixel
+ * stores for uniform backgrounds. Destination may be 2-byte aligned. */
+static void fill565(uint8_t *out,unsigned pixels,uint16_t c){
+ uint8_t hi=(uint8_t)(c>>8),lo=(uint8_t)c;
+ if(hi==lo){memset(out,hi,2u*pixels);return;}
+ uint8_t pair[4]={hi,lo,hi,lo};
+ if(pixels&&((uintptr_t)out&2u)){out[0]=hi;out[1]=lo;out+=2;pixels--;}
+ while(pixels>=2){memcpy(out,pair,4);out+=4;pixels-=2;}
+ if(pixels){out[0]=hi;out[1]=lo;}
+}
+#ifdef BSP_PANEL_HOST_TEST
+void bsp_panel_test_fill(uint8_t *out,unsigned pixels,uint16_t c){fill565(out,pixels,c);}
+#endif
 static void paint(uint8_t *out,lcdq_rect slice,unsigned y,lcdq_rect r,uint16_t bg,const char *label){
  if(y<r.y||y>=r.y+r.h)return;
  unsigned x0=slice.x>r.x?slice.x:r.x,x1=slice.x+slice.w<r.x+r.w?slice.x+slice.w:r.x+r.w;
@@ -228,7 +243,7 @@ static void paint(uint8_t *out,lcdq_rect slice,unsigned y,lcdq_rect r,uint16_t b
  unsigned len=0;while(label[len]&&len<18)len++;
  unsigned start=r.w>len*12?(r.w-len*12)/2:0,top=r.h>14?(r.h-14)/2:0;
  /* Fill once, then evaluate each glyph once per row, not per pixel. */
- for(unsigned x=x0,j=2*(x0-slice.x);x<x1;x++,j+=2){out[j]=(uint8_t)(bg>>8);out[j+1]=(uint8_t)bg;}
+ fill565(out+2u*(x0-slice.x),x1-x0,bg);
  unsigned yy=y-r.y;if(yy<top||yy>=top+14)return;
  for(unsigned a=0;a<len;a++){
   unsigned bits=glyph(label[a],(yy-top)/2),gx=r.x+start+12*a;

@@ -21,5 +21,6 @@ int main(void){
  assert(diag_log_push(&l,"ABC",3));assert(!bsp_uart6_drain(&u,&l,128)&&l.used==4);
  f.u[0]=0x80;assert(bsp_uart6_drain(&u,&l,2)==2&&l.used==2);
  assert(bsp_uart6_drain(&u,&l,128)==2&&!l.used&&!memcmp(f.sent,"ABC\n",4));
+ assert(!bsp_uart6_init(&u,&m,48000000u,115200u)&&f.u[2]==420);
  puts("PASS: USART6 TX-only mux, baud, OTG rejection, bounded drain, no loss when busy");
 }
