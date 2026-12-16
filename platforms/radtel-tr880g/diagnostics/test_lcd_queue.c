@@ -33,7 +33,8 @@ int main(void){
  /* Latest pending model, fixed geometry, update during DMA. */
  init();lcdq_rect r={7,10,12,9};
  assert(!lcdq_submit(&q,1,r,&v,1));
- for(unsigned i=0;i<5;i++)assert(!step(i));assert(f.inflight);
+ for(unsigned i=0;i<5;i++){assert(!step(i));}
+ assert(f.inflight);
  for(unsigned i=2;i<30;i++){v=(uint8_t)i;assert(!lcdq_submit(&q,1,r,&v,1));assert(!step(i+5));}
  drain();for(unsigned y=10;y<19;y++)assert(f.model_at[y]==29);
  assert(q.coalesced>0&&q.strips>=6&&q.strips<30);

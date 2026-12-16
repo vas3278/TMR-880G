@@ -12,7 +12,7 @@ names=["diag_core","diag_events","diag_stream","diag_learn","diag_gsv","diag_ide
 objs=[]
 for name in names:
     obj=out/(name+".o")
-    run("arm-none-eabi-gcc",*flags,"-std=c11","-Os","-Wall","-Wextra","-Werror","-c",src/(name+".c"),"-o",obj)
+    run("arm-none-eabi-gcc",*flags,"-std=c11","-Os","-ffunction-sections","-fdata-sections","-Wall","-Wextra","-Werror","-c",src/(name+".c"),"-o",obj)
     objs.append(obj)
 entry=out/"entry.o"
 run("arm-none-eabi-gcc",*flags,"-c",src/"target_entry.S","-o",entry)
@@ -25,7 +25,7 @@ with (out/"size.log").open("w") as f:
 candidate=out/"candidate-entry.o"
 run("arm-none-eabi-gcc",*flags,"-c",src/"target_candidate.S","-o",candidate)
 active=out/"RT880G-DIAG01-REVIEW-NOT-FLASHABLE.elf"
-run("arm-none-eabi-gcc",*flags,"-nostartfiles","--specs=nosys.specs","-T",src.parent/"diagnostic-bench.ld","-Wl,-Map="+str(out/"candidate.map"),candidate,*objs,"-o",active)
+run("arm-none-eabi-gcc",*flags,"-nostartfiles","--specs=nano.specs","--specs=nosys.specs","-T",src.parent/"diagnostic-bench.ld","-Wl,--gc-sections,-Map="+str(out/"candidate.map"),candidate,*objs,"-o",active)
 with (out/"candidate-disassembly.txt").open("w") as f:
     subprocess.run(["arm-none-eabi-objdump","-d",active],check=True,stdout=f)
 with (out/"candidate-size.log").open("w") as f:

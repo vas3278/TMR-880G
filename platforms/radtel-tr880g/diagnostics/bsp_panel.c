@@ -122,6 +122,37 @@ int bsp_panel_scan(uint16_t *matrix,unsigned *ptt){
  if(!e)*matrix=a;
  return e;
 }
+
+/* Cooperative scanner, same break-before-make and forward/reverse policy.
+ * Nominal 1 ms settling preserves the earlier 1600-NOP loop plus overhead
+ * at HICK8. It consumes no CPU time while waiting. 32-bit cycle clock wraps
+ * safely; no IRQ and no dynamic storage. Return 0 pending, 1 valid, <0 reject. */
+enum {KS_IDLE,KS_RELEASE,KS_SELECTED};
+static struct {uint32_t due;uint16_t forward,pass;uint8_t state,col,reverse;} ks;
+static void ks_release(uint32_t now){
+ wr(PB+0x18,0x407u);ks.state=KS_RELEASE;ks.due=now+8000u;
+}
+static int ks_end(int result,uint16_t *matrix){
+ wr(PB+0x18,0x407u);
+ if(result>0)*matrix=ks.forward;
+ ks.state=KS_IDLE;return result;
+}
+int bsp_panel_key_step(uint32_t now,uint16_t *matrix){
+ if(ks.state==KS_IDLE){ks.col=0;ks.reverse=0;ks.forward=ks.pass=0;ks_release(now);return 0;}
+ if((int32_t)(now-ks.due)<0)return 0;
+ if(ks.state==KS_RELEASE){
+  unsigned low=key_rows_low();if(low)return ks_end(-(int)(0x100u|low),matrix);
+  if(ks.col==4){
+   if(!ks.reverse){ks.forward=ks.pass;if(!ks.forward)return ks_end(1,matrix);ks.reverse=1;ks.pass=0;ks.col=0;}
+   else return ks_end(ks.pass==ks.forward?1:-512,matrix);
+  }
+  unsigned c=ks.reverse?3u-ks.col:ks.col;
+  pin(PB,cols[c],0);ks.state=KS_SELECTED;ks.due=now+8000u;return 0;
+ }
+ unsigned c=ks.reverse?3u-ks.col:ks.col;
+ ks.pass|=(uint16_t)(key_rows_low()<<(4*c));ks.col++;ks_release(now);
+ return 0;
+}
 static int wait_mask(uint32_t a,unsigned mask,unsigned value){
  for(unsigned n=0;n<50000;n++)if((rd(a)&mask)==value)return 0;
  return -1;
@@ -151,6 +182,26 @@ int bsp_panel_adc(unsigned *raw){
  if(wait_mask(ADC,2,2)){wr(ADC+8,0);return -2;}
  if(rd(ADC)&32u){wr(ADC+8,0);return -3;}
  *raw=rd(ADC+0x4c);if(*raw>4095u||rd(ADC+8)!=1){wr(ADC+8,0);return -4;}return 0;
+}
+
+/* Cooperative single ADC conversion. 20 ms is a diagnostic fault bound,
+ * not a busy loop. Keep last qualified sample until the next conversion. */
+static unsigned adc_active;
+static uint32_t adc_started;
+int bsp_panel_adc_step(uint32_t now,unsigned *raw){
+ if(!adc_active){
+  if(rd(ADC+8)!=1||rd(ADC+0x34)!=12)return -1;
+  wr(ADC,~0x3fu);wr(ADC+8,1u|(1u<<30));adc_started=now;adc_active=1;return 0;
+ }
+ unsigned sts=rd(ADC);
+ if(sts&32u){wr(ADC+8,0);adc_active=0;return -3;}
+ if(!(sts&2u)){
+  if(now-adc_started>=160000u){wr(ADC+8,0);adc_active=0;return -2;}
+  return 0;
+ }
+ unsigned value=rd(ADC+0x4c);adc_active=0;
+ if(value>4095u||rd(ADC+8)!=1){wr(ADC+8,0);return -4;}
+ *raw=value;return 1;
 }
 /* Compact 5x7 glyphs as rows; renderer streams rows, X first (portrait MADCTL 08). */
 static unsigned glyph(char c,unsigned y){

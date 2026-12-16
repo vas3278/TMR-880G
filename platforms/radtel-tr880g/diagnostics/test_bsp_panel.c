@@ -111,6 +111,23 @@ int main(void){
  assert(bsp_panel_scan(&matrix,&ptt)==-258&&matrix==123);
  assert((f.gpio[1][5]&0x407u)==0x407u);
  f.sticky_rows=0;
+ /* Async scanning while the foreground is free between deadlines. The
+    physical fixture clears residual on elapsed phase time, not on select. */
+ uint32_t now=0;
+ for(unsigned i=0;i<16;i++){
+  f.pressed=(uint16_t)(1u<<i);matrix=0;
+  assert(bsp_panel_key_step(now,&matrix)==0);
+  assert(bsp_panel_key_step(now+7999,&matrix)==0);
+  int result=0;
+  for(unsigned j=0;j<20&&!result;j++){now+=8000;f.residual=0;result=bsp_panel_key_step(now,&matrix);}
+  assert(result==1&&matrix==f.pressed);
+  assert((f.gpio[1][5]&0x407u)==0x407u);
+  now+=8000;
+ }
+ f.pressed=0;f.sticky_rows=1;matrix=123;
+ assert(!bsp_panel_key_step(now,&matrix));
+ assert(bsp_panel_key_step(now+8000,&matrix)==-257&&matrix==123);
+ f.sticky_rows=0;
  assert(!bsp_panel_adc_init());
  assert(f.crm[0x44/4]==0x120&&f.crm[0x24/4]==0x40);
  assert(f.reset_asserts==1&&f.reset_releases==1);
@@ -119,6 +136,7 @@ int main(void){
  assert(f.adc[0xd0/4]==9&&f.adc[0x34/4]==12);
  unsigned raw;f.raw=1732;assert(!bsp_panel_adc(&raw)&&raw==1732);
  f.raw=4095;assert(!bsp_panel_adc(&raw)&&raw==4095&&f.conversions==2);
+ f.raw=1310;assert(bsp_panel_adc_step(0,&raw)==0);assert(bsp_panel_adc_step(100,&raw)==1&&raw==1310);
  reset();f.deny_d=1;assert(bsp_panel_keys_init()==-100);
  reset();f.deny_adc=1;assert(bsp_panel_adc_init()==-30);
  reset();f.deny_reset=1;assert(bsp_panel_adc_init()==-35);

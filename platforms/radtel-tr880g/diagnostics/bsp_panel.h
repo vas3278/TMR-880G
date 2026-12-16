@@ -13,4 +13,6 @@ int bsp_panel_status(unsigned rf_ok,unsigned keys_ok,unsigned adc_ok);
 int bsp_panel_raw(unsigned raw);
 int bsp_panel_service(uint32_t now);
 void bsp_panel_metrics(uint32_t *bytes,uint32_t *strips,unsigned *pending);
+int bsp_panel_key_step(uint32_t now_cycles,uint16_t *matrix);
+int bsp_panel_adc_step(uint32_t now_cycles,unsigned *raw);
 #endif

@@ -8,7 +8,8 @@
 static bsp_boot boot;
 static unsigned lcd,keys,ptt_ok,adc,rf,raw_last=65535,raw_draw=65535;
 static uint32_t ticks,seq,stable,pending,seen,changed;
-static uint32_t last_counter,cycle_rem,ms,scan_at,beat_at,raw_at,draw_at;
+static uint32_t last_counter,cycle_rem,cycle_total,ms,scan_at,beat_at,raw_at,draw_at;
+static unsigned adc_value=65535;
 static uint32_t dirty,lcd_peak_cycles,lcd_first_frame_ms;
 static uint32_t matrix_last,scan_error_at;
 static int scan_error_last;
@@ -18,11 +19,11 @@ static void delay(void *ctx,unsigned us){(void)ctx;for(unsigned n=0;n<us;n++)for
 static void flush(void){
  for(unsigned n=0;n<100000u&&boot.app.log.used;n++){bsp_uart6_drain(&boot.uart,&boot.app.log,128);if(!(n&255u))(void)bsp_watchdog_reload(&bsp_target_mmio);}
 }
-static void stage(const char *name,int status){
+static void stage_record(const char *name,int status){
  char s[128];int n=snprintf(s,sizeof s,"{\"event\":\"startup\",\"stage\":\"%s\",\"status\":%d}",name,status);
  if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
- flush();
 }
+static void stage(const char *name,int status){stage_record(name,status);flush();}
 static int hick_ok(void){
  const bsp_mmio *m=&bsp_target_mmio;
  return (m->read(0,0x40023800u)&3u)==3u&&!(m->read(0,0x40023808u)&0xe0ffu)&&
@@ -65,34 +66,43 @@ int bsp_target_service(void){
  /* Free-running downcounter; retain elapsed time even during LCD updates
     (each individual update must be shorter than the ~2.1 s counter period). */
  uint32_t cur=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
- uint32_t cycles=((last_counter-cur)&0xffffffu)+cycle_rem;last_counter=cur;
- ms+=cycles/8000u;cycle_rem=cycles%8000u;
+ uint32_t delta=(last_counter-cur)&0xffffffu;last_counter=cur;cycle_total+=delta;
+ uint32_t cycles=delta+cycle_rem;ms+=cycles/8000u;cycle_rem=cycles%8000u;
+
+ /* Service physical inputs on every loop; only timestamp checks during
+    electrical settling or ADC conversion. UI sample cadence is 10 ms. */
+ if(keys){
+  uint16_t matrix=0;int e=bsp_panel_key_step(cycle_total,&matrix);
+  if(e>0){
+   diag_app_key(&boot.app,matrix,ms);
+   matrix_last=0;
+   for(unsigned i=0;i<16;i++)if(matrix&(1u<<i)){int k=diag_key((uint16_t)(1u<<i));if(k>=0)matrix_last|=1u<<k;}
+  }
+  if(e!=0){
+   int status=e<0?e:0;
+   if(status!=scan_error_last||(status&&ms-scan_error_at>=1000u)){
+    char s[96];int n=snprintf(s,sizeof s,"{\"event\":\"matrix_scan\",\"status\":%d,\"ms\":%lu}",status,(unsigned long)ms);
+    if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
+    scan_error_at=ms;scan_error_last=status;
+   }
+  }
+ }
+ if(adc){
+  unsigned v;int e=bsp_panel_adc_step(cycle_total,&v);
+  if(e>0)adc_value=v;
+  else if(e<0){adc=0;adc_value=65535;stage_record("side_adc_timeout",e);}
+ }
  if(ms-scan_at>=10u){
   scan_at=ms;ticks++;
-  uint16_t matrix=0;unsigned ptt=0,raw=65535;uint32_t mask=0;
-  if(keys){
-   int e=bsp_panel_scan(&matrix,&ptt);
-   if(!e){
-    diag_app_key(&boot.app,matrix,ms);
-    matrix_last=0;
-    for(unsigned i=0;i<16;i++)if(matrix&(1u<<i)){int k=diag_key((uint16_t)(1u<<i));if(k>=0)matrix_last|=1u<<k;}
-   }
-   if(e!=scan_error_last||(e&&ms-scan_error_at>=1000u)){
-    char s[96];int n=snprintf(s,sizeof s,"{\"event\":\"matrix_scan\",\"status\":%d,\"ms\":%lu}",e,(unsigned long)ms);
-    if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
-    scan_error_at=ms;scan_error_last=e;
-   }
-   /* Preserve the last qualified matrix state if settling/stability fails. */
-   mask|=matrix_last;
-  }
+  unsigned raw=adc_value;uint32_t mask=matrix_last;
   if(ptt_ok&&bsp_panel_ptt())mask|=1u<<16;
-  if(adc&&!bsp_panel_adc(&raw)){
+  if(adc&&raw<=4095){
    if(raw>=1300&&raw<2000)mask|=1u<<17;
    if(raw>=2000&&raw<2850)mask|=1u<<18;
    if(raw>=2850&&raw<=3100)mask|=1u<<19;
    unsigned delta=raw>raw_last?raw-raw_last:raw_last-raw;
    if(delta>=16||ms-raw_at>=1000u){char s[100];int n=snprintf(s,sizeof s,"{\"event\":\"side_adc\",\"raw\":%u,\"tick\":%lu}",raw,(unsigned long)ticks);if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);raw_last=raw;raw_at=ms;}
-  }else if(adc){adc=0;stage("side_adc_timeout",-1);}
+  }
   if(mask!=pending){pending=mask;changed=ms;}
   else if(mask!=stable&&ms-changed>=20u){
    uint32_t diff=stable^mask;stable=mask;seen|=mask;dirty|=diff;
@@ -115,7 +125,7 @@ int bsp_target_service(void){
   int e=bsp_panel_service(ms);
   uint32_t elapsed=(start-bsp_target_mmio.read(0,0xe000e018u))&0xffffffu;
   if(elapsed>lcd_peak_cycles)lcd_peak_cycles=elapsed;
-  if(e){lcd=0;stage("lcd_dma_fault",e);}
+  if(e){lcd=0;stage_record("lcd_dma_fault",e);}
   else if(!lcd_first_frame_ms){uint32_t bytes,strips;unsigned pending_count;bsp_panel_metrics(&bytes,&strips,&pending_count);
    if(bytes>=153600u){lcd_first_frame_ms=ms?ms:1;char s[128];int n=snprintf(s,sizeof s,"{\"event\":\"lcd_first_frame\",\"ms\":%lu,\"bytes\":%lu,\"strips\":%lu}",(unsigned long)lcd_first_frame_ms,(unsigned long)bytes,(unsigned long)strips);if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);}
   }
