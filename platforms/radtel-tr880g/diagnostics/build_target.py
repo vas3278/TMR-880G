@@ -25,7 +25,7 @@ with (out/"size.log").open("w") as f:
 candidate=out/"candidate-entry.o"
 run("arm-none-eabi-gcc",*flags,"-c",src/"target_candidate.S","-o",candidate)
 active=out/"RT880G-DIAG01-REVIEW-NOT-FLASHABLE.elf"
-run("arm-none-eabi-gcc",*flags,"-nostartfiles","--specs=nosys.specs","-T",src.parent/"link-check.ld","-Wl,-Map="+str(out/"candidate.map"),candidate,*objs,"-o",active)
+run("arm-none-eabi-gcc",*flags,"-nostartfiles","--specs=nosys.specs","-T",src.parent/"diagnostic-bench.ld","-Wl,-Map="+str(out/"candidate.map"),candidate,*objs,"-o",active)
 with (out/"candidate-disassembly.txt").open("w") as f:
     subprocess.run(["arm-none-eabi-objdump","-d",active],check=True,stdout=f)
 with (out/"candidate-size.log").open("w") as f:
@@ -40,7 +40,8 @@ data=raw.read_bytes()
 origin,end=0x08002800,0x08040000
 assert 512<len(data)<=end-origin
 sp,reset=struct.unpack_from("<II",data)
-assert sp==0x2000c000 and sp%8==0
+assert sp==0x200099c8 and sp%8==0
+assert reset==0x08002ac1
 assert reset&1 and origin+512<=(reset&~1)<origin+len(data)
 for off in range(8,512,4):
     v=struct.unpack_from("<I",data,off)[0]

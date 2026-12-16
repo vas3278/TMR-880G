@@ -192,18 +192,18 @@ Reset_Handler:
  beq 1f
  ldr r2, =0x700a3246
  cmp r1, r2
- bne Fault_Handler
+ bne .Lterminal
 1:
  ldr r0, =0xe0042020
  ldr r1, [r0]
  ldr r2, =0xff07
  ands r1, r2
  cmp.w r1, #0x1200
- bne Fault_Handler
+ bne .Lterminal
  ldr r0, =0x1ffff7e0
  ldrh r1, [r0]
  cmp.w r1, #256
- bne Fault_Handler
+ bne .Lterminal
  /* Stop inherited DMA before touching C RAM. */
  ldr r0, =0x40023830
  ldr r1, [r0]
@@ -240,14 +240,29 @@ Reset_Handler:
  ldr r1,[r0]
  tst r1,#0x80
  beq Fault_Handler
- /* External-low containment before RAM; verify later in C. */
+ /* Preserve external-low containment before clocks; report rejection
+    independently of the RF readback gate on this exact MCU profile. */
  bl Early_Low
- cmp r0,#0
- bne Fault_Handler
+ mov r6,r0
  early_wd
  bl Early_HICK8
  cmp r0,#0
  bne Fault_Handler
+ mov.w r12,#50
+ bl Early_Fault_UART
+ cmp r6,#0
+ bne .Llow_reject
+ /* PA9 is the stock keyboard backlight, not the RF path. Optional visible
+    milestone; a locked PA9 is skipped, never unlock GPIO. */
+ ldr r0, =0x4002001c
+ ldr r1,[r0]
+ tst r1,#0x10000
+ beq .Lkeylight
+ tst r1,#0x200
+ bne .Lkeylight_done
+.Lkeylight:
+ rf_pin 0x40020000,9,1
+.Lkeylight_done:
  mov.w r12,#51
  bl Early_Fault_UART
  bl Early_RF_Off
@@ -285,6 +300,10 @@ Reset_Handler:
  cmp r0,#0
  bne Fault_Handler
  b 6b
+ .Llow_reject:
+ mov.w r12,#69
+ bl Early_Fault_UART
+ b .Lterminal
 .global Fault_Handler
 .thumb_func
 Fault_Handler:
@@ -350,7 +369,8 @@ Early_Low:
 .global Early_Fault_UART
 .thumb_func
 Early_Fault_UART:
- /* Exact identity and external-low checks are performed by caller.
+ /* Exact identity is checked by caller. On explicit external-low rejection
+    this TX-only diagnostic reports error; it never enables RF or other IO.
     Do not change clock profile on an exception. */
  ldr r0, =0x40023800
  ldr r1,[r0,#8]
@@ -396,6 +416,12 @@ Early_Fault_UART:
  ldr r1,[r0,#0x34]
  tst r1,#0x80
  bne .Luart_done
+ change 0x40023830,0,1
+ ldr r0, =0x40023830
+ ldr r1,[r0]
+ tst r1,#1
+ beq .Luart_done
+ dsb
  ldr r0, =0x4002001c
  ldr r1,[r0]
  tst r1,#0x10000
@@ -422,9 +448,16 @@ Early_Fault_UART:
  dsb
  cmp r12,#70
  beq .Lfault_text
+ cmp r12,#69
+ beq .Llow_text
  uart_mark 66
  uart_mark 48
  uart_mark 0
+ b .Lnewline
+.Llow_text:
+ uart_mark 69
+ uart_mark 48
+ uart_mark 51
  b .Lnewline
 .Lfault_text:
  uart_mark 68
