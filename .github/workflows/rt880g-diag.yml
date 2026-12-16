@@ -1,0 +1,76 @@
+name: RT-880G diagnostic bench
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths:
+      - 'platforms/radtel-tr880g/**'
+      - 'triple/**'
+      - '.github/workflows/rt880g-diag.yml'
+permissions:
+  contents: read
+concurrency:
+  group: rt880g-diag-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rt880g:
+    name: RT-880G — DIAG-01 experimental bench
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned compiler
+        run: |
+          set -eu
+          f=arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz
+          curl --fail --location --retry 3 -o "$f" "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$f"
+          echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  $f" | sha256sum -c -
+          tar -xJf "$f" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${f%.tar.xz}/bin" >> "$GITHUB_PATH"
+      - name: RT880G diagnostic host core tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/test_core.c -o /tmp/rt880-diag-test
+          /tmp/rt880-diag-test
+          python3 -m py_compile platforms/radtel-tr880g/diagnostics/capture.py
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_events.c -o /tmp/rt880-diag-events
+          /tmp/rt880-diag-events
+          python3 platforms/radtel-tr880g/diagnostics/check_map.py
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/diag_stream.c platforms/radtel-tr880g/diagnostics/test_stream.c -o /tmp/rt880-diag-stream
+          /tmp/rt880-diag-stream
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_learn.c platforms/radtel-tr880g/diagnostics/test_learn.c -o /tmp/rt880-diag-learn
+          /tmp/rt880-diag-learn
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_gsv.c platforms/radtel-tr880g/diagnostics/diag_ident.c platforms/radtel-tr880g/diagnostics/diag_probe.c platforms/radtel-tr880g/diagnostics/test_probe.c -o /tmp/rt880-diag-probe
+          /tmp/rt880-diag-probe
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_{core,events,stream,learn,gsv,ident,probe,app,ui}.c platforms/radtel-tr880g/diagnostics/test_app.c -o /tmp/rt880-diag-app
+          /tmp/rt880-diag-app
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_tft.c platforms/radtel-tr880g/diagnostics/test_tft.c -o /tmp/rt880-diag-tft
+          /tmp/rt880-diag-tft
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_guard.c platforms/radtel-tr880g/diagnostics/test_bsp_guard.c -o /tmp/rt880-bsp-guard
+          /tmp/rt880-bsp-guard
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_mmio.c -o /tmp/rt880-bsp-mmio
+          /tmp/rt880-bsp-mmio
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_uart.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_uart.c -o /tmp/rt880-bsp-uart
+          /tmp/rt880-bsp-uart
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_startup.c platforms/radtel-tr880g/diagnostics/bsp_guard.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_startup.c -o /tmp/rt880-bsp-startup
+          /tmp/rt880-bsp-startup
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_clock.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_clock.c -o /tmp/rt880-bsp-clock
+          /tmp/rt880-bsp-clock
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_rf.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_rf.c -o /tmp/rt880-bsp-rf
+          /tmp/rt880-bsp-rf
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_{core,events,stream,learn,gsv,ident,probe,app}.c platforms/radtel-tr880g/diagnostics/bsp_boot.c platforms/radtel-tr880g/diagnostics/test_bsp_boot.c -o /tmp/rt880-bsp-boot
+          /tmp/rt880-bsp-boot
+
+      - name: RT880G candidate TFT geometry tests
+        run: python3 platforms/radtel-tr880g/ui-layout.py
+      - name: RT880G navigation and survival host tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/navigation.c platforms/radtel-tr880g/survival.c platforms/radtel-tr880g/nav_test.c -lm -o /tmp/rt880-nav-test
+          /tmp/rt880-nav-test
+      - name: Compile core and link inert Cortex-M4 integration harness
+        run: python3 platforms/radtel-tr880g/build.py
+      - name: Build DIAG-01 and export bench transport image
+        run: python3 platforms/radtel-tr880g/diagnostics/build_target.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RT880G-DIAG01-BENCH-${{ github.sha }}
+          path: build/rt880g/
+          if-no-files-found: error
