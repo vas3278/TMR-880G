@@ -10,6 +10,8 @@ static unsigned lcd,keys,ptt_ok,adc,rf,raw_last=65535,raw_draw=65535;
 static uint32_t ticks,seq,stable,pending,seen,changed;
 static uint32_t last_counter,cycle_rem,ms,scan_at,beat_at,raw_at,draw_at;
 static uint32_t dirty;
+static uint32_t matrix_last,scan_error_at;
+static int scan_error_last;
 static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
 static int rf_gates(void){return bsp_mmio_check_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_check_low(&bsp_target_mmio,1,0x800)||bsp_mmio_check_low(&bsp_target_mmio,5,0x100);}
 static void delay(void *ctx,unsigned us){(void)ctx;for(unsigned n=0;n<us;n++)for(unsigned i=0;i<8;i++)__asm volatile("nop");}
@@ -64,10 +66,21 @@ int bsp_target_service(void){
  if(ms-scan_at>=10u){
   scan_at=ms;ticks++;
   uint16_t matrix=0;unsigned ptt=0,raw=65535;uint32_t mask=0;
-  if(keys&&!bsp_panel_scan(&matrix,&ptt)){
-   diag_app_key(&boot.app,matrix,ms);
-   for(unsigned i=0;i<16;i++)if(matrix&(1u<<i)){int k=diag_key((uint16_t)(1u<<i));if(k>=0)mask|=1u<<k;}
+  if(keys){
+   int e=bsp_panel_scan(&matrix,&ptt);
+   if(!e){
+    diag_app_key(&boot.app,matrix,ms);
+    matrix_last=0;
+    for(unsigned i=0;i<16;i++)if(matrix&(1u<<i)){int k=diag_key((uint16_t)(1u<<i));if(k>=0)matrix_last|=1u<<k;}
    }
+   if(e!=scan_error_last||(e&&ms-scan_error_at>=1000u)){
+    char s[96];int n=snprintf(s,sizeof s,"{\"event\":\"matrix_scan\",\"status\":%d,\"ms\":%lu}",e,(unsigned long)ms);
+    if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);
+    scan_error_at=ms;scan_error_last=e;
+   }
+   /* Preserve the last qualified matrix state if settling/stability fails. */
+   mask|=matrix_last;
+  }
   if(ptt_ok&&bsp_panel_ptt())mask|=1u<<16;
   if(adc&&!bsp_panel_adc(&raw)){
    if(raw>=1300&&raw<2000)mask|=1u<<17;

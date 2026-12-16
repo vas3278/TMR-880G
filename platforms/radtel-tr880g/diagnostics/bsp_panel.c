@@ -79,16 +79,50 @@ int bsp_panel_keys_init(void){
 }
 int bsp_panel_ptt_init(void){return setup(PB,6,0,1,0,1);}
 unsigned bsp_panel_ptt(void){return (~rd(PB+0x10)>>6)&1u;}
-int bsp_panel_scan(uint16_t *matrix,unsigned *ptt){
- *matrix=0;
- for(unsigned c=0;c<4;c++){
-  pin(PB,cols[c],0);
-  for(unsigned n=0;n<100;n++)__asm volatile("nop");
-  unsigned rows=(~rd(PC+0x10)>>10)&7u;
-  rows|=((~rd(PD+0x10)>>2)&1u)<<3;
-  *matrix|=(uint16_t)(rows<<(4*c));pin(PB,cols[c],1);
+/* HICK8 bench: at least 1600 core cycles (nominal 200 us) for each
+ * release/select phase. Loop overhead only lengthens the interval.
+ * All columns remain open drain; never drive a high level against a key. */
+#define KEY_SETTLE_CYCLES 1600u
+#ifdef BSP_PANEL_HOST_TEST
+extern void bsp_panel_test_settle(unsigned cycles);
+#endif
+static void key_settle(void){
+#ifdef BSP_PANEL_HOST_TEST
+ bsp_panel_test_settle(KEY_SETTLE_CYCLES);
+#else
+ for(unsigned n=0;n<KEY_SETTLE_CYCLES;n++)__asm volatile("nop");
+#endif
+}
+static unsigned key_rows_low(void){
+ unsigned rows=(~rd(PC+0x10)>>10)&7u;
+ return rows|(((~rd(PD+0x10)>>2)&1u)<<3);
+}
+static int key_release(void){
+ wr(PB+0x18,0x407u);key_settle();
+ /* A low row with all columns released is not a valid key observation. */
+ unsigned low=key_rows_low();return low?-(int)(0x100u|low):0;
+}
+static int key_pass(unsigned reverse,uint16_t *value){
+ uint16_t m=0;
+ for(unsigned i=0;i<4;i++){
+  unsigned c=reverse?3-i:i;
+  pin(PB,cols[c],0);key_settle();
+  m|=(uint16_t)(key_rows_low()<<(4*c));
+  int e=key_release();if(e)return e;
  }
- *ptt=bsp_panel_ptt();return 0;
+ *value=m;return 0;
+}
+int bsp_panel_scan(uint16_t *matrix,unsigned *ptt){
+ uint16_t a=0,b=0;
+ int e=key_release();
+ if(!e)e=key_pass(0,&a);
+ if(!e&&a)e=key_pass(1,&b);
+ if(!e&&a!=b)e=-512;
+ /* On error leave output matrix unchanged; caller must not fake release. */
+ wr(PB+0x18,0x407u);
+ *ptt=bsp_panel_ptt();
+ if(!e)*matrix=a;
+ return e;
 }
 static int wait_mask(uint32_t a,unsigned mask,unsigned value){
  for(unsigned n=0;n<50000;n++)if((rd(a)&mask)==value)return 0;

@@ -18,6 +18,7 @@ static struct {
  unsigned deny_d,deny_adc,deny_reset,hold_reset;
  uint16_t pressed;
  unsigned ptt,raw;
+ unsigned residual,settle_count,sticky_rows;
 } f;
 static uint32_t *reg(uint32_t a){
  if(a>=CRM&&a<CRM+256)return &f.crm[(a-CRM)/4];
@@ -30,7 +31,7 @@ static uint32_t read(void *ctx,uint32_t a){
  (void)ctx;
  if(a==PC+0x10||a==PD+0x10){
   static const unsigned cols[]={10,2,1,0};
-  uint32_t rows=15;
+  uint32_t rows=15u&~(f.residual|f.sticky_rows);
   for(unsigned i=0;i<4;i++)if(!(f.gpio[1][5]&(1u<<cols[i])))rows&=~((f.pressed>>(4*i))&15u);
   return a==PC+0x10?(rows&7u)<<10:((rows>>3)&1u)<<2;
  }
@@ -52,7 +53,13 @@ static void write(void *ctx,uint32_t a,uint32_t v){
  if(a>=PA&&a<PD+64){
   unsigned port=(a-PA)/1024,offset=(a-PA)%1024;
   assert(f.crm[0x30/4]&(1u<<port));
-  if(offset==0x18){f.gpio[port][5]|=v;return;}
+  if(offset==0x18){
+   if(port==1){
+    static const unsigned cols[]={10,2,1,0};
+    for(unsigned i=0;i<4;i++)if((v&(1u<<cols[i]))&&!(f.gpio[1][5]&(1u<<cols[i])))f.residual|=(f.pressed>>(4*i))&15u;
+   }
+   f.gpio[port][5]|=v;return;
+  }
   if(offset==0x28){f.gpio[port][5]&=~v;return;}
  }
  if(a>=ADC&&a<ADC+256){
@@ -66,6 +73,12 @@ static void write(void *ctx,uint32_t a,uint32_t v){
   if(a==ADC){f.adc[0]&=(v|0x40u);return;}
  }
  *reg(a)=v;
+}
+/* Model the observed board: releasing a selected column leaves its row LOW
+ * until a sufficient idle interval. Old immediate-next-column scan fails. */
+void bsp_panel_test_settle(unsigned cycles){
+ f.settle_count++;
+ if(cycles>=1600u)f.residual=0;
 }
 const bsp_mmio bsp_target_mmio={0,read,write};
 int bsp_watchdog_reload(const bsp_mmio *m){(void)m;return 0;}
@@ -89,8 +102,15 @@ int main(void){
   f.pressed=(uint16_t)(1u<<i);f.ptt=i&1u;
   assert(!bsp_panel_scan(&matrix,&ptt));
   assert(matrix==f.pressed&&ptt==f.ptt);
+  assert(f.settle_count>=17u*(i+1));
   assert((f.gpio[1][5]&0x407u)==0x407u);
  }
+ f.pressed=0;uint16_t matrix=123;unsigned ptt=0;
+ assert(!bsp_panel_scan(&matrix,&ptt)&&matrix==0);
+ f.sticky_rows=2;matrix=123;
+ assert(bsp_panel_scan(&matrix,&ptt)==-258&&matrix==123);
+ assert((f.gpio[1][5]&0x407u)==0x407u);
+ f.sticky_rows=0;
  assert(!bsp_panel_adc_init());
  assert(f.crm[0x44/4]==0x120&&f.crm[0x24/4]==0x40);
  assert(f.reset_asserts==1&&f.reset_releases==1);
@@ -103,5 +123,5 @@ int main(void){
  reset();f.deny_adc=1;assert(bsp_panel_adc_init()==-30);
  reset();f.deny_reset=1;assert(bsp_panel_adc_init()==-35);
  reset();f.hold_reset=1;assert(bsp_panel_adc_init()==-36);
- puts("PASS: actual panel GPIO/ADC clock gates, 16 matrix keys, PTT, ADC reset/convert, gate/reset failures");
+ puts("PASS: actual panel GPIO/ADC clock gates, 16 matrix keys with delayed release, sticky row rejection, PTT, ADC reset/convert, gate/reset failures");
 }
