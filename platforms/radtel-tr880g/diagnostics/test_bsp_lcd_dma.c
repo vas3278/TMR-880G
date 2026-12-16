@@ -48,12 +48,14 @@ static void launch(void){
  assert(!f.cs&&f.spi[1]==2&&f.dma[0x30/4]==0x91&&f.dma[0x34/4]==16&&f.dma[0x38/4]==SPI+0x0c);
 }
 int main(void){
- init();launch();
+ init();assert(!bsp_lcd_dma_divider(&d,4)&&f.spi[0]==0xc34c);assert(!bsp_lcd_dma_divider(&d,2));launch();
  assert(!bsp_lcd_dma_poll(&d,20)&&!f.cs);
  f.dma[0]=0x200;f.dma[0x34/4]=0;f.spi[2]=0x82;
  assert(!bsp_lcd_dma_poll(&d,21)&&!f.cs&&!(f.dma[0x30/4]&1)&&!f.spi[1]);
  assert(!bsp_lcd_dma_poll(&d,22)&&!f.cs);
  f.spi[2]=2;assert(bsp_lcd_dma_poll(&d,23)==1&&f.cs);
+ assert(!bsp_lcd_dma_suspend(&d)&&f.crm[0x10/4]==0x01400000&&f.crm[0x20/4]==0xc000);
+ assert(!bsp_lcd_dma_init(&d,&io));
  init();launch();f.dma[0]=0x800;
  assert(bsp_lcd_dma_poll(&d,25)==-14&&f.cs&&!f.spi[1]&&!(f.dma[0x30/4]&1));
  assert(bsp_lcd_dma_start(&d,(lcdq_rect){0,0,4,2},pixels,16,26)==-14);

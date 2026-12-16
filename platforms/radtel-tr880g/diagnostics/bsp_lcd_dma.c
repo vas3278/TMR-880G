@@ -105,3 +105,21 @@ int bsp_lcd_dma_poll(void *ctx,uint32_t now){
  }
  return fail(d,-16);
 }
+
+/* Only when queue empty, wire idle, and all owned DMA channels disabled. */
+int bsp_lcd_dma_suspend(bsp_lcd_dma *d){
+ if(!d->m||d->fault||d->state!=IDLE||(rd(d,SPI+8)&0x82u)!=2u||rd(d,SPI+4)&2u)return -1;
+ for(unsigned i=0;i<7;i++)if(rd(d,DMA+8+20*i)&1u)return -2;
+ wr(d,PA+0x18,1u<<15);wr(d,SPI,0);wr(d,SPI+4,0);
+ mod(d,CRM+0x20,SPI_GATE,SPI_GATE);mod(d,CRM+0x40,SPI_GATE,0);
+ mod(d,CRM+0x10,DMA_GATE,DMA_GATE);mod(d,CRM+0x30,DMA_GATE,0);
+ return ((rd(d,CRM+0x20)&SPI_GATE)!=SPI_GATE||(rd(d,CRM+0x40)&SPI_GATE)||
+         (rd(d,CRM+0x10)&DMA_GATE)!=DMA_GATE||(rd(d,CRM+0x30)&DMA_GATE))?-3:0;
+}
+int bsp_lcd_dma_divider(bsp_lcd_dma *d,unsigned div){
+ if(d->fault||d->state!=IDLE||(rd(d,SPI+8)&0x82u)!=2u||(rd(d,CH)&1u)||(rd(d,SPI+4)&2u))return -1;
+ if(div!=2&&div!=4)return -2;
+ uint32_t cfg=SPI_CFG|(div==4?8u:0);
+ wr(d,SPI,cfg&~0x40u);wr(d,SPI,cfg);
+ return rd(d,SPI)==cfg?0:-3;
+}

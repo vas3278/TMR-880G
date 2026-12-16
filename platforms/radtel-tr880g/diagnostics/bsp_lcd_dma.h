@@ -10,4 +10,6 @@ typedef struct {
 int bsp_lcd_dma_init(bsp_lcd_dma *,const bsp_mmio *);
 int bsp_lcd_dma_start(void *,lcdq_rect,const uint8_t *,size_t,uint32_t);
 int bsp_lcd_dma_poll(void *,uint32_t);
+int bsp_lcd_dma_suspend(bsp_lcd_dma *);
+int bsp_lcd_dma_divider(bsp_lcd_dma *,unsigned);
 #endif

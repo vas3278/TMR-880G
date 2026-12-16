@@ -38,7 +38,7 @@ static int setup(uint32_t p,unsigned n,unsigned mode,unsigned pull,unsigned od,i
 }
 static int wd(void){return bsp_watchdog_reload(&bsp_target_mmio);}
 static uint32_t panel_cycles_ms=8000u;
-int bsp_panel_set_clock(uint32_t hz){if(hz!=8000000u&&hz!=48000000u)return -1;panel_cycles_ms=hz/1000u;return 0;}
+int bsp_panel_set_clock(uint32_t hz){if(hz!=8000000u&&hz!=24000000u&&hz!=48000000u&&hz!=72000000u&&hz!=96000000u&&hz!=120000000u&&hz!=135000000u&&hz!=150000000u)return -1;panel_cycles_ms=hz/1000u;return 0;}
 static int pause_ms(unsigned ms){while(ms--){for(unsigned n=0;n<panel_cycles_ms;n++)__asm volatile("nop");if(wd())return -1;}return 0;}
 static void byte(uint8_t v){
  for(unsigned n=0;n<8;n++){pin(PB,3,0);pin(PB,5,(v&0x80)!=0);pin(PB,3,1);v<<=1;}
@@ -53,6 +53,17 @@ static int cmd(uint8_t c,const uint8_t *d,size_t n){return command(0,c,d,n);}
 static lcdq display;
 static bsp_lcd_dma transport;
 static void render_row(void *,unsigned,const uint8_t *,lcdq_rect,unsigned,uint8_t *);
+int bsp_panel_resume(unsigned spi_div){
+ int e=bsp_lcd_dma_init(&transport,&bsp_target_mmio);if(e)return -100+e;
+ e=bsp_lcd_dma_divider(&transport,spi_div);if(e)return -120+e;
+ lcdq_init(&display,(lcdq_bus){&transport,bsp_lcd_dma_start,bsp_lcd_dma_poll},render_row,0);
+ pin(PA,4,1);return 0;
+}
+int bsp_panel_suspend(void){
+ if(lcdq_pending(&display))return -1;
+ int e=bsp_lcd_dma_suspend(&transport);if(e)return e;
+ pin(PA,4,0);return 0;
+}
 int bsp_panel_init(void){
  if((rd(CRM+0x40)&0xc000u)||(rd(CRM+0x20)&0xc000u)!=0xc000u)return -1;
  if(setup(PA,15,1,0,0,1)||setup(PB,3,1,0,0,0)||setup(PB,5,1,0,0,0)||
@@ -65,9 +76,7 @@ int bsp_panel_init(void){
   0xc6,1,0x0f,0xd0,2,0xa4,0xa1,0x29,0};
  for(unsigned i=0;i<sizeof seq;){uint8_t c=seq[i++],n=seq[i++];if(cmd(c,seq+i,n))return -1;i+=n;}
  /* No blocking pixel transfer. Hand off to SPI3/DMA with CS high. */
- int e=bsp_lcd_dma_init(&transport,&bsp_target_mmio);if(e)return -100+e;
- lcdq_init(&display,(lcdq_bus){&transport,bsp_lcd_dma_start,bsp_lcd_dma_poll},render_row,0);
- pin(PA,4,1);return 0;
+ return bsp_panel_resume(2);
 }
 static const unsigned cols[]={10,2,1,0};
 int bsp_panel_keys_init(void){
@@ -259,6 +268,7 @@ static void paint_raw(uint8_t *out,lcdq_rect r,unsigned y,unsigned raw){
 }
 static void render_row(void *ctx,unsigned id,const uint8_t *bytes,lcdq_rect r,unsigned y,uint8_t *out){
  (void)ctx;panel_model m;memcpy(&m,bytes,sizeof m);
+ if(id==0&&m.reserved[0]==1){fill565(out,r.w,m.raw);return;}
  if(id>=1&&id<=20){unsigned k=id-1;paint(out,r,y,cell_rect(k),cell_bg(&m,k),labels[k]);return;}
  if(id==21){paint_raw(out,r,y,m.raw);return;}
  /* One initial full scene, composed row by row; no separate screen clear. */
@@ -268,7 +278,11 @@ static void render_row(void *ctx,unsigned id,const uint8_t *bytes,lcdq_rect r,un
   paint(out,r,y,(lcdq_rect){80,0,80,24},0x07e0,"");
   paint(out,r,y,(lcdq_rect){160,0,80,24},0x001f,"");
  }else if(y>=26&&y<58){
-  paint(out,r,y,(lcdq_rect){0,26,240,32},m.rf?0x0320:0x7800,m.rf?"RF READ OK TX OFF":"RF FAIL TX OFF");
+  if(m.reserved[0]==2){
+   char label[]="CPU 000 M";unsigned hz=m.raw;
+   label[6]=(char)('0'+hz%10);hz/=10;label[5]=(char)('0'+hz%10);hz/=10;label[4]=(char)('0'+hz%10);
+   paint(out,r,y,(lcdq_rect){0,26,240,32},0x0320,label);
+  }else paint(out,r,y,(lcdq_rect){0,26,240,32},m.rf?0x0320:0x7800,m.rf?"RF READ OK TX OFF":"RF FAIL TX OFF");
  }else if(y>=60&&y<270){
   unsigned first=4*((y-60)/42);
   for(unsigned k=first;k<first+4;k++)paint(out,r,y,cell_rect(k),cell_bg(&m,k),labels[k]);
@@ -291,4 +305,10 @@ int bsp_panel_raw(unsigned raw){
 int bsp_panel_service(uint32_t now){return lcdq_service(&display,now);}
 void bsp_panel_metrics(uint32_t *bytes,uint32_t *strips,unsigned *pending){
  *bytes=display.bytes;*strips=display.strips;*pending=lcdq_pending(&display);
+}
+
+int bsp_panel_bench(unsigned pattern,unsigned value){
+ if(pattern!=1&&pattern!=2)return -1;
+ panel_model m={.raw=(uint16_t)value,.rf=1,.keys=1,.adc=1,.reserved={(uint8_t)pattern,0,0}};
+ return lcdq_submit(&display,0,(lcdq_rect){0,0,240,320},&m,sizeof m);
 }

@@ -16,4 +16,7 @@ void bsp_panel_metrics(uint32_t *bytes,uint32_t *strips,unsigned *pending);
 int bsp_panel_key_step(uint32_t now_cycles,uint16_t *matrix);
 int bsp_panel_adc_step(uint32_t now_cycles,unsigned *raw);
 int bsp_panel_set_clock(uint32_t hz);
+int bsp_panel_resume(unsigned spi_div);
+int bsp_panel_suspend(void);
+int bsp_panel_bench(unsigned pattern,unsigned value);
 #endif

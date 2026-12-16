@@ -22,7 +22,17 @@ int main(void){
  assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_PRECONDITION&&!p.core&&!f.w);
  prepare(&f);wr(&f,0x40003010u,0x123);assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_WATCHDOG&&!f.feeds);
  wr(&f,0x40003010u,0xfff);f.stuck=1;assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_TIMEOUT&&!p.core);
- f.stuck=0;assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_OK&&p.core==48000000&&p.apb1==24000000&&p.apb2==48000000&&f.settles==1);
+ f.stuck=0;assert(bsp_clock_init(&m,settle,100,&p)==CLOCK_OK&&p.core==48000000&&p.apb1==24000000&&p.apb2==48000000&&f.settles==2);
  assert(rd(&f,0x40023820u)==0xc000);
+ static const uint32_t mhz[]={24,48,72,96,120,135,150};
+ for(unsigned i=0;i<sizeof mhz/sizeof mhz[0];i++){
+  uint32_t pll,apb;assert(!bsp_clock_plan(mhz[i]*1000000u,&p,&pll,&apb));
+  unsigned ns=(pll>>6)&511,ms=pll&15,fr=(pll>>16)&7;
+  uint32_t vco=8000000u/ms*ns;
+  assert(vco>=500000000&&vco<=1000000000&&vco/(2u<<fr)==p.core);
+  assert(!bsp_clock_select(&m,settle,100,p.core,&p));
+  assert(p.core==mhz[i]*1000000u&&p.apb1<=37500000u&&p.apb2==p.core);
+ }
+ uint32_t pll,apb;assert(bsp_clock_plan(151000000u,&p,&pll,&apb)<0);
  puts("PASS: clock prerequisites, watchdog window rejection, bounded timeout, nominal 48/24/48 profile");
 }

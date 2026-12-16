@@ -11,7 +11,7 @@ static uint32_t ticks,seq,stable,pending,seen,changed;
 static uint32_t last_counter,cycle_rem,cycle_total,ms,scan_at,beat_at,raw_at,draw_at;
 static unsigned adc_value=65535;
 static uint32_t core_hz=8000000u,cycles_per_ms=8000u;
-static uint32_t lcd_cpu_cycles;
+static uint32_t lcd_cpu_cycles,lcd_base_bytes,lcd_base_strips;
 static uint32_t dirty,lcd_peak_cycles,lcd_first_frame_ms;
 static uint32_t matrix_last,scan_error_at;
 static int scan_error_last;
@@ -47,24 +47,85 @@ static int uart_idle(void){
  }
  return -1;
 }
-static int fast_clock(void){
- stage("clock48_begin",0);
+static int fast_clock(uint32_t hz){
+ stage("clock_begin",(int)(hz/1000000u));
  if(uart_idle())return -1;
  /* Disable the transmitter only after TC; PA11 remains muxed. */
  bsp_target_mmio.write(0,0x4001140cu,0);boot.uart.ready=0;
  bsp_clock_profile cp;
- bsp_clock_result e=bsp_clock_init(&bsp_target_mmio,clock_settle,100000u,&cp);
+ bsp_clock_result e=bsp_clock_select(&bsp_target_mmio,clock_settle,100000u,hz,&cp);
  if(e!=CLOCK_OK){
   /* Restore UART only if the original HICK8 and APB2 profile are
      still positively identified. Never assume a partially switched clock. */
   if(!hick_ok())return -1;
   if(bsp_uart6_init(&boot.uart,&bsp_target_mmio,8000000u,115200u))return -1;
-  stage("clock48_fallback",-(int)e);return 0;
+  core_hz=8000000u;cycles_per_ms=8000u;stage("clock_fallback",-(int)e);return 1;
  }
- if(cp.core!=48000000u||cp.apb1!=24000000u||cp.apb2!=48000000u)return -1;
+ if(cp.core!=hz||cp.apb2!=hz)return -1;
  core_hz=cp.core;cycles_per_ms=core_hz/1000u;
  if(bsp_uart6_init(&boot.uart,&bsp_target_mmio,cp.apb2,115200u))return -1;
- stage("clock48_ready",0);return 0;
+ stage("clock_ready",(int)(hz/1000000u));return 0;
+}
+static unsigned bus_hz(void){
+ unsigned code=(bsp_target_mmio.read(0,0x40023808u)>>10)&7u;
+ return core_hz>>(code<4?0:code-3);
+}
+static unsigned spi_div(void){return bus_hz()>24000000u?4u:2u;}
+static uint32_t bench_check(uint32_t v){
+ /* Deterministic integer workload, independent reference result. */
+ return v*1664525u+1013904223u;
+}
+static int frame_bench(unsigned pattern,unsigned value){
+ uint32_t bytes,strips;unsigned pending_count;
+ bsp_panel_metrics(&bytes,&strips,&pending_count);
+ uint32_t base_bytes=bytes,base_strips=strips,elapsed=0,cpu=0,peak=0,loop_peak=0,loops=0;
+ uint32_t last=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
+ if(bsp_panel_bench(pattern,value))return -1;
+ uint32_t x=0x12345678u;
+ for(;;){
+  uint32_t start=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
+  uint32_t gap=(last-start)&0xffffffu;last=start;elapsed+=gap;if(gap>loop_peak)loop_peak=gap;
+  if(elapsed/core_hz>=8u||loops>=2000000u||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio))return -2;
+  for(unsigned i=0;i<16;i++)x=bench_check(x);
+  loops++;
+  bsp_uart6_drain(&boot.uart,&boot.app.log,8);
+  uint32_t begin=bsp_target_mmio.read(0,0xe000e018u)&0xffffffu;
+  int e=bsp_panel_service(elapsed/cycles_per_ms);
+  uint32_t cost=(begin-bsp_target_mmio.read(0,0xe000e018u))&0xffffffu;
+  cpu+=cost;if(cost>peak)peak=cost;
+  if(e)return e;
+  bsp_panel_metrics(&bytes,&strips,&pending_count);
+  if(!pending_count)break;
+ }
+ elapsed+=(last-(bsp_target_mmio.read(0,0xe000e018u)&0xffffffu))&0xffffffu;
+ /* Verify actual transfer counts and CPU arithmetic for every profile. */
+ uint32_t expect=0x12345678u,a=1664525u,k=1013904223u,n=loops*16u;
+ while(n){if(n&1u)expect=expect*a+k;k=k*(a+1u);a=a*a;n>>=1;}
+ if(x!=expect||bytes-base_bytes!=153600u||strips-base_strips!=80u)return -3;
+ char s[256];unsigned scale=core_hz/1000000u;
+ int len=snprintf(s,sizeof s,"{\"event\":\"clock_frame\",\"cpu_hz\":%lu,\"spi_hz\":%u,\"pattern\":%u,\"elapsed_us\":%lu,\"cpu_us\":%lu,\"slice_max_us\":%lu,\"loop_max_us\":%lu,\"loops\":%lu,\"bytes\":%lu,\"check\":%lu}",(unsigned long)core_hz,bus_hz()/spi_div(),pattern,(unsigned long)(elapsed/scale),(unsigned long)(cpu/scale),(unsigned long)(peak/scale),(unsigned long)(loop_peak/scale),(unsigned long)loops,(unsigned long)(bytes-base_bytes),(unsigned long)x);
+ if(len>0&&(size_t)len<sizeof s)diag_log_push(&boot.app.log,s,(size_t)len);
+ flush();return 0;
+}
+static int clock_sweep(void){
+ static const uint32_t hz[]={8000000u,24000000u,48000000u,72000000u,96000000u,120000000u,135000000u,150000000u};
+ if(bsp_panel_init())return -1;
+ bsp_target_mmio.write(0,0xe000e014u,0xffffffu);
+ bsp_target_mmio.write(0,0xe000e018u,0);bsp_target_mmio.write(0,0xe000e010u,5);
+ unsigned passed=0;
+ for(unsigned i=0;i<sizeof hz/sizeof hz[0];i++){
+  if(i){
+   if(bsp_panel_suspend())return -2;
+   int e=fast_clock(hz[i]);if(e<0)return -3;
+   if(bsp_panel_set_clock(core_hz)||bsp_panel_resume(spi_div()))return -4;
+   if(e>0)break;
+  }
+  int e=frame_bench(1,0x2104u);if(!e)e=frame_bench(2,core_hz/1000000u);
+  if(e){stage("clock_frame_fail",e);return -5;}
+  passed++;
+ }
+ stage("clock_sweep_passed",(int)passed);
+ return 0;
 }
 int bsp_target_boot(void){
  diag_app_init(&boot.app,0);
@@ -82,18 +143,19 @@ int bsp_target_boot(void){
     readback failed. Do not retry RF writes after turning on the backlight. */
  char id[160];int n=snprintf(id,sizeof id,"{\"event\":\"target_identity\",\"pid\":%lu,\"series\":%lu,\"flash_kib\":%lu,\"core_hz_nominal\":8000000}",(unsigned long)boot.identity.pid,(unsigned long)boot.identity.series,(unsigned long)boot.identity.flash_kib);
  if(n>0&&(size_t)n<sizeof id)diag_log_push(&boot.app.log,id,(size_t)n);
- if(rf&&fast_clock())return -1;
+ if(rf){e=clock_sweep();if(e){stage("clock_sweep_fail",e);return -1;}lcd=1;}
+ else {e=bsp_panel_init();lcd=e==0;}
  if(bsp_panel_set_clock(core_hz))return -1;
  stage("B07_panel_begin",0);
  unsigned apb1_code=(bsp_target_mmio.read(0,0x40023808u)>>10)&7u;
  unsigned apb1_hz=core_hz>>(apb1_code<4?0:apb1_code-3);
- char clock_info[128];int cn=snprintf(clock_info,sizeof clock_info,"{\"event\":\"lcd_clock\",\"hclk_hz\":%lu,\"pclk1_hz\":%u,\"spi_hz\":%u}",(unsigned long)core_hz,apb1_hz,apb1_hz/2u);
+ char clock_info[128];int cn=snprintf(clock_info,sizeof clock_info,"{\"event\":\"lcd_clock\",\"hclk_hz\":%lu,\"pclk1_hz\":%u,\"spi_hz\":%u}",(unsigned long)core_hz,apb1_hz,apb1_hz/spi_div());
  if(cn>0&&(size_t)cn<sizeof clock_info)diag_log_push(&boot.app.log,clock_info,(size_t)cn);
  e=bsp_panel_keys_init();keys=e==0;stage("keyboard",e);
  e=bsp_panel_ptt_init();ptt_ok=e==0;stage("ptt",e);
  e=bsp_panel_adc_init();adc=e==0;stage("side_adc",e);
- e=bsp_panel_init();lcd=e==0;stage("tft",e);
- if(lcd){e=bsp_panel_status(rf,keys,adc);if(e){lcd=0;stage("lcd_queue",e);}}
+ stage("tft",lcd?0:-1);
+ if(lcd){unsigned count;bsp_panel_metrics(&lcd_base_bytes,&lcd_base_strips,&count);e=bsp_panel_status(rf,keys,adc);if(e){lcd=0;stage("lcd_queue",e);}}
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);
  bsp_target_mmio.write(0,0xe000e018u,0);
  bsp_target_mmio.write(0,0xe000e010u,5);
@@ -167,7 +229,7 @@ int bsp_target_service(void){
   lcd_cpu_cycles+=elapsed;
   if(e){lcd=0;stage_record("lcd_dma_fault",e);}
   else if(!lcd_first_frame_ms){uint32_t bytes,strips;unsigned pending_count;bsp_panel_metrics(&bytes,&strips,&pending_count);
-   if(bytes>=153600u){lcd_first_frame_ms=ms?ms:1;char s[160];int n=snprintf(s,sizeof s,"{\"event\":\"lcd_first_frame\",\"ms\":%lu,\"bytes\":%lu,\"strips\":%lu,\"cpu_us\":%lu}",(unsigned long)lcd_first_frame_ms,(unsigned long)bytes,(unsigned long)strips,(unsigned long)(lcd_cpu_cycles/(core_hz/1000000u)));if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);}
+   if(bytes-lcd_base_bytes>=153600u){lcd_first_frame_ms=ms?ms:1;char s[160];int n=snprintf(s,sizeof s,"{\"event\":\"lcd_first_frame\",\"ms\":%lu,\"bytes\":%lu,\"strips\":%lu,\"cpu_us\":%lu}",(unsigned long)lcd_first_frame_ms,(unsigned long)(bytes-lcd_base_bytes),(unsigned long)(strips-lcd_base_strips),(unsigned long)(lcd_cpu_cycles/(core_hz/1000000u)));if(n>0&&(size_t)n<sizeof s)diag_log_push(&boot.app.log,s,(size_t)n);}
   }
  }
  diag_app_report_losses(&boot.app,ms);return 0;
