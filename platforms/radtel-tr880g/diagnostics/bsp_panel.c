@@ -11,9 +11,16 @@
 #define PD 0x40020c00u
 #define CRM 0x40023800u
 #define ADC 0x40012000u
+#ifdef BSP_PANEL_HOST_TEST
+static uint32_t rd(uint32_t a){return bsp_target_mmio.read(bsp_target_mmio.ctx,a);}
+static void wr(uint32_t a,uint32_t v){bsp_target_mmio.write(bsp_target_mmio.ctx,a,v);}
+#else
 static uint32_t rd(uint32_t a){return *(volatile uint32_t *)(uintptr_t)a;}
 static void wr(uint32_t a,uint32_t v){*(volatile uint32_t *)(uintptr_t)a=v;}
+#endif
+/* Replace only bits owned by mask. Use set_bits for clock/reset requests. */
 static void mod(uint32_t a,uint32_t mask,uint32_t v){wr(a,(rd(a)&~mask)|(v&mask));}
+static void set_bits(uint32_t a,uint32_t bits){mod(a,bits,bits);}
 static int unlocked(uint32_t p,unsigned n){uint32_t l=rd(p+0x1c);return !(l&0x10000u)||!(l&(1u<<n));}
 static void pin(uint32_t p,unsigned n,int high){wr(p+(high?0x18u:0x28u),1u<<n);}
 static int setup(uint32_t p,unsigned n,unsigned mode,unsigned pull,unsigned od,int high){
@@ -64,7 +71,7 @@ int bsp_panel_init(void){
 }
 static const unsigned cols[]={10,2,1,0};
 int bsp_panel_keys_init(void){
- mod(CRM+0x30,0,14);if((rd(CRM+0x30)&14)!=14)return -100;
+ set_bits(CRM+0x30,14u);if((rd(CRM+0x30)&14)!=14)return -100;
  /* Distinct negative codes identify pin and rejection reason. */
  for(unsigned i=0;i<4;i++){int e=setup(PB,cols[i],1,0,1,1);if(e)return -200-(int)(10*cols[i])+e;}
  for(unsigned i=10;i<=12;i++){int e=setup(PC,i,0,1,0,1);if(e)return -400-(int)(10*i)+e;}
@@ -89,10 +96,12 @@ static int wait_mask(uint32_t a,unsigned mask,unsigned value){
 }
 int bsp_panel_adc_init(void){
  int e=setup(PC,2,3,0,0,0);if(e)return -20+e;
- mod(CRM+0x44,0,1u<<8);if(!(rd(CRM+0x44)&(1u<<8)))return -30;
+ set_bits(CRM+0x44,1u<<8);if(!(rd(CRM+0x44)&(1u<<8)))return -30;
  mod(CRM+0xa0,1u<<15,0); /* ADC source HCLK */
- mod(CRM+0x24,0,1u<<8);(void)rd(CRM+0x24);
- mod(CRM+0x24,1u<<8,0);(void)rd(CRM+0x24);
+ set_bits(CRM+0x24,1u<<8);
+ if(!(rd(CRM+0x24)&(1u<<8)))return -35;
+ mod(CRM+0x24,1u<<8,0);
+ if(rd(CRM+0x24)&(1u<<8))return -36;
  mod(0x40012304u,(15u<<16)|(1u<<23),14u<<16); /* HCLK/16 */
  wr(ADC+8,0);wr(ADC+4,0);wr(ADC+0x0c,7u<<6);wr(ADC+0x2c,0);
  wr(ADC+0x30,0);wr(ADC+0x34,12);wr(ADC+0x80,0);

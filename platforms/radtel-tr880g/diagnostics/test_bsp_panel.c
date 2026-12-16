@@ -1,0 +1,107 @@
+/* Host regression of actual panel driver MMIO paths, not a second implementation. */
+#include "bsp_panel.h"
+#include "bsp_target.h"
+#include "bsp_clock.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#define CRM 0x40023800u
+#define PA 0x40020000u
+#define PB 0x40020400u
+#define PC 0x40020800u
+#define PD 0x40020c00u
+#define ADC 0x40012000u
+#define COM 0x40012304u
+static struct {
+ uint32_t crm[64],gpio[4][16],adc[64],common;
+ unsigned reset_asserts,reset_releases,conversions;
+ unsigned deny_d,deny_adc,deny_reset,hold_reset;
+ uint16_t pressed;
+ unsigned ptt,raw;
+} f;
+static uint32_t *reg(uint32_t a){
+ if(a>=CRM&&a<CRM+256)return &f.crm[(a-CRM)/4];
+ if(a>=PA&&a<PD+64){unsigned p=(a-PA)/1024,o=(a-PA)%1024;assert(p<4&&o<64);return &f.gpio[p][o/4];}
+ if(a>=ADC&&a<ADC+256)return &f.adc[(a-ADC)/4];
+ if(a==COM)return &f.common;
+ assert(!"unexpected register");return &f.common;
+}
+static uint32_t read(void *ctx,uint32_t a){
+ (void)ctx;
+ if(a==PC+0x10||a==PD+0x10){
+  static const unsigned cols[]={10,2,1,0};
+  uint32_t rows=15;
+  for(unsigned i=0;i<4;i++)if(!(f.gpio[1][5]&(1u<<cols[i])))rows&=~((f.pressed>>(4*i))&15u);
+  return a==PC+0x10?(rows&7u)<<10:((rows>>3)&1u)<<2;
+ }
+ if(a==PB+0x10)return f.ptt?0:1u<<6;
+ return *reg(a);
+}
+static void write(void *ctx,uint32_t a,uint32_t v){
+ (void)ctx;
+ if(a==CRM+0x30&&f.deny_d)v&=~8u;
+ if(a==CRM+0x44&&f.deny_adc)v&=~(1u<<8);
+ if(a==CRM+0x24){
+  unsigned old=(*reg(a)>>8)&1u;
+  if(f.deny_reset)v&=~(1u<<8);
+  if(old&&f.hold_reset)v|=1u<<8;
+  unsigned now=(v>>8)&1u;
+  if(!old&&now){f.reset_asserts++;memset(f.adc,0,sizeof f.adc);}
+  if(old&&!now)f.reset_releases++;
+ }
+ if(a>=PA&&a<PD+64){
+  unsigned port=(a-PA)/1024,offset=(a-PA)%1024;
+  assert(f.crm[0x30/4]&(1u<<port));
+  if(offset==0x18){f.gpio[port][5]|=v;return;}
+  if(offset==0x28){f.gpio[port][5]&=~v;return;}
+ }
+ if(a>=ADC&&a<ADC+256){
+  assert(f.crm[0x44/4]&(1u<<8));
+  assert(!(f.crm[0x24/4]&(1u<<8)));
+  if(a==ADC+8){
+   if(v==1){assert(f.adc[0xd0/4]==9);f.adc[0]|=0x40;}
+   if(v==9||v==5)v=1;
+   if(v==(1u|(1u<<30))){f.adc[0]|=2;f.adc[0x4c/4]=f.raw;f.conversions++;v=1;}
+  }
+  if(a==ADC){f.adc[0]&=(v|0x40u);return;}
+ }
+ *reg(a)=v;
+}
+const bsp_mmio bsp_target_mmio={0,read,write};
+int bsp_watchdog_reload(const bsp_mmio *m){(void)m;return 0;}
+static void reset(void){
+ memset(&f,0,sizeof f);
+ f.crm[0x30/4]=0x27; /* actual startup gate state, D disabled */
+ f.crm[0x44/4]=0x20; /* USART6 enabled, ADC disabled */
+ f.crm[0x24/4]=0x40; /* unrelated reset bit must survive */
+ f.crm[0xa0/4]=1u<<15;
+ f.common=0x800000;
+}
+int main(void){
+ reset();
+ assert(bsp_panel_keys_init()==0);
+ assert(f.crm[0x30/4]==0x2f);
+ assert((f.gpio[1][5]&0x407u)==0x407u);
+ assert((f.gpio[1][1]&0x407u)==0x407u);
+ assert(bsp_panel_ptt_init()==0);
+ for(unsigned i=0;i<16;i++){
+  uint16_t matrix=0;unsigned ptt=0;
+  f.pressed=(uint16_t)(1u<<i);f.ptt=i&1u;
+  assert(!bsp_panel_scan(&matrix,&ptt));
+  assert(matrix==f.pressed&&ptt==f.ptt);
+  assert((f.gpio[1][5]&0x407u)==0x407u);
+ }
+ assert(!bsp_panel_adc_init());
+ assert(f.crm[0x44/4]==0x120&&f.crm[0x24/4]==0x40);
+ assert(f.reset_asserts==1&&f.reset_releases==1);
+ assert(!(f.crm[0xa0/4]&(1u<<15)));
+ assert((f.common&0x8f0000u)==0xe0000u);
+ assert(f.adc[0xd0/4]==9&&f.adc[0x34/4]==12);
+ unsigned raw;f.raw=1732;assert(!bsp_panel_adc(&raw)&&raw==1732);
+ f.raw=4095;assert(!bsp_panel_adc(&raw)&&raw==4095&&f.conversions==2);
+ reset();f.deny_d=1;assert(bsp_panel_keys_init()==-100);
+ reset();f.deny_adc=1;assert(bsp_panel_adc_init()==-30);
+ reset();f.deny_reset=1;assert(bsp_panel_adc_init()==-35);
+ reset();f.hold_reset=1;assert(bsp_panel_adc_init()==-36);
+ puts("PASS: actual panel GPIO/ADC clock gates, 16 matrix keys, PTT, ADC reset/convert, gate/reset failures");
+}
