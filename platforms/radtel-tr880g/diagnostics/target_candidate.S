@@ -93,7 +93,43 @@
  subs r3,#1
  bne .Lrfwait\@
 .endm
+/* Reload only an inherited non-windowed watchdog with a known minimum
+ * period; never enable, unlock or change its configuration. */
+.macro early_wd
+ ldr r0, =0x40023840
+ ldr r1,[r0]
+ tst r1,#0x800
+ beq .Lwdind\@
+ ldr r0, =0x40002c00
+ ldr r1,[r0]
+ tst r1,#0x80
+ bne .Lwdskip\@
+.Lwdind\@:
+ ldr r0, =0x40003000
+ ldr r1,[r0,#12]
+ tst r1,#7
+ bne .Lwdskip\@
+ ldr r1,[r0,#16]
+ ubfx r1,r1,#0,#12
+ movw r2,#4095
+ cmp r1,r2
+ bne .Lwdskip\@
+ ldr r1,[r0,#4]
+ and r1,r1,#7
+ cmp r1,#6
+ bhi .Lwdskip\@
+ ldr r2,[r0,#8]
+ ubfx r2,r2,#0,#12
+ adds r2,#1
+ lsls r2,r2,r1
+ cmp r2,#1024
+ blo .Lwdskip\@
+ movw r1,#0xaaaa
+ str r1,[r0]
+.Lwdskip\@:
+.endm
 .macro rf_frame cs, cm, ck, km, data, dm, frame
+ early_wd
  ldr r4, =\cs
  ldr r5, =\ck
  ldr r6, =\data
@@ -208,6 +244,7 @@ Reset_Handler:
  bl Early_Low
  cmp r0,#0
  bne Fault_Handler
+ early_wd
  bl Early_HICK8
  cmp r0,#0
  bne Fault_Handler

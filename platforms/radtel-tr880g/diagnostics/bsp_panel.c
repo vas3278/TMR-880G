@@ -128,7 +128,7 @@ int bsp_panel_draw(unsigned cell,int down,int seen){
  return tile((cell%4)*60+1,60+(cell/4)*42,58,40,down?0x07e0:seen?0x03e0:0x2104,labels[cell]);
 }
 int bsp_panel_status(unsigned rf_ok,unsigned keys_ok,unsigned adc_ok){
- if(tile(0,26,240,32,rf_ok?0x0320:0x7800,rf_ok?"DIAG01 RF OFF":"DIAG01 RF FAIL"))return -1;
+ if(tile(0,26,240,32,rf_ok?0x0320:0x7800,rf_ok?"RF READ OK TX OFF":"RF FAIL TX OFF"))return -1;
  return tile(0,272,240,22,0x0010,keys_ok?(adc_ok?"KEYS ADC OK":"KEYS ADC FAIL"):"KEYS FAIL");
 }
 int bsp_panel_raw(unsigned raw){
