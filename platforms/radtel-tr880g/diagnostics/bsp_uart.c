@@ -9,6 +9,8 @@ int bsp_uart6_init(bsp_uart *u,const bsp_mmio *m,uint32_t pclk,uint32_t baud){
  u->ready=0;u->io=m;
  if(!m||!m->read||!m->write||!baud||!pclk)return -1;
  uint64_t div=((uint64_t)pclk+baud/2u)/baud;
+ /* Bench HICK8 at 115200: slightly slower divider after RX high-bit errors. */
+ if(pclk==8000000u&&baud==115200u)div=70;
  if(div<16||div>65535)return -1;
  uint64_t ideal=div*baud,err=ideal>pclk?ideal-pclk:pclk-ideal;
  if(err*100u>ideal*2u)return -1;

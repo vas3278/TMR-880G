@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 static bsp_boot boot;
-static unsigned lcd,keys,adc,rf,raw_last=65535,raw_draw=65535;
+static unsigned lcd,keys,ptt_ok,adc,rf,raw_last=65535,raw_draw=65535;
 static uint32_t ticks,seq,stable,pending,seen,changed;
 static uint32_t last_counter,cycle_rem,ms,scan_at,beat_at,raw_at,draw_at;
 static uint32_t dirty;
@@ -43,8 +43,9 @@ int bsp_target_boot(void){
  char id[160];int n=snprintf(id,sizeof id,"{\"event\":\"target_identity\",\"pid\":%lu,\"series\":%lu,\"flash_kib\":%lu,\"core_hz_nominal\":8000000}",(unsigned long)boot.identity.pid,(unsigned long)boot.identity.series,(unsigned long)boot.identity.flash_kib);
  if(n>0&&(size_t)n<sizeof id)diag_log_push(&boot.app.log,id,(size_t)n);
  stage("B07_panel_begin",0);
- keys=bsp_panel_keys_init()==0;stage("keyboard",keys?0:-1);
- adc=bsp_panel_adc_init()==0;stage("side_adc",adc?0:-1);
+ e=bsp_panel_keys_init();keys=e==0;stage("keyboard",e);
+ e=bsp_panel_ptt_init();ptt_ok=e==0;stage("ptt",e);
+ e=bsp_panel_adc_init();adc=e==0;stage("side_adc",e);
  lcd=bsp_panel_init()==0;stage("tft",lcd?0:-1);
  if(lcd){if(bsp_panel_status(rf,keys,adc))lcd=0;else dirty=0xfffffu;}
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);
@@ -66,8 +67,8 @@ int bsp_target_service(void){
   if(keys&&!bsp_panel_scan(&matrix,&ptt)){
    diag_app_key(&boot.app,matrix,ms);
    for(unsigned i=0;i<16;i++)if(matrix&(1u<<i)){int k=diag_key((uint16_t)(1u<<i));if(k>=0)mask|=1u<<k;}
-   if(ptt)mask|=1u<<16;
-  }
+   }
+  if(ptt_ok&&bsp_panel_ptt())mask|=1u<<16;
   if(adc&&!bsp_panel_adc(&raw)){
    if(raw>=1300&&raw<2000)mask|=1u<<17;
    if(raw>=2000&&raw<2850)mask|=1u<<18;

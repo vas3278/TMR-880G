@@ -411,7 +411,7 @@ Early_Fault_UART:
  ldr r2, =0x70000
  tst r1,r2
  bne .Luart_done
- movs r3,#69
+ movs r3,#70
 .Luart_config:
  ldr r1,[r0,#0x34]
  tst r1,#0x80

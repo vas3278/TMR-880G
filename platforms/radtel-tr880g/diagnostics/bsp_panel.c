@@ -19,10 +19,14 @@ static void pin(uint32_t p,unsigned n,int high){wr(p+(high?0x18u:0x28u),1u<<n);}
 static int setup(uint32_t p,unsigned n,unsigned mode,unsigned pull,unsigned od,int high){
  if(!unlocked(p,n))return -1;
  unsigned f=3u<<(2*n),mask=1u<<n;
- /* Preload latch before enabling output; do not touch unrelated GPIO. */
- pin(p,n,high);mod(p+4,mask,od?mask:0);
- mod(p+12,f,pull<<(2*n));mod(p+8,f,2u<<(2*n));mod(p,f,mode<<(2*n));
- return (rd(p)&f)==(mode<<(2*n))&&(rd(p+4)&mask)==(od?mask:0)&&(rd(p+12)&f)==(pull<<(2*n))?0:-1;
+ /* Input and analog modes do not need output-type/drive verification.
+    Release a column to input before changing its drive configuration. */
+ if(mode==1){mod(p,f,0);pin(p,n,high);mod(p+4,mask,od?mask:0);mod(p+8,f,2u<<(2*n));}
+ mod(p+12,f,pull<<(2*n));mod(p,f,mode<<(2*n));
+ if((rd(p)&f)!=(mode<<(2*n)))return -2;
+ if((rd(p+12)&f)!=(pull<<(2*n)))return -3;
+ if(mode==1&&(rd(p+4)&mask)!=(od?mask:0))return -4;
+ return 0;
 }
 static int wd(void){return bsp_watchdog_reload(&bsp_target_mmio);}
 static int pause_ms(unsigned ms){while(ms--){for(unsigned n=0;n<8000;n++)__asm volatile("nop");if(wd())return -1;}return 0;}
@@ -49,7 +53,7 @@ int bsp_panel_init(void){
  if(pause_ms(5))return -1;
  pin(PC,14,0);if(pause_ms(20))return -1;pin(PC,14,1);if(pause_ms(120))return -1;
  if(cmd(0x11,0,0)||pause_ms(120))return -1;
- static const uint8_t seq[]={0x36,1,0xa8,0x3a,1,0x05,0xb2,5,0x0c,0x0c,0,0x33,0x33,
+ static const uint8_t seq[]={0x36,1,0x08,0x3a,1,0x05,0xb2,5,0x0c,0x0c,0,0x33,0x33,
   0xb7,1,0x35,0xbb,1,0x2b,0xc0,1,0x2c,0xc2,1,1,0xc3,1,0x23,0xc4,1,0x20,
   0xc6,1,0x0f,0xd0,2,0xa4,0xa1,0x29,0};
  for(unsigned i=0;i<sizeof seq;){uint8_t c=seq[i++],n=seq[i++];if(cmd(c,seq+i,n))return -1;i+=n;}
@@ -60,12 +64,14 @@ int bsp_panel_init(void){
 }
 static const unsigned cols[]={10,2,1,0};
 int bsp_panel_keys_init(void){
- mod(CRM+0x30,0,8);if(!(rd(CRM+0x30)&8))return -1;
- /* Open-drain inactive columns, so two simultaneous keys cannot short outputs. */
- for(unsigned i=0;i<4;i++)if(setup(PB,cols[i],1,0,1,1))return -1;
- for(unsigned i=10;i<=12;i++)if(setup(PC,i,0,1,0,1))return -1;
- return setup(PD,2,0,1,0,1)||setup(PB,6,0,1,0,1)?-1:0;
+ mod(CRM+0x30,0,14);if((rd(CRM+0x30)&14)!=14)return -100;
+ /* Distinct negative codes identify pin and rejection reason. */
+ for(unsigned i=0;i<4;i++){int e=setup(PB,cols[i],1,0,1,1);if(e)return -200-(int)(10*cols[i])+e;}
+ for(unsigned i=10;i<=12;i++){int e=setup(PC,i,0,1,0,1);if(e)return -400-(int)(10*i)+e;}
+ int e=setup(PD,2,0,1,0,1);return e?-600-20+e:0;
 }
+int bsp_panel_ptt_init(void){return setup(PB,6,0,1,0,1);}
+unsigned bsp_panel_ptt(void){return (~rd(PB+0x10)>>6)&1u;}
 int bsp_panel_scan(uint16_t *matrix,unsigned *ptt){
  *matrix=0;
  for(unsigned c=0;c<4;c++){
@@ -75,29 +81,37 @@ int bsp_panel_scan(uint16_t *matrix,unsigned *ptt){
   rows|=((~rd(PD+0x10)>>2)&1u)<<3;
   *matrix|=(uint16_t)(rows<<(4*c));pin(PB,cols[c],1);
  }
- *ptt=(~rd(PB+0x10)>>6)&1u;return 0;
+ *ptt=bsp_panel_ptt();return 0;
 }
 static int wait_mask(uint32_t a,unsigned mask,unsigned value){
  for(unsigned n=0;n<50000;n++)if((rd(a)&mask)==value)return 0;
  return -1;
 }
 int bsp_panel_adc_init(void){
- if(setup(PC,2,3,0,0,0))return -1;
- mod(CRM+0x44,0,1u<<8);if(!(rd(CRM+0x44)&(1u<<8)))return -1;
- mod(CRM+0x24,0,1u<<8);mod(CRM+0x24,1u<<8,0);
- mod(0x40012304u,15u<<16,14u<<16); /* HCLK/16; SDK encoding */
- wr(ADC+4,0);wr(ADC+8,1);if(wait_mask(ADC,0x40,0x40))return -1;
- mod(ADC+8,0,8);if(wait_mask(ADC+8,8,0))return -1;
- mod(ADC+8,0,4);if(wait_mask(ADC+8,4,0))return -1;
- mod(ADC+0x0c,7u<<6,4u<<6);wr(ADC+0x2c,0);wr(ADC+0x34,12);return 0;
+ int e=setup(PC,2,3,0,0,0);if(e)return -20+e;
+ mod(CRM+0x44,0,1u<<8);if(!(rd(CRM+0x44)&(1u<<8)))return -30;
+ mod(CRM+0xa0,1u<<15,0); /* ADC source HCLK */
+ mod(CRM+0x24,0,1u<<8);(void)rd(CRM+0x24);
+ mod(CRM+0x24,1u<<8,0);(void)rd(CRM+0x24);
+ mod(0x40012304u,(15u<<16)|(1u<<23),14u<<16); /* HCLK/16 */
+ wr(ADC+8,0);wr(ADC+4,0);wr(ADC+0x0c,7u<<6);wr(ADC+0x2c,0);
+ wr(ADC+0x30,0);wr(ADC+0x34,12);wr(ADC+0x80,0);
+ wr(ADC+0xd0,9); /* Mandatory SDK adc_base_config MISC=9 */
+ if(rd(ADC+0xd0)!=9)return -31;
+ wr(ADC,~0x3fu);wr(ADC+8,1);
+ if(wait_mask(ADC,0x40,0x40)){wr(ADC+8,0);return -32;}
+ wr(ADC+8,9);if(wait_mask(ADC+8,8,0)){wr(ADC+8,0);return -33;}
+ wr(ADC+8,5);if(wait_mask(ADC+8,4,0)){wr(ADC+8,0);return -34;}
+ return 0;
 }
 int bsp_panel_adc(unsigned *raw){
- (void)rd(ADC+0x4c);wr(ADC,0);
- mod(ADC+8,0,1u<<30);
- if(wait_mask(ADC,2,2))return -1;
- *raw=rd(ADC+0x4c)&4095u;return 0;
+ if(rd(ADC+8)!=1||rd(ADC+0x34)!=12)return -1;
+ wr(ADC,~0x3fu);wr(ADC+8,1u|(1u<<30));
+ if(wait_mask(ADC,2,2)){wr(ADC+8,0);return -2;}
+ if(rd(ADC)&32u){wr(ADC+8,0);return -3;}
+ *raw=rd(ADC+0x4c);if(*raw>4095u||rd(ADC+8)!=1){wr(ADC+8,0);return -4;}return 0;
 }
-/* Compact 5x7 glyphs as rows; renderer streams logical Y first (MADCTL MV). */
+/* Compact 5x7 glyphs as rows; renderer streams rows, X first (portrait MADCTL 08). */
 static unsigned glyph(char c,unsigned y){
  static const uint8_t dig[10][7]={{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
  static const char letters[]="ABCD EFGHIKLMNOPRSTUWXY";
@@ -113,7 +127,7 @@ static int tile(unsigned x,unsigned y,unsigned w,unsigned h,uint16_t bg,const ch
  unsigned start=w>len*12?(w-len*12)/2:0,top=h>14?(h-14)/2:0;
  if(diag_tft_window(command,0,x,y,w,h))return -1;
  uint8_t buf[128];unsigned used=0;
- for(unsigned xx=0;xx<w;xx++)for(unsigned yy=0;yy<h;yy++){
+ for(unsigned yy=0;yy<h;yy++)for(unsigned xx=0;xx<w;xx++){
   uint16_t color=bg;
   if(xx>=start&&yy>=top&&yy<top+14){unsigned a=(xx-start)/12,b=(xx-start)%12;
    if(a<len&&b<10&&(glyph(label[a],(yy-top)/2)&(16u>>(b/2))))color=0xffff;}

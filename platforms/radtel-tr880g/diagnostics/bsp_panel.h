@@ -3,6 +3,8 @@
 #include "diag_app.h"
 int bsp_panel_init(void);
 int bsp_panel_keys_init(void);
+int bsp_panel_ptt_init(void);
+unsigned bsp_panel_ptt(void);
 int bsp_panel_adc_init(void);
 int bsp_panel_scan(uint16_t *matrix,unsigned *ptt);
 int bsp_panel_adc(unsigned *raw);
