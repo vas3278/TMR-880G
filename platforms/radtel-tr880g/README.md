@@ -36,3 +36,6 @@ Decoded GPS/AIS input API only: 48 target records, automatic 970/972/974 emergen
 - [TMR V3 alignment](UI-TMR-V3-RU.md)
 - [AIS permanent two-target panel, list and monitor](UI-AIS-RU.md)
 - `python3 platforms/radtel-tr880g/ui-layout.py` — host geometry audit only.
+
+## Functional TMR bench (development)
+`build_tmr.py` links the unmodified Triple core into a separate executable bench image, using proven startup, 150 MHz (HICK fallback), SPI3/DMA, keypad, side ADC and GPS. Native ALL/DETAIL and compatibility core menu pages, fixed dirty zones. Initial channels M16/R22/VFO145.620. Primary A RX experimental, 64–600 MHz exclusive lower edge, related 1.16 RX route/register evidence; no factory correction or RSSI calibration, no CSS hardware adapter yet, no calibrated audio level. No B RX/TX, PA/TX denied, no NOR writes; channel/settings edits RAM-only. Shared scheduler synchronous bounded RF bus calls need real latency measurement, not guaranteed 1 ms. Not a release or hardware-qualified firmware. See `tmr_radio.c`, `tmr_target.c`, `tmr_ui.c`.

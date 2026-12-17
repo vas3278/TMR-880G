@@ -117,13 +117,13 @@ int bsp_target_boot(void){
  if(!lcd||!keys||!ptt_ok||!adc)return -1;
  TRIPLE_InitOnce();
  /* Keep all original semantics; default marine 16, river 22,
-    direct/aviation initialized by the shared core, not local channel tables. */
+    direct 145.620 MHz using shared core API, no local channel tables. */
  gTriple.selected=0;
  (void)tr_channel_select(&gTriple,16);
  gTriple.selected=1;gTriple.slot[1].mode=TR_RIVER;
  (void)tr_channel_select(&gTriple,22);
- gTriple.selected=2;gTriple.slot[2].mode=TR_AVIA;
- (void)tr_channel_select(&gTriple,1);
+ gTriple.selected=2;
+ (void)tr_direct_commit(&gTriple,145620000u);
  gTriple.selected=0;
  gTriple.language=1; /* Existing core language setting; native labels temporary. */
  gTriple.diag_mode=TR_DIAG_OFF;
@@ -134,7 +134,7 @@ int bsp_target_boot(void){
  last_counter=counter();timed=true;tr_loop_init(&loop,0);
  tr_runtime_view(&runtime,&gTriple,0,0,&view);
  if(rt_tmr_ui_update(&ui,&view,false))return -1;
- boot.ready=1;stage("TMR_READY_TX_INHIBITED",0);return 0;
+ stage("TMR_READY_TX_INHIBITED",0);last_counter=counter();boot.ready=1;return 0;
 }
 int bsp_target_service(void){
  if(!boot.ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio))return -1;

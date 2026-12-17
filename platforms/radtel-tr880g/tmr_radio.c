@@ -24,11 +24,11 @@ static void mute(void *ctx,bool on){
 static bool tune(void *ctx,uint32_t hz,TrMod mod){
  RtTmrRadio *r=ctx;
  if(r->fault)return false;
- if(hz<=64000000u||hz>600000000u||hz%10u||mod>TR_AM){rt_tmr_radio_off(r);return false;}
+ if(hz<=64000000u||hz>600000000u||hz%10u||mod>TR_AM){if(r->tuned)rt_tmr_radio_off(r);return false;}
  if(r->tuned&&r->hz==hz&&r->mod==mod)return true;
  rt_tmr_radio_off(r);if(r->fault)return false;
  static const uint16_t init[][2]={{0x13,0x03be},{0x12,0x037b},{0x11,0x027b},{0x10,0x007a},{0x14,0x0019},{0x49,0x2a38},{0x7b,0x8420}};
- for(unsigned i=0;i<sizeof init/sizeof init[0];i++)if(!put(r,init[i][0],init[i][1]))return fail(r);
+ if(!r->tunes)for(unsigned i=0;i<sizeof init/sizeof init[0];i++)if(!put(r,init[i][0],init[i][1]))return fail(r);
  uint32_t f=hz/10u;uint16_t route=hz<260000000u?0x10:0x20;
  if(bsp_rf_rx_route(r->rf)||!put(r,0x43,mod==TR_FMW?0x4048:0x3028)||
     !put(r,0x38,(uint16_t)f)||!put(r,0x39,(uint16_t)(f>>16))||!put(r,0x51,0)||
