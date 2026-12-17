@@ -10,7 +10,7 @@ int main(int argc,char **argv){
  rt_tmr_ais_enter(&a);rt_tmr_ais_step(&a,&io,0);assert(tunes==1&&hz==161975000&&!a.capture);
  rt_tmr_ais_step(&a,&io,1);rt_tmr_ais_step(&a,&io,13);assert(a.capture&&starts==1);
  uint16_t samples[256];for(unsigned i=0;i<256;i++)samples[i]=2048;
- rt_tmr_ais_block(&a,samples,256,14);assert(a.samples==256&&a.min==2048&&a.max==2048&&!a.frames[0]);
+ rt_tmr_ais_block(&a,samples,256,14);assert(a.samples==256&&a.stat_min==2048&&a.stat_max==2048&&!a.stats_valid&&!a.frames[0]);
  rt_tmr_ais_gap(&a);assert(a.gaps==1&&!a.demod.samples);
  rt_tmr_ais_mode(&a,RT_AIS_CH2);rt_tmr_ais_step(&a,&io,15);
  assert(tunes==2&&hz==162025000&&!a.capture);
@@ -18,7 +18,19 @@ int main(int argc,char **argv){
  rt_tmr_ais_block(&a,samples,256,29);rt_tmr_ais_step(&a,&io,130);assert(a.fault&&!a.capture);
  rt_tmr_ais_leave(&a,&io);assert(a.schedule.phase==RT_AIS_STOP&&pauses>=3);
  rt_tmr_ais_enter(&a);assert(!a.fault&&a.config.mode==RT_AIS_CH1);
- puts("PASS: primary AIS executor fixed A/B, tune acknowledgement, settle, ADC gap and capture timeout");
+ /* Profile changes pause, retune, restart capture and discard old statistics. */
+ rt_tmr_ais_step(&a,&io,140);rt_tmr_ais_step(&a,&io,141);rt_tmr_ais_step(&a,&io,153);
+ assert(a.capture&&a.profile==RT_AIS_DISC);
+ rt_tmr_ais_profile(&a,&io,RT_AIS_VOICE);assert(!a.capture&&!a.stats_valid&&a.schedule.phase==RT_AIS_STOP);
+ rt_tmr_ais_step(&a,&io,154);rt_tmr_ais_step(&a,&io,155);rt_tmr_ais_step(&a,&io,167);
+ assert(a.capture&&a.profile==RT_AIS_VOICE);
+ for(unsigned i=0;i<256;i++)samples[i]=(i&1)?2148:1948;
+ for(unsigned ms=168;ms<=1173;ms+=5){rt_tmr_ais_block(&a,samples,256,ms);rt_tmr_ais_step(&a,&io,ms);}
+ assert(a.stats_valid&&a.min==1948&&a.max==2148&&a.rms==100&&!a.frames[0]);
+ rt_tmr_ais_profile(&a,&io,RT_AIS_RAW);assert(!a.capture&&!a.stats_valid);
+ rt_tmr_ais_profile(&a,&io,RT_AIS_DISC);assert(a.profile==RT_AIS_DISC);
+ rt_tmr_ais_enter(&a);
+ puts("PASS: primary AIS profiles, RF retune, AC RMS, fixed A/B, settle, ADC gap and capture timeout");
  if(argc==2){
   FILE *in=fopen(argv[1],"rb");assert(in);
   rt_tmr_ais_step(&a,&io,200);rt_tmr_ais_step(&a,&io,201);rt_tmr_ais_step(&a,&io,213);

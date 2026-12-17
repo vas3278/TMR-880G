@@ -20,6 +20,7 @@ int bsp_rf_tx_read(bsp_rf *,uint8_t,uint16_t *);
 int bsp_rf_tx_shutdown(bsp_rf *);
 typedef struct {uint16_t filters,compander;bool saved;} bsp_rf_ais_state;
 int bsp_rf_ais_begin(bsp_rf *,bsp_rf_ais_state *);
-int bsp_rf_ais_config(bsp_rf *,const bsp_rf_ais_state *);
+/* 0=voice, 1=RX filter bypass, 2=bypass+DISC; PA remains off. */
+int bsp_rf_ais_config(bsp_rf *,const bsp_rf_ais_state *,unsigned profile);
 int bsp_rf_ais_end(bsp_rf *,bsp_rf_ais_state *);
 #endif

@@ -168,14 +168,20 @@ int bsp_rf_ais_begin(bsp_rf *r,bsp_rf_ais_state *s){
     s->filters==0xffffu||s->compander==0xffffu)return -1;
  s->saved=true;return 0;
 }
-int bsp_rf_ais_config(bsp_rf *r,const bsp_rf_ais_state *s){
- if(!s||!s->saved||bsp_rf_rx_guard(r))return -1;
+int bsp_rf_ais_config(bsp_rf *r,const bsp_rf_ais_state *s,unsigned profile){
+ if(!s||!s->saved||profile>2u||bsp_rf_rx_guard(r))return -1;
  uint16_t pa,link,gate,a,b,c;
  if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||read_word(r,0,0x33,&gate)||
     pa!=0x007f||link!=0xbff1u||gate!=0x10u)return -1;
- write_a(r,0x2b,s->filters|0x0700u);write_a(r,0x31,s->compander&~8u);write_a(r,0x30,0xbef1u);
+ uint16_t filters=profile?(uint16_t)(s->filters|0x0700u):s->filters;
+ uint16_t comp=profile?(uint16_t)(s->compander&~8u):s->compander;
+ uint16_t ctrl=profile==2u?0xbef1u:0xbff1u;
+ write_a(r,0x2b,filters);write_a(r,0x31,comp);write_a(r,0x30,ctrl);
  if(read_word(r,0,0x2b,&a)||read_word(r,0,0x31,&b)||read_word(r,0,0x30,&c))return -1;
- return a!=(s->filters|0x0700u)||b!=(s->compander&~8u)||c!=0xbef1u?-1:0;
+ if(a!=filters||b!=comp||c!=ctrl)return -1;
+ /* PC4/PC5 already verified LOW by RX guard (A source); PF8 opens
+    the SAME audio path as ordinary TMR. Never enable the secondary PA. */
+ return bsp_rf_rx_audio(r,true);
 }
 int bsp_rf_ais_end(bsp_rf *r,bsp_rf_ais_state *s){
  if(!s||!s->saved)return 0;

@@ -18,14 +18,29 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Restore pinned compiler archive
+        id: arm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz
+          key: arm-gnu-14.2.rel1-linux-x64-62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823
       - name: Install pinned compiler
         run: |
           set -eu
           f=arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz
-          curl --fail --location --retry 3 -o "$f" "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$f"
+          cd "$RUNNER_TEMP"
+          if [ ! -f "$f" ]; then
+            curl --fail --location --retry 3 -o "$f" "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$f"
+          fi
           echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  $f" | sha256sum -c -
           tar -xJf "$f" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/${f%.tar.xz}/bin" >> "$GITHUB_PATH"
+      - name: Save pinned compiler archive
+        if: steps.arm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz
+          key: ${{ steps.arm-cache.outputs.cache-primary-key }}
       - name: RT880G diagnostic host core tests
         run: |
           cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/test_core.c -o /tmp/rt880-diag-test

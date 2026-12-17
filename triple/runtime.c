@@ -3,6 +3,7 @@
 void tr_runtime_init(TrRuntime *r){memset(r,0,sizeof *r);tr_sched_init(&r->rx);tr_controls_init(&r->keys);r->monitor=-1;tr_ptt_init(&r->ptt);tr_ptt_input_init(&r->input);tr_tx_init(&r->tx);}
 void tr_runtime_view(TrRuntime *r,const TrState *s,uint32_t ms,unsigned battery,TrDisplayView *v){tr_display_view(v,s,r->q,ms,(r->rx.phase==TR_ACTIVE||r->rx.phase==TR_MONITOR||r->rx.phase==TR_ZERO)?r->rx.slot:-1,(r->tx.phase==TX_ACTIVE||r->tx.phase==TX_ROGER)?r->tx.owner:-1,battery);for(unsigned i=0;i<3;i++){/* RSSI display follows the latest RF sample independently of squelch. */
 if(r->rx.diag_seq[i]&&ms-r->rx.diag_ms[i]<3000u&&v->row[i].enabled){unsigned raw=r->rx.diag_raw[i].rssi;v->row[i].strength=raw>300u?100u:raw<=100u?0u:(raw-100u)/2u;
+ if(r->tx.phase==TX_RX&&r->rx.hz[i]==v->row[i].hz){v->row[i].rssi_raw=(uint16_t)raw;v->row[i].rssi_valid=true;}
  /* Provisional BK4819 conversion; independent of squelch scoring. */
  if(r->tx.phase==TX_RX&&raw>=95u&&raw<=214u&&r->rx.hz[i]==v->row[i].hz){v->row[i].dbm=(int16_t)tr_rssi_dbm(s->rssi_cal[tr_rssi_band(v->row[i].hz)],raw);v->row[i].dbm_valid=true;}}
 else v->row[i].strength=0;

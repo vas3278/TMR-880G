@@ -45,6 +45,13 @@ int main(void){
   assert(pixels[24+68*((i+1)%3)][4]!=0x07ff);
   v.station_control=true;fresh(&u,&v);assert(u.scene==(detail?3:1));assert(pixels[24+68*i][4]==0xffe0);key_marks(242);v.station_control=false;
  }
+ /* Raw level and estimated dBm have an independent detail zone;
+    disabled/stale levels still render placeholders in the same bounds. */
+ v.diagnostic=true;v.selected=0;v.row[0].rssi_valid=v.row[0].dbm_valid=true;
+ v.row[0].rssi_raw=160;v.row[0].dbm=-80;fresh(&u,&v);
+ assert(coverage[280][8]==1&&coverage[302][8]==1&&pixels[280][8]==0xffff&&pixels[302][8]==0xffff);
+ v.row[0].rssi_valid=v.row[0].dbm_valid=false;fresh(&u,&v);
+ assert(coverage[319][239]==1);
  v.diagnostic=false;
  unsigned cases=0;
  for(unsigned l=0;l<2;l++){v.language=l;
@@ -73,10 +80,10 @@ int main(void){
   v.channel_list=v.channel_delete=false;v.menu=0;v.submenu=0;v.edit=2;v.n=8;v.digits=33605000;fresh(&u,&v);assert(pixels[90][4]==0xffe0);v.edit=0;cases+=3;
  }
  static RtTmrAis a;
- memset(&u,0,sizeof u);a.capture=true;a.samples=48000;a.min=1000;a.max=3000;
+ memset(&u,0,sizeof u);a.capture=true;a.samples=48000;a.stats_valid=a.rssi_valid=true;a.min=1000;a.max=3000;a.rms=100;a.rssi=160;
  a.store.records[0].mmsi=123456789;strcpy(a.store.records[0].name,"TEST SHIP");
  assert(!rt_tmr_ui_ais(&u,&a,0)&&u.scene==4);
  assert(!rt_tmr_ui_tx_status(&u,false)); /* must not overlay AIS header */
- assert(coverage[0][4]==1&&coverage[150][4]==1);
+ assert(coverage[0][4]==1&&coverage[150][4]==1&&coverage[271][4]==1);
  printf("PASS: native TFT selection, 4-row DMA geometry, menu/editor states and coverage: %u cases\n",cases);
 }

@@ -39,6 +39,7 @@ static bsp_rf_ais_state ais_rf;
 static bool ais_mode,ais_adc,tmr_detail_before_ais;
 static TrKey mode_key=KNONE;
 static unsigned ais_first;
+static uint32_t ais_rssi_at;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
 static uint32_t key_good_us,key_error_log_us;
 static bool key_valid;
@@ -230,7 +231,8 @@ static bool ais_tune(void *ctx,uint32_t hz){
  if(hz!=161975000u&&hz!=162025000u)return false;
  /* Force a real voice-profile retune even when changing to the same frequency. */
  rt_tmr_radio_off(&radio);
- return !radio.fault&&rx.tune(rx.ctx,hz,TR_FMW)&&!bsp_rf_ais_config(&rf_bus,&ais_rf);
+ if(radio.fault||!rx.tune(rx.ctx,hz,TR_FMW)||bsp_rf_ais_config(&rf_bus,&ais_rf,(unsigned)ais.profile))return false;
+ radio.muted=false;return true;
 }
 static bool ais_capture(void *ctx){(void)ctx;return ais_adc&&!bsp_panel_ais_start();}
 static void ais_pause(void *ctx){(void)ctx;if(ais_adc)bsp_panel_ais_pause();}
@@ -240,7 +242,7 @@ static void enter_ais(void){
  tmr_detail_before_ais=runtime.keys.diagnostic;
  tr_runtime_init(&runtime);gTriple.tx_owner=-1;
  memset(&ptt_inputs,0,sizeof ptt_inputs);adc_pending=adc_sample_valid=false;
- rt_tmr_ais_enter(&ais);ais_mode=true;ais_first=0;
+ rt_tmr_ais_enter(&ais);ais_mode=true;ais_first=0;ais_rssi_at=0;
  if(radio.fault||transmitter.fault||bsp_rf_ais_begin(&rf_bus,&ais_rf)){ais.fault=true;ais.fault_code=1;return;}
  if(!adc||bsp_panel_ais_acquire(core_hz,bus_hz()*2u)){ais.fault=true;ais.fault_code=2;return;}
  ais_adc=true;adc=0;
@@ -259,8 +261,9 @@ static int ais_service(uint32_t start,TrKey click){
  if(click==K2)rt_tmr_ais_mode(&ais,RT_AIS_CH1);
  if(click==K3)rt_tmr_ais_mode(&ais,RT_AIS_CH2);
  if(click==K4)rt_tmr_ais_mode(&ais,RT_AIS_ALTERNATE);
+ if(click==K5)rt_tmr_ais_profile(&ais,&ais_io,(RtAisProfile)((ais.profile+1u)%3u));
  if(click==KUP&&ais_first)ais_first--;
- if(click==KDOWN){unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(ais.store.records[i].mmsi)count++;if(ais_first+4<count)ais_first++;}
+ if(click==KDOWN){unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(ais.store.records[i].mmsi)count++;if(ais_first+RT_AIS_VISIBLE_TARGETS<count)ais_first++;}
  if(ais.capture){
   uint16_t block[BSP_AIS_BLOCK];int n=bsp_panel_ais_read(block);
   if(n>0)rt_tmr_ais_block(&ais,block,BSP_AIS_BLOCK,loop.ms);
@@ -268,6 +271,12 @@ static int ais_service(uint32_t start,TrKey click){
   else if(n<0){ais.fault=true;ais.fault_code=6;ais_pause(0);ais.capture=false;}
  }
  rt_tmr_ais_step(&ais,&ais_io,loop.ms);
+ if(ais.capture&&(!ais.rssi_valid||loop.ms-ais_rssi_at>=100u)){
+  uint16_t raw;
+  ais_rssi_at=loop.ms;
+  if(!bsp_rf_rx_read(&rf_bus,0x67,&raw)&&raw!=0xffffu){ais.rssi=raw&511u;ais.rssi_valid=true;}
+  else {ais.rssi_valid=false;ais.fault=true;ais.fault_code=7;ais_pause(0);ais.capture=false;}
+ }
  if(ais.fault&&radio.tuned)rt_tmr_radio_off(&radio);
  if(gps_ok&&bsp_gps_poll(&gps,loop.ms))gps_ok=0;
  loop.raw=0;
@@ -348,8 +357,7 @@ int bsp_target_service(void){
  if(light!=lit){bsp_panel_light(light);lit=light;}
  if(lcd&&loop.ms-draw_at>=100u){
   draw_at=loop.ms;tr_runtime_view(&runtime,&gTriple,loop.ms,0,&view);
-  /* Provisional calibration must never be shown as measured dBm. */
-  for(unsigned i=0;i<3;i++)view.row[i].dbm_valid=false;
+  /* Native TFT marks the common conversion as provisional (~dBm). */
   if(rt_tmr_ui_update(&ui,&view,radio.fault,tx_available))lcd=0;
  }
  if(lcd&&bsp_panel_service(loop.ms))lcd=0;
