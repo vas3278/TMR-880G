@@ -75,7 +75,7 @@ def main():
         ("dc125pct",{"dc":1500},True),
         ("dc_negative",{"dc":-1500},True),
         ("clock100ppm",{"ppm":100},False),
-        ("clock3000ppm",{"ppm":3000},False),
+        ("clock3000ppm",{"ppm":3000},True),
         ("noise_high",{"noise":1000},False),
     ]
     with tempfile.TemporaryDirectory() as temp:

@@ -121,17 +121,28 @@ def simulate(truth,frames,mode,block=8):
     plan_at=-1
     actions=None
     since=0
+    last_heard=[-1,-1]
+    explore_target=None
+    explore_left=0
     per=Counter()
     while s<n:
         if mode=="auto":
-            if s>=H and (actions is None or s-plan_at>=225):
-                w,span=f.predict(s,min(H,n-s))
-                actions,_=plan(*w,cost=10,spans=span)
-                plan_at=s
-            switch=s>=H and actions[q][s-plan_at]==-1
-            # Explicit exploration if a channel has never been sampled.
-            if s>=H and f.heard[q^1]==0:
-                switch=True
+            # Reserve a complete exploration block, not just a tune request.
+            # Otherwise a stale plan may switch back before the first observation.
+            if s>=H and explore_target is None:
+                other=q^1
+                if last_heard[other]<0 or s-last_heard[other]>=2*H:
+                    explore_target=other
+                    explore_left=8
+                    actions=None
+            if explore_target is not None:
+                switch=q!=explore_target
+            else:
+                if s>=H and (actions is None or s-plan_at>=225):
+                    w,span=f.predict(s,min(H,n-s))
+                    actions,_=plan(*w,cost=10,spans=span)
+                    plan_at=s
+                switch=s>=H and actions[q][s-plan_at]==-1
         elif mode=="scan":
             switch=since>=block
         else:
@@ -142,6 +153,7 @@ def simulate(truth,frames,mode,block=8):
             since=0
             s+=1
             continue
+        before=s
         p=truth[q].get(s)
         if p is not None and p.span<=n-s:
             # Packet is indivisible. No scheduled switch until EOF.
@@ -157,6 +169,12 @@ def simulate(truth,frames,mode,block=8):
             f.observe(q,s,1)
             s+=1
             since+=1
+        last_heard[q]=s-1
+        if explore_target==q:
+            explore_left-=s-before
+            if explore_left<=0:
+                explore_target=None
+                actions=None
     return len(received),len(ids),tune,per[0],per[1]
 
 def oracle(truth,frames):
@@ -194,7 +212,10 @@ def tests():
     assert (0,456) in f.res and (0,123) not in f.res
     f.observe(1,1,1)
     assert f.observed[1][1]==1 and f.observed[1][2]==0
-    print("Causal simulator: arithmetic, indivisible block, normalized recurrence/cancellation, unknown/quiet/garbled OK")
+    truth=generate(42,3,.5,.5)
+    got,_,switch,ca,cb=simulate(truth,3,"auto")
+    assert ca>0 and cb>0 and got>H//4 and switch<2*H//2
+    print("Causal simulator: exploration progress under load, arithmetic, indivisible block, normalized recurrence/cancellation, unknown/quiet/garbled OK")
 
 def main():
     parser=argparse.ArgumentParser()
