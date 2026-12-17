@@ -17,4 +17,13 @@ static inline uint8_t rt_tmr_ptt_gate(RtTmrPttGate *g,uint8_t physical,bool avai
  g->tracking=false;
  return g->armed?physical:0;
 }
+/* PB6 is independent of PC2. A failed side ADC must never disable PB6.
+ * Each group needs its own qualified release; the shared core still owns
+ * first-PTT arbitration and prevents a handoff while another PTT is held. */
+typedef struct {RtTmrPttGate main,side;} RtTmrPttInputs;
+static inline uint8_t rt_tmr_ptt_inputs(RtTmrPttInputs *g,bool main_down,bool main_ok,uint8_t side,bool side_ok,uint32_t now_us){
+ uint8_t m=rt_tmr_ptt_gate(&g->main,main_down?1u:0u,main_ok,now_us);
+ uint8_t s=rt_tmr_ptt_gate(&g->side,side,side_ok&&(side==0||side==2||side==4),now_us);
+ return m|s;
+}
 #endif

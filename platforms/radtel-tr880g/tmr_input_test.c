@@ -6,7 +6,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct {TrState state;TrRuntime rt;TrLoop loop;RtTmrPttGate gate;uint32_t us;unsigned starts,stops,tunes;bool on;} Fixture;
+typedef struct {TrState state;TrRuntime rt;TrLoop loop;RtTmrPttGate gate;RtTmrPttInputs inputs;uint32_t us;unsigned starts,stops,tunes;bool on;} Fixture;
 static void mute(void *c,bool b){(void)c;(void)b;}
 static bool tune(void *c,uint32_t hz,TrMod m){Fixture *f=c;(void)hz;(void)m;f->tunes++;return true;}
 static bool sample(void *c,TrProbeSample *p){(void)c;*p=(TrProbeSample){.rssi=100,.noise=100,.glitch=100};return true;}
@@ -43,7 +43,36 @@ static void menu_test(uint8_t raw,bool available){
  assert(f.state.diag_mode==TR_DIAG_WINDOWS&&!f.rt.keys.menu_edit);
  assert(!f.starts);
 }
+static void tick_inputs(Fixture *f,bool main,bool main_ok,uint8_t side,bool side_ok,unsigned count){
+ TrRxIO rx={.ctx=f,.mute=mute,.tune=tune,.sample=sample};
+ TrTxIO tx={.ctx=f,.start=start,.active=active,.stop=stop};
+ for(unsigned i=0;i<count;i++){
+  f->us+=5000;tr_loop_clock(&f->loop,f->us);
+  uint8_t raw=rt_tmr_ptt_inputs(&f->inputs,main,main_ok,side,side_ok,f->us);
+  (void)tr_runtime_tick_tx(&f->rt,&f->state,&rx,&tx,f->us,f->loop.ms,KNONE,raw,false);
+ }
+}
+static void independent_ptt(void){
+ Fixture f;init(&f);
+ tick_inputs(&f,false,true,0xff,false,12);
+ tick_inputs(&f,true,true,0xff,false,12);assert(f.starts==1&&f.on);
+ tick_inputs(&f,true,true,0xff,true,12);assert(f.starts==1&&f.on);
+ tick_inputs(&f,false,true,0xff,false,12);assert(!f.on&&f.stops==1);
+ /* Recovery of ADC with a held side button must not start TX. */
+ tick_inputs(&f,false,true,2,true,30);assert(f.starts==1);
+ tick_inputs(&f,false,true,0,true,12);
+ /* Slot 1 is explicitly configured for this test. */
+ f.state.slot[1].mode=TR_MARINE;f.state.slot[1].profile[TR_MARINE]=f.state.slot[0].profile[TR_MARINE];
+ tick_inputs(&f,false,true,2,true,12);assert(f.starts==2&&f.on);
+ tick_inputs(&f,false,true,0xff,false,1);assert(!f.on&&f.stops==2);
+ tick_inputs(&f,false,true,2,true,30);assert(f.starts==2);
+ tick_inputs(&f,false,true,0,true,12);
+ tick_inputs(&f,true,true,0,true,12);assert(f.starts==3&&f.on);
+ tick_inputs(&f,false,true,0,true,12);assert(!f.on);
+ puts("PASS: PB6 TX independent of missing/stale/invalid side ADC; side fault stops only side TX");
+}
 int main(void){
+ independent_ptt();
  Fixture f;init(&f);TrPower old=f.state.power;
  tick(&f,KNONE,0,false,true,20);tick(&f,K6,0,false,true,12);tick(&f,KNONE,0,false,true,12);
  assert(f.rt.tx.phase==TX_FAULT&&f.state.power==old&&!f.tunes); /* old firmware defect reproduced */

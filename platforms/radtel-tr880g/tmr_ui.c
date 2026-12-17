@@ -80,7 +80,7 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
   }
  }
  memset(&m,0,sizeof m);m.bg=0x0010;m.fg=fault?0xf800:0xffff;
- snprintf(m.line1,sizeof m.line1,"%s",fault?"RF ERROR":v->tx>=0?"TX ACTIVE":tx_available?"TMR RX TX":"TX CAL LOCK");
+ snprintf(m.line1,sizeof m.line1,"%s",fault?"RF ERROR":v->tx>=0?"TX ACTIVE":tx_available?"TMR RX TX":"TX UNAVAILABLE");
  snprintf(m.line2,sizeof m.line2,"%s",menu?"M OK EXIT BACK":"RAM SETTINGS");
  return submit(5,(lcdq_rect){0,228,240,48},&m);
 }

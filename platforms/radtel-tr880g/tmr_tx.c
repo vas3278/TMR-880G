@@ -24,9 +24,12 @@ bool rt_tmr_tx_plan(const RtTmrCal *c,uint32_t hz,TrMod mod,TrPower power,RtTmrT
  static const uint16_t f3[]={0xe61c,0xdf22,0xd42d,0xcc35,0xfa02};
  static const uint16_t f300[][2]={{0x8bd7,0x3507},{0x8aed,0x35e1},{0x8a96,0x3606},{0x8908,0x3779},{0x8dde,0x335a},{0x8eb3,0x32ba},{0x8f88,0x3201}};
  unsigned j=c->data[8],k=c->data[9];
- if(j>6u||k>4u)return false; /* unknown tuning indices: fail closed */
+ /* Stock 1.16 uses these explicit default filter words for other indices.
+    They are filter coefficients, not a substitute for PA/deviation data. */
+ uint16_t a=j<=6u?f300[j][0]:0x8be3,b300=j<=6u?f300[j][1]:0x352d;
+ uint16_t f=k<=4u?f3[k]:0xf50b;
  *p=(RtTmrTxPlan){.code=(uint32_t)((int32_t)(hz/10u)+offset),.deviation=dev,.pa=(uint16_t)((pa<<10)|0xffu),
- .filter3k=f3[k],.filter300a=f300[j][0],.filter300b=f300[j][1],.gate=(uint8_t)gate};
+ .filter3k=f,.filter300a=a,.filter300b=b300,.gate=(uint8_t)gate};
  return true;
 }
 static bool put(RtTmrTx *t,uint8_t r,uint16_t v){return !bsp_rf_tx_write(t->radio->rf,r,v);}

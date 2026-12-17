@@ -21,6 +21,7 @@ int main(void){
  assert(rt_tmr_tx_plan(&cal,336050000,TR_FMW,TR_HIGH,&plan)&&plan.pa==0xa0ff);
  assert(rt_tmr_tx_plan(&cal,432975000,TR_FMW,TR_LOW,&plan)&&plan.gate==4);
  assert(!rt_tmr_tx_plan(&cal,121500000,TR_AM,TR_LOW,&plan)&&!rt_tmr_tx_plan(&cal,145620000,TR_AM,TR_LOW,&plan));
+ cal.data[8]=0xff;cal.data[9]=5;assert(rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_LOW,&plan)&&plan.filter3k==0xf50b&&plan.filter300a==0x8be3&&plan.filter300b==0x352d);seed(&cal);
  cal.data[0]=0;assert(!rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_LOW,&plan));seed(&cal);
  cal.data[32+32+4]=0;assert(!rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_LOW,&plan));seed(&cal);
  TrState s={0};s.slot[0].mode=TR_DIRECT;s.slot[0].direct_mod=TR_FMW;s.slot[0].profile[TR_DIRECT]=(TrProfile){156800000,156800000,true};s.mic_level=4;

@@ -32,7 +32,7 @@ static TrRxIO rx;
 static RtTmrCal cal;
 static RtTmrTx transmitter;
 static TrTxIO tx;
-static RtTmrPttGate ptt_gate;
+static RtTmrPttInputs ptt_inputs;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
 static uint16_t matrix;
 static unsigned adc_value=65535;
@@ -110,22 +110,29 @@ static unsigned spi_div(void){return bus_hz()>24000000u?4u:2u;}
 /* Read only the factory fields used by VHF/river/UHF. Two identical reads
  * per chunk; primary marker preferred, secondary only if primary invalid.
  * No synthetic default and no NOR writes. */
-static bool load_cal(void){
- uint8_t id[3],head[2],check[32];uint32_t base=0;
- if(bsp_nor_id(&bsp_target_mmio,delay,id)||id[0]!=0xef||id[1]!=0x40||id[2]!=0x16)return false;
- if(bsp_nor_read_cal(&bsp_target_mmio,delay,0,head,2))return false;
- if(head[0]!=0x9a)base=0x1000;
+static bool read_cal_copy(uint32_t base){
+ uint8_t check[32];
  for(unsigned i=0;i<RT_CAL_BYTES;i+=32u){
   unsigned n=RT_CAL_BYTES-i;if(n>32u)n=32u;
   if(bsp_nor_read_cal(&bsp_target_mmio,delay,base+i,cal.data+i,n)||
      bsp_nor_read_cal(&bsp_target_mmio,delay,base+i,check,n)||
      memcmp(cal.data+i,check,n)||bsp_watchdog_reload(&bsp_target_mmio))return false;
+  if(!i&&cal.data[0]!=0x9a)return false;
  }
- return cal.data[0]==0x9a;
+ return true;
+}
+static bool load_cal(void){
+ uint8_t id[3];
+ if(bsp_nor_id(&bsp_target_mmio,delay,id))return false;
+ /* JEDEC-compatible serial NOR; 03 read only, within the first 8 KiB.
+    Do not require a particular manufacturer or exact 4 MiB capacity.
+    Factory marker and double-read validation remain mandatory. */
+ if(!id[0]||id[0]==0xff||!id[1]||id[1]==0xff||id[2]<0x13||id[2]>0x19)return false;
+ return read_cal_copy(0)||read_cal_copy(0x1000);
 }
 int bsp_target_boot(void){
  if(!hick_ok()||bsp_uart6_init(&uart,&bsp_target_mmio,8000000,115200))return -1;
- stage("TMR_B06",0);
+ stage("TMR_B07",0);
  int e=bsp_target_prepare(&identity);stage("cpu",e);if(e)return -1;
  if(low()||bsp_watchdog_reload(&bsp_target_mmio))return -1;
  e=bsp_rf_prepare(&rf_bus,&bsp_target_mmio,delay);stage("rf_bus",e);
@@ -162,7 +169,7 @@ int bsp_target_boot(void){
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);bsp_target_mmio.write(0,0xe000e018u,0);bsp_target_mmio.write(0,0xe000e010u,5);
  last_counter=counter();timed=true;tr_loop_init(&loop,0);
  tr_runtime_view(&runtime,&gTriple,0,0,&view);
- if(rt_tmr_ui_update(&ui,&view,false,cal.valid&&ptt_ok&&adc))return -1;
+ if(rt_tmr_ui_update(&ui,&view,false,cal.valid&&(ptt_ok||adc)))return -1;
  stage("TMR_READY_RX_TX",cal.valid?0:-1);last_counter=counter();ready=1;return 0;
 }
 int bsp_target_service(void){
@@ -174,10 +181,13 @@ int bsp_target_service(void){
  else if(e<0)matrix=0; /* ambiguous scan cannot generate a key */
  if(adc){unsigned v;e=bsp_panel_adc_step(cycle_total,&v);if(e>0){adc_value=v;adc_sample_us=start;}
   else if(e<0){adc=0;adc_value=65535;}}
- bool tx_available=cal.valid&&ptt_ok&&adc&&!transmitter.fault&&!radio.fault;
- uint8_t physical=ptt_ok?rt_tmr_ptt(bsp_panel_ptt(),adc_value):0xff;
- if(!adc||start-adc_sample_us>5000u)physical=0xff;
- uint8_t raw=rt_tmr_ptt_gate(&ptt_gate,physical,tx_available,start);
+ bool side_ok=adc&&start-adc_sample_us<=5000u;
+ uint8_t side=side_ok?rt_tmr_ptt(0,adc_value):0xff;
+ bool tx_available=cal.valid&&(ptt_ok||side_ok)&&!transmitter.fault&&!radio.fault;
+ /* No global TX inhibit from the ADC or calibration. TX start itself
+    checks the selected profile and PA calibration before touching RF. */
+ uint8_t raw=rt_tmr_ptt_inputs(&ptt_inputs,ptt_ok&&bsp_panel_ptt(),ptt_ok,
+                               side,side_ok,start);
  if(tr_loop_keys_due(&loop,start))tr_loop_key(&loop,rt_tmr_key(matrix),raw);
  TrRxPhase phase=runtime.rx.phase;
  uint32_t tunes=radio.tunes;
