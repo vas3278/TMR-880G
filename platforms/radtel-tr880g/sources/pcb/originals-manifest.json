@@ -1,0 +1,151 @@
+{
+  "source": "https://disk.yandex.ru/d/Fze-4cnPEu_kyQ",
+  "author": "Dmitriy UB5MCD/R3MDG",
+  "originals": [
+    {
+      "filename": "2025-05-24 18-15-53.JPG",
+      "size_bytes": 15706823,
+      "sha256": "b9dec95ff3a8883a1538305390c411670b8a421d581603ca62e6795b22cb878a",
+      "width": 9248,
+      "height": 6944,
+      "parts": [
+        {
+          "file": "2025-05-24 18-15-53.JPG.part01",
+          "size_bytes": 10485760,
+          "sha256": "865d7f59615815fa193ea80e337b29876dc04f768110d734c00c356d7284f935"
+        },
+        {
+          "file": "2025-05-24 18-15-53.JPG.part02",
+          "size_bytes": 5221063,
+          "sha256": "e585bd3cacf5ef435dbc10286819cf49d811b85ef4a5bdb3c7fc4b9f78ad6625"
+        }
+      ],
+      "preview": "previews/2025-05-24 18-15-53.jpg"
+    },
+    {
+      "filename": "2025-05-24 18-16-39.JPG",
+      "size_bytes": 15235695,
+      "sha256": "deba8a2c9b74fdb0491211e6e8cc4f991df47777757eb5463326fbf1c971cdf1",
+      "width": 9248,
+      "height": 6944,
+      "parts": [
+        {
+          "file": "2025-05-24 18-16-39.JPG.part01",
+          "size_bytes": 10485760,
+          "sha256": "afb3026af781107fd0edc5adfc162b0252828e4992c233cf4b4194f3bde52637"
+        },
+        {
+          "file": "2025-05-24 18-16-39.JPG.part02",
+          "size_bytes": 4749935,
+          "sha256": "1d5e1d9adc093bda4908f1d31bae3a416b26a847ccbde0154adbd149d49b4a21"
+        }
+      ],
+      "preview": "previews/2025-05-24 18-16-39.jpg"
+    },
+    {
+      "filename": "2025-05-24 18-16-49.JPG",
+      "size_bytes": 13840988,
+      "sha256": "b59b2d9d16fb5cc2c76d61a6658b28631b34bf6d92617acb08b8786a8b0604e1",
+      "width": 9248,
+      "height": 6944,
+      "parts": [
+        {
+          "file": "2025-05-24 18-16-49.JPG.part01",
+          "size_bytes": 10485760,
+          "sha256": "1f38a4abde6a10ff42477a1437a1274b44a487faceb7929172c2a9ce4a3d2c5f"
+        },
+        {
+          "file": "2025-05-24 18-16-49.JPG.part02",
+          "size_bytes": 3355228,
+          "sha256": "ea2d48d2788670a9cad0db3197d666881911a7a66a42bb22293e75c4a19578ed"
+        }
+      ],
+      "preview": "previews/2025-05-24 18-16-49.jpg"
+    },
+    {
+      "filename": "2025-05-24 18-18-30.JPG",
+      "size_bytes": 14078643,
+      "sha256": "48001f581c3f3ddc8f1481a01bc0a0db19c9b93deb7d03d8fbb74e7f236243ef",
+      "width": 9248,
+      "height": 6944,
+      "parts": [
+        {
+          "file": "2025-05-24 18-18-30.JPG.part01",
+          "size_bytes": 10485760,
+          "sha256": "2205214dd32f8862aa9f6831f4abfb2a2fe2af20872093765bc41ff30e9817fb"
+        },
+        {
+          "file": "2025-05-24 18-18-30.JPG.part02",
+          "size_bytes": 3592883,
+          "sha256": "ef38a078781ec66ba1a2cd1a5d5a412163096153c3ce372e26e4e57e1a2ccef2"
+        }
+      ],
+      "preview": "previews/2025-05-24 18-18-30.jpg"
+    },
+    {
+      "filename": "2025-05-24 18-18-49.JPG",
+      "size_bytes": 16028816,
+      "sha256": "81a371bd641680316eb5b2b40b294f74d5661c42a425aab4efc94c21969f9b98",
+      "width": 9248,
+      "height": 6944,
+      "parts": [
+        {
+          "file": "2025-05-24 18-18-49.JPG.part01",
+          "size_bytes": 10485760,
+          "sha256": "816b01d87b8d7b12847b81e4808c61459765e1df92983494ad5354e102ab05c3"
+        },
+        {
+          "file": "2025-05-24 18-18-49.JPG.part02",
+          "size_bytes": 5543056,
+          "sha256": "b9040a327efb37bb5e2f3867cc55e56d65b85cab94b879d4d582805a5d912328"
+        }
+      ],
+      "preview": "previews/2025-05-24 18-18-49.jpg"
+    },
+    {
+      "filename": "2025-05-24 18-19-07.JPG",
+      "size_bytes": 13447800,
+      "sha256": "0e95fc7eb29aa184ac3d64a929258d68f79291f8cadaea6b9fc9b9bf00c546d5",
+      "width": 9248,
+      "height": 6944,
+      "parts": [
+        {
+          "file": "2025-05-24 18-19-07.JPG.part01",
+          "size_bytes": 10485760,
+          "sha256": "5a6af2c0213d1440fb223b240284df1bb24f0cc39e46d4ae77aea1a8fde4d79d"
+        },
+        {
+          "file": "2025-05-24 18-19-07.JPG.part02",
+          "size_bytes": 2962040,
+          "sha256": "efb39d1b3c1be9a1a53fe7748011042de1b5582c1de677484959ea44288cf791"
+        }
+      ],
+      "preview": "previews/2025-05-24 18-19-07.jpg"
+    },
+    {
+      "filename": "2025-05-24 18-20-54_1748208409406.JPG",
+      "size_bytes": 26879074,
+      "sha256": "3fa03e8bfcf2458b1e0390152f1266b131fccc78c014b10bd47e12dfa10f325c",
+      "width": 9246,
+      "height": 6946,
+      "parts": [
+        {
+          "file": "2025-05-24 18-20-54_1748208409406.JPG.part01",
+          "size_bytes": 10485760,
+          "sha256": "c8961e800f841f31cb63fc0993cfd503a46f316cddce0cce06a9b8d5ba2f5dc4"
+        },
+        {
+          "file": "2025-05-24 18-20-54_1748208409406.JPG.part02",
+          "size_bytes": 10485760,
+          "sha256": "492fbac52528a8f964649c0b2f1052772eca6483ee2de35032bea097ca39ea12"
+        },
+        {
+          "file": "2025-05-24 18-20-54_1748208409406.JPG.part03",
+          "size_bytes": 5907554,
+          "sha256": "14f433213a06c7be377b4da38769254b729273d43bf7ebee2dd7757d9f5ec290"
+        }
+      ],
+      "preview": "previews/2025-05-24 18-20-54_1748208409406.jpg"
+    }
+  ]
+}
