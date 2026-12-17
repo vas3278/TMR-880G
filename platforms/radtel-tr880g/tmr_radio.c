@@ -55,7 +55,7 @@ uint8_t rt_tmr_ptt(unsigned main,unsigned adc){
  /* Main PTT and measured two side levels. ALARM is never TX.
     Physical SIDE1/2 order must still be confirmed. */
  if(adc>=4000u&&adc<=4095u)return (uint8_t)(main?1u:0u);
- if(adc>=2850u&&adc<=3100u)return (uint8_t)(main?0xffu:0u); /* alarm is not PTT */
+ if(adc>=2850u&&adc<=3100u)return 0xffu; /* alarm is neither PTT nor qualified release */
  if(adc<1300u||adc>=2850u)return 0xffu; /* unknown ADC/chord fails closed */
  unsigned side=adc<2000u?4u:2u;
  return (uint8_t)((main?1u:0u)|side);

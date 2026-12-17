@@ -114,6 +114,8 @@ jobs:
           cd platforms/radtel-tr880g
           cc -std=c11 -O2 -Wall -Wextra -Werror tmr_radio.c tmr_radio_test.c -o /tmp/tmr_radio_test
           /tmp/tmr_radio_test
+      - name: TMR integrated keyboard and PTT admission regression
+        run: cc -std=c11 -O2 -Wall -Wextra -Werror triple/{triple,controls,plans,ptt,ptt_input,scheduler,detector,environment,window,squelch,display,runtime,probe,tx_fsm,storage,telemetry,loop}.c platforms/radtel-tr880g/tmr_input_test.c -lm -o /tmp/tmr_input_test && /tmp/tmr_input_test
       - name: TMR TX calibration and sequencing regression
         run: cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/tmr_tx.c platforms/radtel-tr880g/tmr_tx_test.c dcs.c -o /tmp/tmr_tx_test && /tmp/tmr_tx_test
       - name: Build TMR RX/TX bench

@@ -4,6 +4,7 @@
 #include "tmr_ui.h"
 #include "tmr_telemetry.h"
 #include "tmr_tx.h"
+#include "tmr_input.h"
 #include "diagnostics/bsp_nor_id.h"
 #include "../../triple/integration.h"
 #include "../../triple/loop.h"
@@ -31,6 +32,7 @@ static TrRxIO rx;
 static RtTmrCal cal;
 static RtTmrTx transmitter;
 static TrTxIO tx;
+static RtTmrPttGate ptt_gate;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
 static uint16_t matrix;
 static unsigned adc_value=65535;
@@ -138,7 +140,7 @@ int bsp_target_boot(void){
  e=bsp_panel_keys_init();keys=e==0;stage("keyboard",e);
  e=bsp_panel_ptt_init();ptt_ok=e==0;stage("ptt",e);
  e=bsp_panel_adc_init();adc=e==0;stage("side_adc",e);
- if(!lcd||!keys||!ptt_ok||!adc)return -1;
+ if(!lcd||!keys)return -1; /* TX input failure is not a UI/RX boot failure */
  TRIPLE_InitOnce();
  /* Keep all original semantics; default marine 16, river 22,
     direct 145.620 MHz using shared core API, no local channel tables. */
@@ -160,7 +162,7 @@ int bsp_target_boot(void){
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);bsp_target_mmio.write(0,0xe000e018u,0);bsp_target_mmio.write(0,0xe000e010u,5);
  last_counter=counter();timed=true;tr_loop_init(&loop,0);
  tr_runtime_view(&runtime,&gTriple,0,0,&view);
- if(rt_tmr_ui_update(&ui,&view,false,cal.valid))return -1;
+ if(rt_tmr_ui_update(&ui,&view,false,cal.valid&&ptt_ok&&adc))return -1;
  stage("TMR_READY_RX_TX",cal.valid?0:-1);last_counter=counter();ready=1;return 0;
 }
 int bsp_target_service(void){
@@ -172,12 +174,14 @@ int bsp_target_service(void){
  else if(e<0)matrix=0; /* ambiguous scan cannot generate a key */
  if(adc){unsigned v;e=bsp_panel_adc_step(cycle_total,&v);if(e>0){adc_value=v;adc_sample_us=start;}
   else if(e<0){adc=0;adc_value=65535;}}
- uint8_t raw=rt_tmr_ptt(bsp_panel_ptt(),adc_value);
- if(start-adc_sample_us>5000u)raw=0xff; /* stale side-key sample must not key PA */
+ bool tx_available=cal.valid&&ptt_ok&&adc&&!transmitter.fault&&!radio.fault;
+ uint8_t physical=ptt_ok?rt_tmr_ptt(bsp_panel_ptt(),adc_value):0xff;
+ if(!adc||start-adc_sample_us>5000u)physical=0xff;
+ uint8_t raw=rt_tmr_ptt_gate(&ptt_gate,physical,tx_available,start);
  if(tr_loop_keys_due(&loop,start))tr_loop_key(&loop,rt_tmr_key(matrix),raw);
  TrRxPhase phase=runtime.rx.phase;
  uint32_t tunes=radio.tunes;
- TrEvent event=tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,start,loop.ms,loop.key,raw,raw!=0&&(!cal.valid||transmitter.fault||radio.fault||!adc));
+ TrEvent event=tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,start,loop.ms,loop.key,raw,false); /* TX admission belongs to the independent PTT gate */
  uint32_t after=update_time();
  /* Shared scheduler's tune API is synchronous. Its settle origin must be
     after actual hardware writes, not before them. */
@@ -193,7 +197,7 @@ int bsp_target_service(void){
   draw_at=loop.ms;tr_runtime_view(&runtime,&gTriple,loop.ms,0,&view);
   /* Provisional calibration must never be shown as measured dBm. */
   for(unsigned i=0;i<3;i++)view.row[i].dbm_valid=false;
-  if(rt_tmr_ui_update(&ui,&view,radio.fault,cal.valid))lcd=0;
+  if(rt_tmr_ui_update(&ui,&view,radio.fault,tx_available))lcd=0;
  }
  if(lcd&&bsp_panel_service(loop.ms))lcd=0;
  rt_tmr_telemetry(&telemetry,&uart,&runtime.rx.wd,gTriple.diag_mode==TR_DIAG_WINDOWS,
