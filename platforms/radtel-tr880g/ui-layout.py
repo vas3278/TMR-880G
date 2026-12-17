@@ -4,6 +4,29 @@ import json
 
 W,H=240,320
 MAX_ZONES=32
+AIS_Y=228
+AIS_ROW=46
+OPERATIVE=('all','detail','detail_duplex','detail_input','ais_monitor')
+
+def ais_row(prefix,y):
+    return [(prefix+'.name',8,y+2,184,18,20),
+            (prefix+'.category',8,y+24,39,12,5),
+            (prefix+'.time_cpa',49,y+24,50,12,7),
+            (prefix+'.sog',101,y+24,44,12,7),
+            (prefix+'.distance',147,y+24,49,12,7),
+            (prefix+'.bearing',200,y+2,32,40,0)]
+
+def footer():
+    return ais_row('ais0',AIS_Y)+ais_row('ais1',AIS_Y+AIS_ROW)
+
+def pitch(n,h):
+    if n.endswith('.name') and n.startswith(('ais','list')): return 9
+    if n.endswith('.sog'): return 6
+    if n.endswith(('.category','.time_cpa','.distance')): return 7
+    return 16 if h==24 else 8
+
+def zone_count(items):
+    return len({n.split('.')[0] if n.startswith(('ais0.','ais1.','list')) else n for n,*_ in items})
 
 def layout(screen):
     # field, x, y, width, height, max chars at fixed pitch (8 or 16)
@@ -13,20 +36,23 @@ def layout(screen):
        ("battery",220,4,16,16,0)]
     if screen=="all":
         for i in range(3):
-            y=26+92*i
+            y=24+68*i
             a += [(f"v{i}.id",4,y,16,16,2),
                   (f"v{i}.mode",24,y,172,16,21),
                   (f"v{i}.primary",4,y+20,192,24,12),
-                  (f"v{i}.sql",4,y+49,32,16,4),
+                  (f"v{i}.sql",4,y+46,32,16,4),
                   (f"v{i}.state_age",40,y+49,152,16,19),
-                  (f"v{i}.rssi",204,y,32,78,0)]
-    elif screen in ("detail","detail_duplex","detail_input"):
+                  (f"v{i}.rssi",204,y,32,64,0)]
+    elif screen in ("detail","detail_duplex","detail_input","ais_monitor"):
         # All three VRS remain visible, in fixed A/B/C order.
         for i in range(3):
-            y=26+92*i
+            y=24+68*i
             a += [(f"v{i}.id_state",4,y,48,16,6),
                   (f"v{i}.short_name",4,y+23,48,16,6),
-                  (f"v{i}.rssi",4,y+45,48,30,0)]
+                  (f"v{i}.rssi",4,y+42,48,22,0)]
+        if screen=="ais_monitor":
+            a += [("plot_header",60,24,176,16,22),("plot",60,44,176,176,0)]
+            return a+footer()
         a += [("name",64,26,112,16,14),("dbm",180,26,56,16,7)]
         if screen=="detail_input":
             a += [("input_kind",64,58,172,16,21),
@@ -38,9 +64,13 @@ def layout(screen):
         else:
             a += [("rx",64,74,172,24,10),("simplex_rx_only",64,110,172,16,21)]
         if screen!="detail_input":
-            a += [("mod_sql",64,174,172,16,21),
-                  ("rcode",64,200,172,16,21),("tcode",64,222,172,16,21),
-                  ("history",64,248,172,16,21)]
+            a += [("mod_sql",64,158,172,16,21),
+                  ("rcode",64,176,172,16,21),("tcode",64,194,172,16,21),
+                  ("history",64,212,172,16,21)]
+    elif screen=="ais_list":
+        a += [("list_header",4,24,232,16,29)]
+        for i in range(6): a += ais_row(f"list{i}",42+i*46)
+        return a
     elif screen in ("menu","submenu"):
         if screen=="submenu":
             a += [("parent",4,26,96,16,12)]
@@ -56,17 +86,18 @@ def layout(screen):
             a += [(f"search.{n}",4,26+i*27,232,16,29)]
     else:
         raise ValueError(screen)
+    if screen in OPERATIVE: return a+footer()
     a += [("footer",4,302,232,16,29)]
     return a
 
 def errors(screen, items):
     out=[]
-    if len(items)>MAX_ZONES: out.append(f"{screen}: more than {MAX_ZONES} fields")
+    if zone_count(items)>MAX_ZONES: out.append(f"{screen}: more than {MAX_ZONES} logical zones")
     if len({a[0] for a in items})!=len(items): out.append(f"{screen}: duplicate field")
     for n,x,y,w,h,chars in items:
         if min(x,y)<0 or min(w,h)<=0 or x+w>W or y+h>H:
             out.append(f"{screen}: {n} outside {W}x{H}: {x,y,w,h}")
-        cell=16 if h==24 else 8
+        cell=pitch(n,h)
         if chars*cell>w: out.append(f"{screen}: {n} text {chars} x {cell}px > {w}px")
     for (n,x,y,w,h,_),(m,X,Y,W2,H2,_) in itertools.combinations(items,2):
         dx=min(x+w,X+W2)-max(x,X);dy=min(y+h,Y+H2)-max(y,Y)
@@ -74,7 +105,7 @@ def errors(screen, items):
     return out
 
 def main():
-    screens={s:layout(s) for s in ("all","detail","detail_duplex","detail_input","menu","submenu","search")}
+    screens={s:layout(s) for s in ("all","detail","detail_duplex","detail_input","menu","submenu","search","ais_monitor","ais_list")}
     err=[e for s,a in screens.items() for e in errors(s,a)]
     assert errors("negative",[("A",0,0,16,16,2),("B",8,8,16,16,2)])
     assert errors("negative",[("A",0,0,16,16,3)])
@@ -83,7 +114,11 @@ def main():
         assert all(f"v{i}.id_state" in fields and f"v{i}.rssi" in fields for i in range(3))
     assert {"rx","tx","dbm"} <= {a[0] for a in screens["detail_duplex"]}
     assert "tx" not in {a[0] for a in screens["detail"]}
-    report={"resolution":[W,H],"status":"FAIL" if err else "PASS","screens":{s:len(a) for s,a in screens.items()},"errors":err,"scope":"host geometry, field capacity and fixed VRS presence only; no glyph, renderer or hardware validation"}
+    for name in OPERATIVE:
+        assert screens[name][-12:]==footer()
+        assert all(y+h<=AIS_Y for _,x,y,w,h,c in screens[name][:-12])
+    assert all(pitch(n,h)*c<=w for n,x,y,w,h,c in footer())
+    report={"resolution":[W,H],"status":"FAIL" if err else "PASS","screens":{s:len(a) for s,a in screens.items()},"errors":err,"logical_zones":{s:zone_count(a) for s,a in screens.items()},"scope":"host geometry and logical grouping only; no glyph, renderer, DMA zone allocation or hardware validation"}
     print(json.dumps(report,ensure_ascii=False,indent=2))
     return bool(err)
 if __name__=="__main__": raise SystemExit(main())

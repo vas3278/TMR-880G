@@ -31,3 +31,8 @@ Original RT880G-V1_12.HEX starts at 0x08002800; initial vector words are 0x20009
 
 ## 1.088 navigation milestone
 Decoded GPS/AIS input API only: 48 target records, automatic 970/972/974 emergency target capture, manual AIS selection, local MOB point, distance/bearing, relative COG arrow only at >=1 knot, closing speed, sorted fresh targets. No AIS demodulator or GPS UART driver yet. SURVIVAL receive-only policy requests GPS without valid fix and blanks display after 15 s inactivity; RF transmission remains prohibited in this module. Timings, target capacity and thresholds are initial engineering defaults, not certified parameters. Next: native TFT layout with fixed PTT-aligned VRS, decoded input adapters, dual RF arbitration, HF receive plans, persistence and hardware tests. AM TX, DSC/AIS TX and HF TX remain research-only, not enabled.
+
+## User interface specification
+- [TMR V3 alignment](UI-TMR-V3-RU.md)
+- [AIS permanent two-target panel, list and monitor](UI-AIS-RU.md)
+- `python3 platforms/radtel-tr880g/ui-layout.py` — host geometry audit only.
