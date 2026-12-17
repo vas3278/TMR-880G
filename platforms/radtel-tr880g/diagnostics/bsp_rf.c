@@ -101,7 +101,8 @@ static void write_a(bsp_rf *r,uint8_t reg,uint16_t v){
 }
 int bsp_rf_tx_guard(bsp_rf *r){
  if(bsp_rf_rx_guard(r)||bsp_mmio_check_low(r->io,5,0x100))return -1;
- const uint32_t a=0x40020800u;
+ const uint32_t a=0x40020800u,pf=0x40021400u;
+ if((rd(r,pf)&3u)!=1u||(rd(r,pf+0x14)&1u))return -1;
  return (rd(r,a+0x14)&8u)||(rd(r,a+4)&8u)||(rd(r,a+12)&0xc0u)||
  (rd(r,a)&0xc0u)!=0x40u||(rd(r,a+8)&0xc0u)!=0x80u?-1:0;
 }

@@ -34,6 +34,7 @@ static TrTxIO tx;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
 static uint16_t matrix;
 static unsigned adc_value=65535;
+static uint32_t adc_sample_us;
 static bool timed,lit=true;
 static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
 static int rf_gates(void){return bsp_mmio_check_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_check_low(&bsp_target_mmio,1,0x800);}
@@ -169,13 +170,14 @@ int bsp_target_service(void){
  uint16_t m=0;int e=bsp_panel_key_step(cycle_total,&m);
  if(e>0)matrix=m;
  else if(e<0)matrix=0; /* ambiguous scan cannot generate a key */
- if(adc){unsigned v;e=bsp_panel_adc_step(cycle_total,&v);if(e>0)adc_value=v;
+ if(adc){unsigned v;e=bsp_panel_adc_step(cycle_total,&v);if(e>0){adc_value=v;adc_sample_us=start;}
   else if(e<0){adc=0;adc_value=65535;}}
  uint8_t raw=rt_tmr_ptt(bsp_panel_ptt(),adc_value);
+ if(start-adc_sample_us>5000u)raw=0xff; /* stale side-key sample must not key PA */
  if(tr_loop_keys_due(&loop,start))tr_loop_key(&loop,rt_tmr_key(matrix),raw);
  TrRxPhase phase=runtime.rx.phase;
  uint32_t tunes=radio.tunes;
- TrEvent event=tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,start,loop.ms,loop.key,raw,!cal.valid||transmitter.fault||radio.fault||!adc);
+ TrEvent event=tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,start,loop.ms,loop.key,raw,raw!=0&&(!cal.valid||transmitter.fault||radio.fault||!adc));
  uint32_t after=update_time();
  /* Shared scheduler's tune API is synchronous. Its settle origin must be
     after actual hardware writes, not before them. */

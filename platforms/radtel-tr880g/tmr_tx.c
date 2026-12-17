@@ -33,9 +33,11 @@ static bool put(RtTmrTx *t,uint8_t r,uint16_t v){return !bsp_rf_tx_write(t->radi
 static bool eq(RtTmrTx *t,uint8_t r,uint16_t v){uint16_t a=0xffff;return !bsp_rf_tx_read(t->radio->rf,r,&a)&&a==v;}
 static void stop(void *ctx){
  RtTmrTx *t=ctx;
- if(t->dirty&&bsp_rf_tx_shutdown(t->radio->rf))t->fault=true;
- t->dirty=t->active=t->pending=t->waiting=false;
- t->radio->tuned=false;t->radio->muted=true;
+ if(t->dirty){
+  if(bsp_rf_tx_shutdown(t->radio->rf))t->fault=true;
+  t->radio->tuned=false;t->radio->muted=true;
+ }
+ t->dirty=t->active=t->pending=t->waiting=t->link_ready=false;
 }
 static bool fail(RtTmrTx *t){stop(t);t->fault=true;return false;}
 static bool tone(RtTmrTx *t,unsigned type,unsigned code){
@@ -85,8 +87,12 @@ void rt_tmr_tx_service(RtTmrTx *t,uint32_t now,uint8_t raw){
  if(!t->waiting){t->waiting=true;t->since=now;return;}
  if(now-t->since<10000u)return;
  /* PA is last; all frequency/deviation/tone setup has completed with PA off. */
- if(!put(t,0x52,0x028f)||!put(t,0x30,0x0200)||!put(t,0x30,0xc1fe)||
-    !eq(t,0x30,0xc1fe)||!put(t,0x33,t->plan.gate)||!eq(t,0x33,t->plan.gate)||
-    !put(t,0x36,t->plan.pa)||!eq(t,0x36,t->plan.pa)){(void)fail(t);return;}
+ if(!t->link_ready){
+  if(!put(t,0x52,0x028f)||!put(t,0x30,0x0200)||!put(t,0x30,0xc1fe)||
+     !eq(t,0x30,0xc1fe)||!put(t,0x33,t->plan.gate)||!eq(t,0x33,t->plan.gate)||
+     !eq(t,0x36,0x007f)){(void)fail(t);return;}
+  t->link_ready=true;return; /* next foreground visit rechecks raw PTT */
+ }
+ if(!put(t,0x36,t->plan.pa)||!eq(t,0x36,t->plan.pa)){(void)fail(t);return;}
  t->pending=false;t->active=true;
 }

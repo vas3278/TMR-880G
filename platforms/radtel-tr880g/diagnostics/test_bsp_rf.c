@@ -14,5 +14,12 @@ static void delay(void *c,unsigned us){fixture *f=c;assert(us>=3);f->delays++;}
 int main(void){fixture f={0};bsp_mmio m={&f,rd,wr};bsp_rf r;assert(bsp_rf_prepare(&r,&m,delay)<0);
  assert(!bsp_mmio_low(&m,0,0x10));assert(!bsp_mmio_low(&m,1,0x800));assert(!bsp_mmio_low(&m,2,0x8030));assert(!bsp_mmio_low(&m,5,0x100));assert(!bsp_rf_prepare(&r,&m,delay));
  assert(bsp_rf_off_write(&r,0,0x30,1)<0);assert(!bsp_rf_off_write(&r,0,0x36,0x7f));assert(f.bits==24&&f.word==0x36007f&&!f.selected);
- f.reply=0xa55a;uint16_t v=0;assert(!bsp_rf_read(&r,1,0x33,&v));assert(v==0xa55a&&f.word==0xb3&&f.bits==8&&f.reads==16&&!f.selected);puts("PASS: A/B bus framing, read direction, low interlock, restricted shutdown writes");
+ f.reply=0xa55a;uint16_t v=0;assert(!bsp_rf_read(&r,1,0x33,&v));assert(v==0xa55a&&f.word==0xb3&&f.bits==8&&f.reads==16&&!f.selected);assert(!bsp_rf_tx_prepare(&r)&&!bsp_rf_tx_guard(&r));
+ assert(bsp_rf_tx_write(&r,0x33,0x10)<0&&bsp_rf_tx_write(&r,0x36,0xff)<0&&bsp_rf_tx_write(&r,0x30,0xbff1)<0);
+ assert(!bsp_rf_tx_write(&r,0x33,8)&&f.word==0x330008);
+ assert(!bsp_rf_tx_write(&r,0x36,0x5cff)&&f.word==0x365cff);
+ f.g[5][5]|=1;assert(bsp_rf_tx_guard(&r)<0&&bsp_rf_tx_write(&r,0x36,0x5cff)<0);f.g[5][5]&=~1u;
+ f.g[2][5]|=8;assert(bsp_rf_tx_guard(&r)<0&&bsp_rf_tx_write(&r,0x33,8)<0);f.g[2][5]&=~8u;
+ assert(!bsp_rf_tx_guard(&r));
+ puts("PASS: A/B bus framing, read direction, low interlock, restricted shutdown writes, TX guard");
 }

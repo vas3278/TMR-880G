@@ -54,7 +54,7 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
  }else{
   for(unsigned i=0;i<3;i++){
    const TrDisplayRow *a=&v->row[i];memset(&m,0,sizeof m);m.kind=detail?2:1;m.bg=i==v->selected?0x2148:0x10c4;
-   m.fg=v->tx==(int)i?0xf800:!a->enabled?0x8410:v->rx==(int)i?0x07e0:0xffff;m.strength=a->enabled?a->strength:0;
+   m.fg=v->tx==(int)i?0xf800:!a->enabled?0x8410:v->rx==(int)i?0x07e0:0xffff;m.strength=a->enabled&&v->tx!=(int)i?a->strength:0;
    if(detail){
     snprintf(m.line1,sizeof m.line1,"%c %.3s",(char)('A'+i),name(a));
     snprintf(m.line2,sizeof m.line2,"%u %s",(unsigned)a->channel,v->tx==(int)i?"TX":!a->enabled?"OFF":v->rx==(int)i?"RX":"");
@@ -66,14 +66,15 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
    if(submit(i+2,(lcdq_rect){0,(uint16_t)(24+i*68),(uint16_t)(detail?60:240),68},&m))return -1;
   }
   if(detail){
-   const TrDisplayRow *a=&v->row[v->selected<3?v->selected:0];
+   unsigned selected=v->tx>=0&&v->tx<3?(unsigned)v->tx:v->selected<3?v->selected:0;
+   const TrDisplayRow *a=&v->row[selected];
    memset(&m,0,sizeof m);m.fg=0xffff;m.bg=0x10c4;
    snprintf(m.line1,sizeof m.line1,"%.8s %u",name(a),(unsigned)a->channel);
    snprintf(m.line2,sizeof m.line2,"%s S%u",mod(a),(unsigned)a->sql_level);
    if(submit(6,(lcdq_rect){60,24,180,48},&m))return -1;
    m.kind=3;freq(m.line1,a->hz);strcpy(m.line2,"RX");
    if(submit(7,(lcdq_rect){60,72,180,68},&m))return -1;
-   if(a->tx_hz&&a->tx_hz!=a->hz){freq(m.line1,a->tx_hz);strcpy(m.line2,tx_available?"TX":"TX LOCK");}
+   if(a->tx_hz&&a->tx_hz!=a->hz){freq(m.line1,a->tx_hz);strcpy(m.line2,v->tx==(int)selected?"TX ACTIVE":tx_available?"TX":"TX LOCK");if(v->tx==(int)selected)m.fg=0xf800;}
    else{strcpy(m.line1,a->mod==TR_AM||!a->tx_hz?"RX ONLY":"SIMPLEX");m.line2[0]=0;}
    if(submit(24,(lcdq_rect){60,140,180,88},&m))return -1;
   }

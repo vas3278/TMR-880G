@@ -25,12 +25,17 @@ int main(void){
  cal.data[32+32+4]=0;assert(!rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_LOW,&plan));seed(&cal);
  TrState s={0};s.slot[0].mode=TR_DIRECT;s.slot[0].direct_mod=TR_FMW;s.slot[0].profile[TR_DIRECT]=(TrProfile){156800000,156800000,true};s.mic_level=4;
  RtTmrRadio r={0};RtTmrTx t;rt_tmr_tx_init(&t,&r,&s,&cal);TrTxIO io=rt_tmr_tx_io(&t);
+ r.tuned=true;r.muted=false;io.stop(io.ctx);assert(r.tuned&&!r.muted&&!offs);
+ cal.valid=false;assert(!io.start(io.ctx,0,TR_LOW));io.stop(io.ctx);assert(r.tuned&&!r.muted&&!offs);cal.valid=true;
  assert(io.start(io.ctx,0,TR_LOW)&&!io.active(io.ctx)&&!pa_writes);
  rt_tmr_tx_service(&t,0,1);rt_tmr_tx_service(&t,9999,1);assert(!pa_writes);
  rt_tmr_tx_service(&t,10000,0);assert(!t.dirty&&!pa_writes&&regs[0x36]==0x007f);
  assert(io.start(io.ctx,0,TR_LOW));rt_tmr_tx_service(&t,100,1);rt_tmr_tx_service(&t,10100,1);
- assert(io.active(io.ctx)&&pa_writes==1);rt_tmr_tx_service(&t,10101,0);assert(!io.active(io.ctx)&&regs[0x30]==0&&regs[0x33]==0&&regs[0x36]==0x007f);
- assert(io.start(io.ctx,0,TR_LOW));rt_tmr_tx_service(&t,200,1);fail_reg=0x36;rt_tmr_tx_service(&t,10200,1);assert(t.fault&&!t.dirty&&regs[0x33]==0&&regs[0x36]==0x007f);
+ assert(t.link_ready&&!pa_writes&&!io.active(io.ctx));rt_tmr_tx_service(&t,10101,0);
+ assert(!t.dirty&&!pa_writes&&regs[0x33]==0&&regs[0x36]==0x007f);
+ assert(io.start(io.ctx,0,TR_LOW));rt_tmr_tx_service(&t,200,1);rt_tmr_tx_service(&t,10200,1);rt_tmr_tx_service(&t,10201,1);
+ assert(io.active(io.ctx)&&pa_writes==1);rt_tmr_tx_service(&t,10202,0);assert(!io.active(io.ctx)&&regs[0x30]==0&&regs[0x33]==0&&regs[0x36]==0x007f);
+ assert(io.start(io.ctx,0,TR_LOW));rt_tmr_tx_service(&t,300,1);rt_tmr_tx_service(&t,10300,1);fail_reg=0x36;rt_tmr_tx_service(&t,10301,1);assert(t.fault&&!t.dirty&&regs[0x33]==0&&regs[0x36]==0x007f);
  assert(!io.start(io.ctx,0,TR_LOW)&&offs>=4);
  puts("PASS: factory TX words, VHF/river/UHF, blocked AM/invalid cal, PTT abort, PA last, failure shutdown");
 }
