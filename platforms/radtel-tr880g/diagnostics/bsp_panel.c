@@ -214,6 +214,32 @@ int bsp_panel_adc_step(uint32_t now,unsigned *raw){
  if(value>4095u||rd(ADC+8)!=1){wr(ADC+8,0);return -4;}
  *raw=value;return 1;
 }
+/* Recovery of an old sample following a long foreground RF operation.
+ * Wait only for ADC, never for a debounce interval or display transfer. */
+int bsp_panel_adc_fresh(uint32_t (*clock_us)(void),unsigned *raw){
+ if(!clock_us||!raw)return -1;
+ uint32_t start=clock_us();
+ for(unsigned phase=0;phase<2;phase++){
+  if(phase==0&&!adc_active)continue;
+  if(!adc_active){
+   if(rd(ADC+8)!=1||rd(ADC+0x34)!=12)return -1;
+   wr(ADC,~0x3fu);wr(ADC+8,1u|(1u<<30));adc_active=1;
+  }
+  bool done=false;
+  for(unsigned n=0;n<50000u;n++){
+   uint32_t sts=rd(ADC);
+   if(sts&32u)break;
+   if(sts&2u){
+    unsigned v=rd(ADC+0x4c);
+    if(v>4095u||rd(ADC+8)!=1)break;
+    adc_active=0;*raw=v;done=true;break;
+   }
+   if(clock_us()-start>=2000u)break;
+  }
+  if(!done){wr(ADC+8,0);adc_active=0;return -2;}
+ }
+ return 1;
+}
 /* Compact 5x7 glyphs as rows; renderer streams rows, X first (portrait MADCTL 08). */
 static unsigned glyph(char c,unsigned y){
  static const uint8_t dig[10][7]={{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
@@ -325,6 +351,7 @@ int bsp_panel_scene(lcdq_render render,void *ctx){
  return 0;
 }
 int bsp_panel_zone(unsigned id,lcdq_rect rect,const void *model,size_t n){return lcdq_submit(&display,id,rect,model,n);}
+void bsp_panel_priority(unsigned id){lcdq_priority(&display,id);}
 void bsp_panel_light(bool on){pin(PA,4,on);}
 unsigned bsp_panel_glyph(char c,unsigned y){
  if(y>=7)return 0;

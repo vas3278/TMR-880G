@@ -3,7 +3,7 @@
 enum {FREE,RENDER,READY,FLIGHT};
 static int valid(lcdq_rect r){return r.w&&r.h&&r.x<LCDQ_W&&r.y<LCDQ_H&&r.w<=LCDQ_W-r.x&&r.h<=LCDQ_H-r.y;}
 void lcdq_init(lcdq *q,lcdq_bus b,lcdq_render render,void *ctx){
- memset(q,0,sizeof *q);q->bus=b;q->render=render;q->ctx=ctx;q->active=-1;
+ memset(q,0,sizeof *q);q->bus=b;q->render=render;q->ctx=ctx;q->active=-1;q->priority=-1;
  if(!b.start||!b.poll||!render)q->fault=-1;
 }
 int lcdq_submit(lcdq *q,unsigned id,lcdq_rect r,const void *model,size_t n){
@@ -25,6 +25,7 @@ static int choose(lcdq *q){
  /* Zone zero is reserved for initial full scene; complete its ordered strips
     before updates to overlapping detail zones. Remaining zones round-robin. */
  if(q->dirty&1u)return 0;
+ if(q->priority>0&&(q->dirty&(1u<<(unsigned)q->priority)))return q->priority;
  for(unsigned i=0;i<LCDQ_ZONES-1;i++){
   unsigned k=1+(q->rr+i)%(LCDQ_ZONES-1);
   if(q->dirty&(1u<<k)){q->rr=k%(LCDQ_ZONES-1);return (int)k;}
@@ -77,3 +78,5 @@ unsigned lcdq_pending(const lcdq *q){
  for(unsigned i=0;i<2;i++)if(q->slot[i].state!=FREE)n++;
  return n;
 }
+
+void lcdq_priority(lcdq *q,unsigned id){q->priority=id>0&&id<LCDQ_ZONES?(int)id:-1;}

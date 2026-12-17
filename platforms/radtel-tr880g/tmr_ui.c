@@ -17,6 +17,11 @@ static void text(uint8_t *out,lcdq_rect r,unsigned y,unsigned x,unsigned top,uns
 static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigned y,uint8_t *out){
  (void)ctx;
  if(!id){memset(out,0,r.w*2u);return;}
+ if(id==25){
+  uint16_t bg=data[0]?0xf800:0x10c4;
+  for(unsigned i=0;i<r.w;i++)pixel(out,i,bg);
+  text(out,r,y,r.x+8,2,1,data[0]?"TX":"RX",0xffff);return;
+ }
  if(id>=8&&id<=23){ /* core menu pages, compatibility view only */
   unsigned row=((y-56u)%16u)/2u,half=(id-8u)%2u;
   for(unsigned i=0;i<r.w;i++){unsigned x=r.x+i-(24u+half*96u);pixel(out,i,(data[x*2u/3u]&(1u<<row))?0xffff:0x10c4);}
@@ -34,19 +39,26 @@ static int submit(unsigned id,lcdq_rect r,Ui *m){m->top=r.y;return bsp_panel_zon
 static const char *name(const TrDisplayRow *a){return a->mode==TR_MARINE?"MAR":a->mode==TR_RIVER?"RIV":a->mode==TR_AVIA?"AIR":a->mode==TR_MEMORY?a->name:"VFO";}
 static const char *mod(const TrDisplayRow *a){return a->mod==TR_AM?"AM":a->mod==TR_FMW?"WFM":"FM";}
 static void freq(char s[24],uint32_t hz){snprintf(s,24,"%03lu.%05lu",(unsigned long)(hz/1000000u),(unsigned long)((hz%1000000u)/10u));}
+int rt_tmr_ui_tx_status(RtTmrUi *u,bool active){
+ if(!u->scene||(u->tx_known&&u->tx_active==active))return 0;
+ uint8_t state=active?1:0;
+ if(bsp_panel_zone(25,(lcdq_rect){184,0,56,12},&state,1))return -1;
+ bsp_panel_priority(25);u->tx_known=true;u->tx_active=active;return 0;
+}
 int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_available){
  bool menu=v->menu||v->channel_open||v->channel_list||v->edit;
  bool detail=!menu&&(v->diagnostic||v->station_control);
  int scene=menu?2:detail?3:1;
  if(u->scene!=scene){
   int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
-  u->scene=scene;
+  u->scene=scene;u->tx_known=false;
   if(bsp_panel_zone(0,(lcdq_rect){0,0,240,320},0,0))return -1;
  }
  Ui m={0};m.fg=0xffff;m.bg=0x10c4;
  unsigned count=0;for(unsigned i=0;i<3;i++)count+=v->row[i].enabled?1u:0u;
  snprintf(m.line1,sizeof m.line1,"%u/3 %s %s",count%4u,v->syl?"SYL":"AUTO",v->locked?"LOCK":v->power==TR_HIGH?"HIGH":v->power==TR_MID?"MID":"LOW");
- if(submit(1,(lcdq_rect){0,0,240,24},&m))return -1;
+ if(submit(1,(lcdq_rect){0,0,184,24},&m))return -1;
+ if(!u->tx_known&&rt_tmr_ui_tx_status(u,v->tx>=0))return -1;
  if(menu){
   uint8_t frame[8][128];tr_display(frame,v);
   for(unsigned i=0;i<8;i++)for(unsigned j=0;j<2;j++)

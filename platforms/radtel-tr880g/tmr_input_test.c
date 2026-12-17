@@ -71,8 +71,25 @@ static void independent_ptt(void){
  tick_inputs(&f,false,true,0,true,12);assert(!f.on);
  puts("PASS: PB6 TX independent of missing/stale/invalid side ADC; side fault stops only side TX");
 }
+static void fast_rekey(void){
+ for(unsigned side=0;side<=1;side++){
+  for(unsigned release_ticks=1;release_ticks<=40;release_ticks++){
+   Fixture f;init(&f);
+   f.state.slot[1].mode=TR_MARINE;f.state.slot[1].profile[TR_MARINE]=f.state.slot[0].profile[TR_MARINE];
+   tick_inputs(&f,false,true,0,true,12);
+   for(unsigned rep=0;rep<4;rep++){
+    unsigned before=f.starts;
+    tick_inputs(&f,!side,true,side?2:0,true,12);
+    assert(f.starts==before+1&&f.on&&f.rt.tx.phase==TX_ACTIVE);
+    tick_inputs(&f,false,true,0,true,release_ticks);
+    assert(!f.on);
+   }
+  }
+ }
+ puts("PASS: 320 rapid TX cycles, main and side PTT, 5..200 ms release gaps");
+}
 int main(void){
- independent_ptt();
+ independent_ptt();fast_rekey();
  Fixture f;init(&f);TrPower old=f.state.power;
  tick(&f,KNONE,0,false,true,20);tick(&f,K6,0,false,true,12);tick(&f,KNONE,0,false,true,12);
  assert(f.rt.tx.phase==TX_FAULT&&f.state.power==old&&!f.tunes); /* old firmware defect reproduced */

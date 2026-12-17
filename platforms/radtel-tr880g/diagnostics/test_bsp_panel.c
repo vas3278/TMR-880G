@@ -90,6 +90,8 @@ static void reset(void){
  f.crm[0xa0/4]=1u<<15;
  f.common=0x800000;
 }
+static uint32_t fake_us;
+static uint32_t fresh_clock(void){return ++fake_us;}
 extern void bsp_panel_test_fill(uint8_t *,unsigned,uint16_t);
 int main(void){
  _Alignas(4) uint8_t pix[32];
@@ -155,6 +157,16 @@ int main(void){
  unsigned raw;f.raw=1732;assert(!bsp_panel_adc(&raw)&&raw==1732);
  f.raw=4095;assert(!bsp_panel_adc(&raw)&&raw==4095&&f.conversions==2);
  f.raw=1310;assert(bsp_panel_adc_step(0,&raw)==0);assert(bsp_panel_adc_step(100,&raw)==1&&raw==1310);
+ /* A conversion started before a long RF operation contains an OLD value.
+    Fresh read must discard it and acquire current pin value. */
+ f.raw=1310;assert(bsp_panel_adc_step(200,&raw)==0);
+ f.raw=4095;unsigned before=f.conversions;
+ assert(bsp_panel_adc_fresh(fresh_clock,&raw)==1&&raw==4095&&f.conversions==before+1);
+ f.raw=2465;assert(bsp_panel_adc_fresh(fresh_clock,&raw)==1&&raw==2465);
+ /* ADC timeout: old unfinished conversion may not be reported as fresh. */
+ assert(bsp_panel_adc_step(300,&raw)==0);f.adc[0]&=~2u;
+ assert(bsp_panel_adc_fresh(fresh_clock,&raw)<0);
+ assert(f.adc[8/4]==0);
  reset();f.deny_d=1;assert(bsp_panel_keys_init()==-100);
  reset();f.deny_adc=1;assert(bsp_panel_adc_init()==-30);
  reset();f.deny_reset=1;assert(bsp_panel_adc_init()==-35);

@@ -36,7 +36,10 @@ static RtTmrPttInputs ptt_inputs;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
 static uint16_t matrix;
 static unsigned adc_value=65535;
-static uint32_t adc_sample_us;
+static uint32_t adc_sample_us,adc_begin_us;
+static bool adc_pending,adc_sample_valid;
+static uint8_t logged_ptt;
+static bool logged_pa;
 static bool timed,lit=true;
 static int low(void){return bsp_mmio_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_low(&bsp_target_mmio,1,0x800)||bsp_mmio_low(&bsp_target_mmio,5,0x100)||bsp_mmio_low(&bsp_target_mmio,0,0x10);}
 static int rf_gates(void){return bsp_mmio_check_low(&bsp_target_mmio,2,0x8030)||bsp_mmio_check_low(&bsp_target_mmio,1,0x800);}
@@ -172,6 +175,42 @@ int bsp_target_boot(void){
  if(rt_tmr_ui_update(&ui,&view,false,cal.valid&&(ptt_ok||adc)))return -1;
  stage("TMR_READY_RX_TX",cal.valid?0:-1);last_counter=counter();ready=1;return 0;
 }
+/* PTT is sampled again after bounded synchronous RF calls, before any
+ * transition that can enable PA. Old ADC conversions are not fresh samples. */
+static uint8_t sample_ptt(bool force_fresh){
+ uint32_t now=update_time();
+ if(adc){
+  unsigned v=0;int e;
+  bool stale=!adc_sample_valid||now-adc_sample_us>5000u||
+                 (adc_pending&&now-adc_begin_us>5000u);
+  if(stale||force_fresh){
+   e=bsp_panel_adc_fresh(update_time,&v);adc_pending=false;
+  }else{
+   if(!adc_pending)adc_begin_us=now;
+   e=bsp_panel_adc_step(cycle_total,&v);adc_pending=e==0;
+  }
+  if(e>0){
+   adc_value=v;adc_sample_valid=true;adc_sample_us=update_time();
+   /* Start next conversion now, not a foreground visit later. */
+   adc_begin_us=adc_sample_us;
+   e=bsp_panel_adc_step(cycle_total,&v);adc_pending=e==0;
+  }
+  if(e<0){adc=0;adc_value=65535;adc_sample_valid=false;adc_pending=false;}
+ }
+ now=update_time();
+ bool side_ok=adc&&adc_sample_valid&&now-adc_sample_us<=5000u;
+ return rt_tmr_ptt_inputs(&ptt_inputs,ptt_ok&&bsp_panel_ptt(),ptt_ok,
+                          side_ok?rt_tmr_ptt(0,adc_value):0xff,side_ok,now);
+}
+static void ptt_trace(uint32_t now,uint8_t raw){
+ if(runtime.rx.windows_diag){
+  for(unsigned i=0;i<3;i++)if((raw^logged_ptt)&(1u<<i))
+   tr_wd_event(&runtime.rx.wd,now,(uint8_t)i,(raw&(1u<<i))?40:41);
+  if(transmitter.active!=logged_pa)
+   tr_wd_event(&runtime.rx.wd,now,(uint8_t)transmitter.owner,transmitter.active?42:43);
+ }
+ logged_ptt=raw;logged_pa=transmitter.active;
+}
 int bsp_target_service(void){
  if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio)){if(ready)tx.stop(tx.ctx);return -1;}
  uint32_t start=update_time();tr_loop_clock(&loop,start);
@@ -179,15 +218,10 @@ int bsp_target_service(void){
  uint16_t m=0;int e=bsp_panel_key_step(cycle_total,&m);
  if(e>0)matrix=m;
  else if(e<0)matrix=0; /* ambiguous scan cannot generate a key */
- if(adc){unsigned v;e=bsp_panel_adc_step(cycle_total,&v);if(e>0){adc_value=v;adc_sample_us=start;}
-  else if(e<0){adc=0;adc_value=65535;}}
- bool side_ok=adc&&start-adc_sample_us<=5000u;
- uint8_t side=side_ok?rt_tmr_ptt(0,adc_value):0xff;
- bool tx_available=cal.valid&&(ptt_ok||side_ok)&&!transmitter.fault&&!radio.fault;
- /* No global TX inhibit from the ADC or calibration. TX start itself
-    checks the selected profile and PA calibration before touching RF. */
- uint8_t raw=rt_tmr_ptt_inputs(&ptt_inputs,ptt_ok&&bsp_panel_ptt(),ptt_ok,
-                               side,side_ok,start);
+ uint8_t raw=sample_ptt(false);
+ start=update_time();tr_loop_clock(&loop,start);
+ ptt_trace(start,raw);
+ bool tx_available=cal.valid&&(ptt_ok||adc)&&!transmitter.fault&&!radio.fault;
  if(tr_loop_keys_due(&loop,start))tr_loop_key(&loop,rt_tmr_key(matrix),raw);
  TrRxPhase phase=runtime.rx.phase;
  uint32_t tunes=radio.tunes;
@@ -197,8 +231,21 @@ int bsp_target_service(void){
     after actual hardware writes, not before them. */
  if(runtime.rx.phase==TR_SETTLE&&(phase!=TR_SETTLE||radio.tunes!=tunes))runtime.rx.since=after;
  if(raw&&radio.tuned)rt_tmr_radio_off(&radio);
+ /* No stale PTT from before TX configuration or RX retune. */
+ if(transmitter.dirty){
+  uint8_t current=sample_ptt(transmitter.pending&&transmitter.link_ready&&transmitter.owner!=0);
+  after=update_time();tr_loop_clock(&loop,after);
+  if(!(current&(1u<<transmitter.owner))){
+   /* Deliver this release to BOTH state machines now. Otherwise a quick
+      re-press before the next visit sees TX_ACTIVE with hardware off. */
+   (void)tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,after,loop.ms,KNONE,current,false);
+  }
+  raw=current;
+ }
  rt_tmr_tx_service(&transmitter,after,raw);
+ ptt_trace(update_time(),raw);
  if(transmitter.fault)return -1;
+ if(lcd&&rt_tmr_ui_tx_status(&ui,transmitter.active))lcd=0;
  if(event==EV_SAVE){runtime.notice=2;runtime.notice_since=loop.ms;}
  if(gps_ok){e=bsp_gps_poll(&gps,loop.ms);if(e)gps_ok=0;}
  bool light=tr_loop_light(&loop,&gTriple,&runtime,event,transmitter.active)!=0;

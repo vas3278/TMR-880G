@@ -29,10 +29,11 @@ typedef struct {
  lcdq_zone zone[LCDQ_ZONES];lcdq_slot slot[2];
  lcdq_bus bus;lcdq_render render;void *ctx;
  uint32_t dirty,bytes,strips,coalesced;unsigned rr;
- int active,fault;
+ int active,fault,priority;
 } lcdq;
 void lcdq_init(lcdq *,lcdq_bus,lcdq_render,void *);
 int lcdq_submit(lcdq *,unsigned,lcdq_rect,const void *,size_t);
 int lcdq_service(lcdq *,uint32_t);
 unsigned lcdq_pending(const lcdq *);
+void lcdq_priority(lcdq *,unsigned id);
 #endif

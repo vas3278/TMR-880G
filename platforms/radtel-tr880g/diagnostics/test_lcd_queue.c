@@ -39,6 +39,16 @@ int main(void){
  drain();for(unsigned y=10;y<19;y++)assert(f.model_at[y]==29);
  assert(q.coalesced>0&&q.strips>=6&&q.strips<30);
  assert(lcdq_submit(&q,1,(lcdq_rect){0,0,1,1},&v,1)<0);
+ /* Small TX/RX indicator can overtake queued large zones, but never
+    mutate the active buffer. Initial background still goes first. */
+ init();v=7;
+ assert(!lcdq_submit(&q,1,(lcdq_rect){0,40,240,68},&v,1));
+ assert(!step(0));assert(!step(1));assert(!step(2));assert(!step(3));assert(!step(4));
+ assert(f.inflight);
+ v=9;assert(!lcdq_submit(&q,25,(lcdq_rect){184,0,56,12},&v,1));lcdq_priority(&q,25);
+ for(unsigned i=5;i<60&&!f.rows[11];i++)assert(!step(i));
+ assert(f.rows[11]&&f.model_at[11]==9&&f.rows[107]==0);
+ drain();
  /* Fault must freeze live buffer; never render or launch again. */
  init();assert(!lcdq_submit(&q,2,(lcdq_rect){0,0,4,4},&v,1));
  for(unsigned i=0;i<5;i++)assert(!step(i));
