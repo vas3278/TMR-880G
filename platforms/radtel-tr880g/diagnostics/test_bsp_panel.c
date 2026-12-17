@@ -12,8 +12,10 @@
 #define PD 0x40020c00u
 #define ADC 0x40012000u
 #define COM 0x40012304u
+#define TIM 0x40000400u
+#define DMA 0x40026000u
 static struct {
- uint32_t crm[64],gpio[4][16],adc[64],common;
+ uint32_t crm[64],gpio[4][16],adc[64],common,tim[32],dma[80];
  unsigned reset_asserts,reset_releases,conversions;
  unsigned deny_d,deny_adc,deny_reset,hold_reset;
  uint16_t pressed;
@@ -25,6 +27,8 @@ static uint32_t *reg(uint32_t a){
  if(a>=PA&&a<PD+64){unsigned p=(a-PA)/1024,o=(a-PA)%1024;assert(p<4&&o<64);return &f.gpio[p][o/4];}
  if(a>=ADC&&a<ADC+256)return &f.adc[(a-ADC)/4];
  if(a==COM)return &f.common;
+ if(a>=TIM&&a<TIM+128)return &f.tim[(a-TIM)/4];
+ if(a>=DMA&&a<DMA+320)return &f.dma[(a-DMA)/4];
  assert(!"unexpected register");return &f.common;
 }
 static uint32_t read(void *ctx,uint32_t a){
@@ -40,6 +44,7 @@ static uint32_t read(void *ctx,uint32_t a){
 }
 static void write(void *ctx,uint32_t a,uint32_t v){
  (void)ctx;
+ if(a==DMA+4){f.dma[0]&=~v;return;}
  if(a==CRM+0x30&&f.deny_d)v&=~8u;
  if(a==CRM+0x44&&f.deny_adc)v&=~(1u<<8);
  if(a==CRM+0x24){
@@ -93,6 +98,7 @@ static void reset(void){
 static uint32_t fake_us;
 static uint32_t fresh_clock(void){return ++fake_us;}
 extern void bsp_panel_test_fill(uint8_t *,unsigned,uint16_t);
+extern void bsp_panel_test_ais_sample(unsigned,uint16_t);
 int main(void){
  _Alignas(4) uint8_t pix[32];
  for(unsigned off=0;off<=2;off+=2)for(unsigned n=0;n<=11;n++){
@@ -183,6 +189,27 @@ int main(void){
  assert(bsp_panel_adc_step(300,&raw)==0);f.adc[0]&=~2u;
  assert(bsp_panel_adc_fresh(fresh_clock,&raw)<0);
  assert(f.adc[8/4]==0);
+ /* Actual shared ADC driver handover: CH1, 48k nominal, CH3 untouched. */
+ reset();assert(!bsp_panel_adc_init());f.crm[0x30/4]|=1u<<22;
+ f.dma[0x30/4]=0x91;f.dma[0x10c/4]=15;
+ assert(bsp_panel_ais_acquire(8000000,4000000)<0);
+ assert(!bsp_panel_ais_acquire(150000000,75000000));
+ assert(f.tim[0x2c/4]==1562&&f.tim[4/4]==32&&f.adc[0x34/4]==5);
+ assert((f.gpio[0][0]&(3u<<10))==(3u<<10));
+ assert(!bsp_panel_ais_start());
+ assert(f.adc[8/4]==0x13000301u&&f.dma[8/4]==0x25a1u&&f.dma[12/4]==512u&&f.tim[0]==1);
+ assert(f.dma[0x30/4]==0x91&&f.dma[0x10c/4]==15);
+ uint16_t block[BSP_AIS_BLOCK];
+ assert(bsp_panel_ais_read(block)==0);
+ for(unsigned i=0;i<512;i++)bsp_panel_test_ais_sample(i,(uint16_t)(1000+i));
+ f.dma[0]=4;assert(bsp_panel_ais_read(block)==1&&block[0]==1000&&block[255]==1255);
+ f.dma[0]=2;assert(bsp_panel_ais_read(block)==1&&block[0]==1256&&block[255]==1511);
+ f.dma[0]=6;assert(bsp_panel_ais_read(block)==-2);
+ f.dma[0]=8;assert(bsp_panel_ais_read(block)==-1&&f.tim[0]==0&&f.dma[8/4]==0);
+ assert(!bsp_panel_ais_release()&&f.adc[0x34/4]==12&&f.adc[8/4]==1);
+ assert((f.gpio[0][0]&(3u<<10))==0&&f.dma[0x30/4]==0x91);
+ f.raw=4095;assert(!bsp_panel_adc(&raw)&&raw==4095);
+ puts("PASS: AIS ADC1/PA5 ownership, TMR3 trigger, DMA1 CH1 half/full/gap/error, restore side ADC; TFT CH3 untouched");
  reset();f.deny_d=1;assert(bsp_panel_keys_init()==-100);
  reset();f.deny_adc=1;assert(bsp_panel_adc_init()==-30);
  reset();f.deny_reset=1;assert(bsp_panel_adc_init()==-35);

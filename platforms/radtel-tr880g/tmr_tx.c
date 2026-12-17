@@ -60,7 +60,7 @@ static bool tone(RtTmrTx *t,unsigned type,unsigned code){
 }
 static bool start(void *ctx,unsigned owner,TrPower power){
  RtTmrTx *t=ctx;
- if(t->fault||t->dirty||t->radio->fault||owner>=TR_COUNT)return false;
+ if(t->inhibited||t->fault||t->dirty||t->radio->fault||owner>=TR_COUNT)return false;
  const TrSlot *s=&t->state->slot[owner];if(s->mode>TR_MEMORY||s->mode==TR_AVIA)return false;
  const TrProfile *p=&s->profile[s->mode];TrMod mod=tr_mod(s);
  unsigned type=s->mode==TR_MEMORY?s->user.tx_type:0,code=s->mode==TR_MEMORY?s->user.tx_code:0;
@@ -90,7 +90,7 @@ void rt_tmr_tx_init(RtTmrTx *t,RtTmrRadio *r,const TrState *s,const RtTmrCal *c)
 TrTxIO rt_tmr_tx_io(RtTmrTx *t){return (TrTxIO){.ctx=t,.start=start,.active=active,.stop=stop};}
 void rt_tmr_tx_service(RtTmrTx *t,uint32_t now,uint8_t raw){
  if(!t->dirty)return;
- if(raw>7u||!(raw&(1u<<t->owner))){stop(t);return;}
+ if(t->inhibited||raw>7u||!(raw&(1u<<t->owner))){stop(t);return;}
  if(bsp_rf_tx_guard(t->radio->rf)){(void)fail(t);return;}
  if(!t->pending)return;
  if(!t->waiting){t->waiting=true;t->since=now;return;}

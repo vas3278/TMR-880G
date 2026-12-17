@@ -257,6 +257,9 @@ int bsp_panel_adc_fresh(uint32_t (*clock_us)(void),unsigned *raw){
 #define AIS_CH (AIS_DMA+8u)
 #define AIS_N (2u*BSP_AIS_BLOCK)
 static volatile uint16_t ais_dma[AIS_N] __attribute__((aligned(4)));
+#ifdef BSP_PANEL_HOST_TEST
+void bsp_panel_test_ais_sample(unsigned i,uint16_t v){if(i<AIS_N)ais_dma[i]=v;}
+#endif
 static uint32_t ais_pa_mode,ais_pa_pull,ais_period;
 static bool ais_owned,ais_running;
 static void ais_barrier(void){
@@ -266,13 +269,15 @@ static void ais_barrier(void){
 }
 void bsp_panel_ais_pause(void){
  if(!ais_owned)return;
- wr(AIS_TIM,0);wr(ADC+8,0);wr(AIS_CH,0);wr(AIS_DMA+4,15u);ais_running=false;
+ if(rd(CRM+0x40)&2u)wr(AIS_TIM,0);
+ wr(ADC+8,0);wr(AIS_CH,0);wr(AIS_DMA+4,15u);ais_running=false;
 }
 int bsp_panel_ais_release(void){
  if(!ais_owned)return 0;
  bsp_panel_ais_pause();
+ if(rd(AIS_CH)&1u)return -1;
  mod(PA+12,3u<<10,ais_pa_pull);mod(PA,3u<<10,ais_pa_mode);
- mod(CRM+0x40,2u,0);set_bits(CRM+0x20,2u);
+ set_bits(CRM+0x20,2u);mod(CRM+0x40,2u,0);
  ais_owned=false;adc_active=0;
  return bsp_panel_adc_init();
 }
@@ -297,9 +302,9 @@ int bsp_panel_ais_acquire(uint32_t core,uint32_t timer){
  return 0;
 }
 int bsp_panel_ais_start(void){
- if(!ais_owned||ais_running)return -1;
+ if(!ais_owned||ais_running||(rd(AIS_CH)&1u))return -1;
  wr(AIS_TIM,0);wr(ADC+8,1);
- if(wait_mask(ADC,0x40,0x40))return -1;
+ if(wait_mask(ADC,0x40,0x40)){bsp_panel_ais_pause();return -1;}
  wr(ADC,~0x3fu);wr(AIS_DMA+4,15u);
  wr(AIS_CH+4,AIS_N);wr(AIS_CH+8,ADC+0x4c);
  wr(AIS_CH+12,(uint32_t)(uintptr_t)ais_dma);
@@ -318,7 +323,9 @@ int bsp_panel_ais_read(uint16_t out[BSP_AIS_BLOCK]){
  wr(AIS_DMA+4,flags);
  ais_barrier();for(unsigned i=0;i<BSP_AIS_BLOCK;i++)out[i]=ais_dma[offset+i];ais_barrier();
  /* Opposite half completed during copy: reject rather than splice samples. */
- if(rd(AIS_DMA)&(flags&4u?2u:4u))return -2;
+ uint32_t after=rd(AIS_DMA)&14u;
+ if(after&8u||rd(ADC)&32u){bsp_panel_ais_pause();return -1;}
+ if(after&(flags&4u?2u:4u))return -2;
  return 1;
 }
 /* Compact 5x7 glyphs as rows; renderer streams rows, X first (portrait MADCTL 08). */

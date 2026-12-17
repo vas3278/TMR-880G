@@ -218,7 +218,7 @@ static int menu_rows(const TrDisplayView *v){
  return 0;
 }
 int rt_tmr_ui_tx_status(RtTmrUi *u,bool active){
- if(!u->scene||(u->tx_known&&u->tx_active==active))return 0;
+ if(!u->scene||u->scene==4||(u->tx_known&&u->tx_active==active))return 0;
  uint8_t state=active?1:0;
  if(bsp_panel_zone(25,(lcdq_rect){184,0,56,24},&state,1))return -1;
  bsp_panel_priority(25);u->tx_known=true;u->tx_active=active;return 0;
@@ -291,13 +291,13 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
  }
  Ui m={0};m.bg=BG;m.fg=WHITE;m.kind=6;
  copy(m.line1,"AIS RX ONLY");if(submit(1,(lcdq_rect){4,0,232,24},&m))return -1;
- m.kind=4;copy(m.line1,a->schedule.channel?"AIS2":"AIS1");copy(m.line2,a->fault?"ERROR":a->capture?"CAPTURE":"TUNE");
+ m.kind=4;copy(m.line1,a->schedule.channel?"AIS2":"AIS1");if(a->fault)snprintf(m.line2,24,"ERR %u",a->fault_code);else copy(m.line2,a->capture?"CAPTURE":"TUNE");
  if(submit(2,(lcdq_rect){4,24,232,31},&m))return -1;
  copy(m.line1,a->config.mode==RT_AIS_ALTERNATE?"ALT TEST":"UNSYNC");snprintf(m.line2,24,"%lu/%lu",(unsigned long)a->frames[0],(unsigned long)a->frames[1]);
  if(submit(3,(lcdq_rect){4,55,232,31},&m))return -1;
  copy(m.line1,"ADC MIN MAX");if(a->samples)snprintf(m.line2,24,"%u/%u",a->min,a->max);else copy(m.line2,"--");
  if(submit(4,(lcdq_rect){4,86,232,31},&m))return -1;
- copy(m.line1,"SAMPLES");snprintf(m.line2,24,"%lu",(unsigned long)a->samples);
+ copy(m.line1,"KSAMP/GAP");snprintf(m.line2,24,"%lu/%lu",(unsigned long)(a->samples/1000u),(unsigned long)a->gaps);
  if(submit(5,(lcdq_rect){4,117,232,31},&m))return -1;
  unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->store.records[i].mmsi)count++;
  for(unsigned row=0;row<4;row++){
@@ -306,7 +306,8 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
   for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->store.records[i].mmsi){
    const RtAisRecord *r=&a->store.records[i];if(index++!=first+row)continue;
    snprintf(m.line1,24,"%09lu",(unsigned long)r->mmsi);snprintf(m.line2,24,"%.16s",r->name[0]?r->name:r->emergency?"ALARM":"SHIP");
-   if(r->emergency)m.fg=0xffe0;break;
+   if(r->emergency)m.fg=0xffe0;
+   break;
   }
   if(!count&&!row)copy(m.line1,"NO PACKETS");
   if(submit(8+row,(lcdq_rect){4,(uint16_t)(148+row*31),232,31},&m))return -1;

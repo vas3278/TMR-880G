@@ -75,6 +75,7 @@ int main(void){
  RtTmrRadio r={0};RtTmrTx t;rt_tmr_tx_init(&t,&r,&s,&cal);TrTxIO io=rt_tmr_tx_io(&t);
  r.tuned=true;r.muted=false;io.stop(io.ctx);assert(r.tuned&&!r.muted&&!offs);
  cal.valid=false;assert(!io.start(io.ctx,0,TR_LOW));io.stop(io.ctx);assert(r.tuned&&!r.muted&&!offs);cal.valid=true;
+ t.inhibited=true;assert(!io.start(io.ctx,0,TR_LOW)&&!t.dirty&&!pa_writes);t.inhibited=false;
  assert(io.start(io.ctx,0,TR_LOW)&&!io.active(io.ctx)&&!pa_writes);
  rt_tmr_tx_service(&t,0,1);rt_tmr_tx_service(&t,9999,1);assert(!pa_writes);
  rt_tmr_tx_service(&t,10000,0);assert(!t.dirty&&!pa_writes&&regs[0x36]==0x007f);

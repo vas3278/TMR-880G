@@ -5,7 +5,7 @@ static unsigned tunes,starts,pauses;static uint32_t hz;
 static bool tune(void *ctx,uint32_t f){(void)ctx;tunes++;hz=f;return true;}
 static bool capture(void *ctx){(void)ctx;starts++;return true;}
 static void pause(void *ctx){(void)ctx;pauses++;}
-int main(void){
+int main(int argc,char **argv){
  static RtTmrAis a;RtTmrAisIO io={.tune=tune,.capture=capture,.pause=pause};
  rt_tmr_ais_enter(&a);rt_tmr_ais_step(&a,&io,0);assert(tunes==1&&hz==161975000&&!a.capture);
  rt_tmr_ais_step(&a,&io,1);rt_tmr_ais_step(&a,&io,13);assert(a.capture&&starts==1);
@@ -19,4 +19,13 @@ int main(void){
  rt_tmr_ais_leave(&a,&io);assert(a.schedule.phase==RT_AIS_STOP&&pauses>=3);
  rt_tmr_ais_enter(&a);assert(!a.fault&&a.config.mode==RT_AIS_CH1);
  puts("PASS: primary AIS executor fixed A/B, tune acknowledgement, settle, ADC gap and capture timeout");
+ if(argc==2){
+  FILE *in=fopen(argv[1],"rb");assert(in);
+  rt_tmr_ais_step(&a,&io,200);rt_tmr_ais_step(&a,&io,201);rt_tmr_ais_step(&a,&io,213);
+  assert(a.capture&&a.schedule.channel==0);
+  uint32_t now=214;size_t n;
+  while((n=fread(samples,sizeof samples[0],256,in))!=0){rt_tmr_ais_block(&a,samples,(unsigned)n,now);now+=6;}
+  fclose(in);assert(a.frames[0]==1&&a.store.records[0].mmsi==123456789u&&a.store.records[0].fix.valid);
+  puts("PASS: synthetic ADC12 -> discriminator -> NRZI/HDLC/FCS -> decoded target store");
+ }
 }

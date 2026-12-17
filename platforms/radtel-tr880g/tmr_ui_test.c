@@ -61,5 +61,11 @@ int main(void){
   assert(pixels[59][4]==0x07ff);v.channel_delete=true;fresh(&u,&v);assert(pixels[28][4]==0xffe0);
   v.channel_list=v.channel_delete=false;v.menu=0;v.submenu=0;v.edit=2;v.n=8;v.digits=33605000;fresh(&u,&v);assert(pixels[90][4]==0xffe0);v.edit=0;cases+=3;
  }
+ static RtTmrAis a;
+ memset(&u,0,sizeof u);a.capture=true;a.samples=48000;a.min=1000;a.max=3000;
+ a.store.records[0].mmsi=123456789;strcpy(a.store.records[0].name,"TEST SHIP");
+ assert(!rt_tmr_ui_ais(&u,&a,0)&&u.scene==4);
+ assert(!rt_tmr_ui_tx_status(&u,false)); /* must not overlay AIS header */
+ assert(coverage[0][4]==1&&coverage[150][4]==1);
  printf("PASS: native TFT selection, 4-row DMA geometry, menu/editor states and coverage: %u cases\n",cases);
 }

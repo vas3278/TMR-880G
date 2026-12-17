@@ -6,7 +6,7 @@
 typedef struct {
  RtAisSchedule schedule;RtAisScheduleConfig config;RtAisDemod demod;RtAisStore store;
  uint32_t frames[2],gaps,samples,last_block_ms;uint16_t min,max;
- bool capture,fault,tune_ok,tune_error;uint32_t epoch;
+ bool capture,fault,tune_ok,tune_error;uint8_t fault_code;uint32_t epoch;
 } RtTmrAis;
 typedef struct {void *ctx;bool (*tune)(void *,uint32_t);bool (*capture)(void *);void (*pause)(void *);} RtTmrAisIO;
 void rt_tmr_ais_enter(RtTmrAis *);
