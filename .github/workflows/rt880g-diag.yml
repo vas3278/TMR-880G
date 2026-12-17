@@ -98,6 +98,10 @@ jobs:
           /tmp/ais_dp_test
           arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -Wall -Wextra -Werror -c ais_dp.c -o /tmp/ais_dp-arm.o
           arm-none-eabi-size /tmp/ais_dp-arm.o
+      - name: Causal AIS simulator quick regression
+        run: |
+          cd platforms/radtel-tr880g
+          python3 ais_sim.py --csv ../../build/rt880g/ais-sim-quick.csv
       - name: Offline AIS discriminator replay experiments
         run: |
           cd platforms/radtel-tr880g
