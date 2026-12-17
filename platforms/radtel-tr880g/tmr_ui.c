@@ -51,11 +51,11 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault){
   m.fg=!a->enabled?0x8410:v->rx==(int)i?0x07e0:0xffff;m.strength=a->enabled?a->strength:0;
   snprintf(m.line1,sizeof m.line1,"%c %lu.%05lu",(char)('A'+i),(unsigned long)(a->hz/1000000u),(unsigned long)((a->hz%1000000u)/10u));
   const char *name=a->mode==TR_MARINE?"MAR":a->mode==TR_RIVER?"RIV":a->mode==TR_AVIA?"AIR":a->mode==TR_MEMORY?a->name:"VFO";
-  snprintf(m.line2,sizeof m.line2,"%.5s %u %s S%u",name,a->channel,a->mod==TR_AM?"AM":a->mod==TR_FMW?"WFM":"FM",a->sql_level);
+  snprintf(m.line2,sizeof m.line2,"%.5s %u %s S%u",name,(unsigned)a->channel,a->mod==TR_AM?"AM":a->mod==TR_FMW?"WFM":"FM",(unsigned)a->sql_level);
   if(submit(i+2,(lcdq_rect){0,(uint16_t)(24+i*68),240,68},&m))return -1;
  }
  memset(&m,0,sizeof m);m.bg=0x0010;m.fg=fault?0xf800:0xffff;
- snprintf(m.line1,sizeof m.line1,"%s",fault?"RF ERROR":"RX BENCH - TX OFF");
- snprintf(m.line2,sizeof m.line2,"%s",menu?"M OK EXIT BACK":"SETTINGS RAM ONLY");
+ snprintf(m.line1,sizeof m.line1,"%s",fault?"RF ERROR":"RX BENCH TX OFF");
+ snprintf(m.line2,sizeof m.line2,"%s",menu?"M OK EXIT BACK":"RAM SETTINGS");
  return submit(5,(lcdq_rect){0,228,240,48},&m);
 }

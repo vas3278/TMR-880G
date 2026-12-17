@@ -25,4 +25,5 @@ int bsp_panel_scene(lcdq_render,void *);
 int bsp_panel_zone(unsigned,lcdq_rect,const void *,size_t);
 void bsp_panel_light(bool);
 unsigned bsp_panel_glyph(char,unsigned);
+int bsp_panel_spi_div(unsigned div);
 #endif

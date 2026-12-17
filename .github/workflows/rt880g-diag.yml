@@ -109,6 +109,8 @@ jobs:
           python3 ais_replay_test.py /tmp/ais_replay
       - name: Compile core and link inert Cortex-M4 integration harness
         run: python3 platforms/radtel-tr880g/build.py
+      - name: Build functional TMR bench (separate image)
+        run: python3 platforms/radtel-tr880g/build_tmr.py
       - name: Build DIAG-01 and export bench transport image
         run: python3 platforms/radtel-tr880g/diagnostics/build_target.py
       - uses: actions/upload-artifact@v4

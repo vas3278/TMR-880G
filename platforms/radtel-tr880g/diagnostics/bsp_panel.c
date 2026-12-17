@@ -337,3 +337,5 @@ unsigned bsp_panel_glyph(char c,unsigned y){
  if(c>='a'&&c<='z')c=(char)(c-32);
  return glyph(c,y);
 }
+
+int bsp_panel_spi_div(unsigned div){if(lcdq_pending(&display))return -1;return bsp_lcd_dma_divider(&transport,div);}
