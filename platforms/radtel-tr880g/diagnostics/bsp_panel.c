@@ -248,6 +248,79 @@ int bsp_panel_adc_fresh(uint32_t (*clock_us)(void),unsigned *raw){
  }
  return 1;
 }
+/* Exclusive ADC1 owner in AIS mode. AT32F423 SDK: ADC1 DMAMUX request 5,
+ * TMR3 TRGO selector 3, rising edge; DMA1 channel1, independent of TFT CH3.
+ * PA5 is experimental related-board AUDIO tap, never driven as DAC.
+ * No interrupt, no DMA wait. Side PTT ADC is unavailable until release. */
+#define AIS_TIM 0x40000400u
+#define AIS_DMA 0x40026000u
+#define AIS_CH (AIS_DMA+8u)
+#define AIS_N (2u*BSP_AIS_BLOCK)
+static volatile uint16_t ais_dma[AIS_N] __attribute__((aligned(4)));
+static uint32_t ais_pa_mode,ais_pa_pull,ais_period;
+static bool ais_owned,ais_running;
+static void ais_barrier(void){
+#if defined(__arm__) || defined(__thumb__)
+ __asm volatile("dmb sy" ::: "memory");
+#endif
+}
+void bsp_panel_ais_pause(void){
+ if(!ais_owned)return;
+ wr(AIS_TIM,0);wr(ADC+8,0);wr(AIS_CH,0);wr(AIS_DMA+4,15u);ais_running=false;
+}
+int bsp_panel_ais_release(void){
+ if(!ais_owned)return 0;
+ bsp_panel_ais_pause();
+ mod(PA+12,3u<<10,ais_pa_pull);mod(PA,3u<<10,ais_pa_mode);
+ mod(CRM+0x40,2u,0);set_bits(CRM+0x20,2u);
+ ais_owned=false;adc_active=0;
+ return bsp_panel_adc_init();
+}
+int bsp_panel_ais_acquire(uint32_t core,uint32_t timer){
+ if(ais_owned||core!=150000000u||timer!=75000000u||!unlocked(PA,5)||
+    !(rd(CRM+0x30)&(1u<<22))||(rd(AIS_CH)&1u)||
+    (rd(CRM+0x40)&(1u<<29)))return -1;
+ ais_pa_mode=rd(PA)&(3u<<10);ais_pa_pull=rd(PA+12)&(3u<<10);
+ ais_period=(timer+24000u)/48000u-1u;
+ /* Claim ADC only after all preconditions. Force the old conversion off. */
+ ais_owned=true;adc_active=0;wr(ADC+8,0);
+ if(bsp_panel_adc_init()||setup(PA,5,3,0,0,0)){(void)bsp_panel_ais_release();return -1;}
+ wr(ADC+8,0);
+ set_bits(CRM+0x40,2u);set_bits(CRM+0x20,2u);mod(CRM+0x20,2u,0);
+ if(!(rd(CRM+0x40)&2u)||(rd(CRM+0x20)&2u)){(void)bsp_panel_ais_release();return -1;}
+ wr(AIS_TIM,0);wr(AIS_TIM+4,0);wr(AIS_TIM+0x0c,0);
+ wr(AIS_TIM+0x28,0);wr(AIS_TIM+0x2c,ais_period);wr(AIS_TIM+0x14,1);
+ wr(AIS_TIM+0x10,0);wr(AIS_TIM+4,2u<<4);
+ wr(ADC+4,0);wr(ADC+0x10,5u<<15);wr(ADC+0x2c,0);wr(ADC+0x30,0);wr(ADC+0x34,5);
+ mod(AIS_DMA+0x100,1,1);wr(AIS_DMA+0x104,5u);
+ if(rd(AIS_DMA+0x104)!=5u||rd(ADC+0x34)!=5u){(void)bsp_panel_ais_release();return -1;}
+ return 0;
+}
+int bsp_panel_ais_start(void){
+ if(!ais_owned||ais_running)return -1;
+ wr(AIS_TIM,0);wr(ADC+8,1);
+ if(wait_mask(ADC,0x40,0x40))return -1;
+ wr(ADC,~0x3fu);wr(AIS_DMA+4,15u);
+ wr(AIS_CH+4,AIS_N);wr(AIS_CH+8,ADC+0x4c);
+ wr(AIS_CH+12,(uint32_t)(uintptr_t)ais_dma);
+ ais_barrier();wr(AIS_CH,0x25a1u); /* circular, halfwords, increment, high */
+ wr(ADC+8,0x13000301u); /* TRGO3, rising, DMA enable/repeat, ADEN */
+ if(rd(ADC+8)!=0x13000301u||!(rd(AIS_CH)&1u)){bsp_panel_ais_pause();return -1;}
+ wr(AIS_TIM+0x24,0);wr(AIS_TIM,1);ais_running=true;return 0;
+}
+int bsp_panel_ais_read(uint16_t out[BSP_AIS_BLOCK]){
+ if(!ais_running||!out)return -1;
+ uint32_t flags=rd(AIS_DMA)&14u;
+ if(flags&8u||rd(ADC)&32u){bsp_panel_ais_pause();return -1;}
+ if(!flags)return 0;
+ if(flags==6u){wr(AIS_DMA+4,6u);return -2;}
+ unsigned offset=flags&4u?0:BSP_AIS_BLOCK;
+ wr(AIS_DMA+4,flags);
+ ais_barrier();for(unsigned i=0;i<BSP_AIS_BLOCK;i++)out[i]=ais_dma[offset+i];ais_barrier();
+ /* Opposite half completed during copy: reject rather than splice samples. */
+ if(rd(AIS_DMA)&(flags&4u?2u:4u))return -2;
+ return 1;
+}
 /* Compact 5x7 glyphs as rows; renderer streams rows, X first (portrait MADCTL 08). */
 static unsigned glyph(char c,unsigned y){
  static const uint8_t dig[10][7]={{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};

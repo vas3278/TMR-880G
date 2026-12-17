@@ -156,3 +156,33 @@ int bsp_rf_tx_shutdown(bsp_rf *r){
  if(a||b!=0x007f||c||bsp_rf_tx_guard(r))e=-1;
  return e;
 }
+
+/* Documented BK4819 V3 2B[10:8] RX filter bypass, 31[3] compander,
+ * 30[8] discriminator. Only A RX route; PA stays off. Save/restore
+ * original voice filter values rather than changing the voice profile. */
+int bsp_rf_ais_begin(bsp_rf *r,bsp_rf_ais_state *s){
+ if(!s||bsp_rf_rx_guard(r))return -1;
+ uint16_t pa,link;
+ if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||pa!=0x007f||link!=0)return -1;
+ if(read_word(r,0,0x2b,&s->filters)||read_word(r,0,0x31,&s->compander)||
+    s->filters==0xffffu||s->compander==0xffffu)return -1;
+ s->saved=true;return 0;
+}
+int bsp_rf_ais_config(bsp_rf *r,const bsp_rf_ais_state *s){
+ if(!s||!s->saved||bsp_rf_rx_guard(r))return -1;
+ uint16_t pa,link,gate,a,b,c;
+ if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||read_word(r,0,0x33,&gate)||
+    pa!=0x007f||link!=0xbff1u||gate!=0x10u)return -1;
+ write_a(r,0x2b,s->filters|0x0700u);write_a(r,0x31,s->compander&~8u);write_a(r,0x30,0xbef1u);
+ if(read_word(r,0,0x2b,&a)||read_word(r,0,0x31,&b)||read_word(r,0,0x30,&c))return -1;
+ return a!=(s->filters|0x0700u)||b!=(s->compander&~8u)||c!=0xbef1u?-1:0;
+}
+int bsp_rf_ais_end(bsp_rf *r,bsp_rf_ais_state *s){
+ if(!s||!s->saved)return 0;
+ if(bsp_rf_rx_guard(r))return -1;
+ uint16_t pa,link,a,b;
+ if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||pa!=0x007f||link!=0)return -1;
+ write_a(r,0x2b,s->filters);write_a(r,0x31,s->compander);
+ if(read_word(r,0,0x2b,&a)||read_word(r,0,0x31,&b)||a!=s->filters||b!=s->compander)return -1;
+ s->saved=false;return 0;
+}

@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define BG 0x10c4u
-#define SELECT_BG 0x12adu
+#define SELECT_BG 0x2376u
 #define SELECT_EDGE 0x07ffu
 #define EDIT_EDGE 0xffe0u
 #define WHITE 0xffffu
@@ -66,9 +66,9 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
  (void)ctx;
  if(!id){memset(out,0,r.w*2u);return;}
  if(id==25){
-  uint16_t bg=data[0]?TX_RED:0x0320;
+  uint16_t bg=data[0]?TX_RED:RX_GREEN;
   for(unsigned i=0;i<r.w;i++)pixel(out,i,bg);
-  text(out,r,y,r.x+15,5,2,2,data[0]?"TX":"RX",WHITE);return;
+  text(out,r,y,r.x+15,5,2,2,data[0]?"TX":"RX",data[0]?WHITE:0);return;
  }
  Ui m;memcpy(&m,data,sizeof m);
  unsigned top=m.top,dy=y-top,h=m.height;
@@ -91,7 +91,7 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
   unsigned a=fit(m.line1,r.w-12,2);
   text(out,r,y,r.x+6,top+5,a,2,m.line1,m.fg);
  }else{
-  unsigned x=r.x+(m.selected?8:4);
+  unsigned x=r.x+8;
   unsigned scale=fit(m.line1,r.w-(x-r.x)-4,m.kind==1||m.kind==3?3:2);
   unsigned second=fit(m.line2,r.w-(x-r.x)-4,2);
   text(out,r,y,x,top+4,scale,scale,m.line1,m.fg);
@@ -213,7 +213,7 @@ static int menu_rows(const TrDisplayView *v){
    a.selected=sel?(v->menu_edit?2:1):0;value(a.line2,v,item,child,sel&&v->menu_edit);
   }
   if(a.selected)a.bg=SELECT_BG;
-  if(submit(8+row,(lcdq_rect){0,(uint16_t)(28+row*31),240,31},&a))return -1;
+  if(submit(8+row,(lcdq_rect){4,(uint16_t)(28+row*31),232,31},&a))return -1;
  }
  return 0;
 }
@@ -225,7 +225,7 @@ int rt_tmr_ui_tx_status(RtTmrUi *u,bool active){
 }
 int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_available){
  bool menu=v->menu||v->channel_open||v->channel_list||v->edit;
- bool detail=!menu&&(v->diagnostic||v->station_control);
+ bool detail=!menu&&v->diagnostic;
  int scene=menu?2:detail?3:1;
  if(u->scene!=scene){
   int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
@@ -243,7 +243,7 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
  }else{
   for(unsigned i=0;i<3;i++){
    const TrDisplayRow *a=&v->row[i];memset(&m,0,sizeof m);m.kind=detail?2:1;
-   m.selected=i==v->selected;m.bg=m.selected?SELECT_BG:BG;
+   m.selected=i==v->selected?(v->station_control?2:1):0;m.bg=m.selected?SELECT_BG:BG;
    m.fg=v->tx==(int)i?0xfbcdu:!a->enabled?MUTED:v->rx==(int)i?RX_GREEN:WHITE;
    m.strength=a->enabled&&v->tx!=(int)i?a->strength:0;
    if(detail){
@@ -256,7 +256,7 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
     if(a->mode==TR_DIRECT||a->mode==TR_MEMORY)snprintf(m.line2,sizeof m.line2,"%.6s %.3s S%u %.3s",name(a),mod(a),(unsigned)a->sql_level%10u,state);
     else snprintf(m.line2,sizeof m.line2,"%.3s %u %.3s S%u %.3s",name(a),(unsigned)a->channel%10000u,mod(a),(unsigned)a->sql_level%10u,state);
    }
-   if(submit(i+2,(lcdq_rect){0,(uint16_t)(24+i*68),(uint16_t)(detail?60:240),68},&m))return -1;
+   if(submit(i+2,(lcdq_rect){4,(uint16_t)(24+i*68),(uint16_t)(detail?52:232),68},&m))return -1;
   }
   if(detail){
    unsigned selected=v->tx>=0&&v->tx<3?(unsigned)v->tx:v->selected<3?v->selected:0;
@@ -274,11 +274,43 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
  }
  memset(&m,0,sizeof m);m.bg=0x0010;m.fg=fault?TX_RED:WHITE;
  if(menu){
-  copy(m.line1,v->menu_edit||(v->channel_open&&v->channel_editor.stage)||v->edit?lang(v,"M OK","M ОК"):lang(v,"M SELECT","M ВЫБОР"));
-  copy(m.line2,lang(v,"EXIT BACK","EXIT НАЗАД"));
+  copy(m.line1,v->menu_edit||(v->channel_open&&v->channel_editor.stage)||v->edit?lang(v,"-- OK","-- ОК"):lang(v,"-- SELECT","-- ВЫБОР"));
+  copy(m.line2,lang(v,"- - BACK","- - НАЗАД"));
   return submit(5,(lcdq_rect){0,276,240,44},&m);
  }
  copy(m.line1,fault?"RF ERROR":v->tx>=0?"TX ACTIVE":tx_available?"TMR RX TX":"TX UNAVAILABLE");
- copy(m.line2,"RAM SETTINGS");
+ copy(m.line2,v->station_control?"-- OK   - - BACK":"RAM SETTINGS");
  return submit(5,(lcdq_rect){0,228,240,48},&m);
+}
+
+int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
+ if(u->scene!=4){
+  int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
+  u->scene=4;u->tx_known=false;
+  if(bsp_panel_zone(0,(lcdq_rect){0,0,240,320},0,0))return -1;
+ }
+ Ui m={0};m.bg=BG;m.fg=WHITE;m.kind=6;
+ copy(m.line1,"AIS RX ONLY");if(submit(1,(lcdq_rect){4,0,232,24},&m))return -1;
+ m.kind=4;copy(m.line1,a->schedule.channel?"AIS2":"AIS1");copy(m.line2,a->fault?"ERROR":a->capture?"CAPTURE":"TUNE");
+ if(submit(2,(lcdq_rect){4,24,232,31},&m))return -1;
+ copy(m.line1,a->config.mode==RT_AIS_ALTERNATE?"ALT TEST":"UNSYNC");snprintf(m.line2,24,"%lu/%lu",(unsigned long)a->frames[0],(unsigned long)a->frames[1]);
+ if(submit(3,(lcdq_rect){4,55,232,31},&m))return -1;
+ copy(m.line1,"ADC MIN MAX");if(a->samples)snprintf(m.line2,24,"%u/%u",a->min,a->max);else copy(m.line2,"--");
+ if(submit(4,(lcdq_rect){4,86,232,31},&m))return -1;
+ copy(m.line1,"SAMPLES");snprintf(m.line2,24,"%lu",(unsigned long)a->samples);
+ if(submit(5,(lcdq_rect){4,117,232,31},&m))return -1;
+ unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->store.records[i].mmsi)count++;
+ for(unsigned row=0;row<4;row++){
+  memset(&m,0,sizeof m);m.kind=4;m.bg=BG;m.fg=WHITE;
+  unsigned index=0;
+  for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->store.records[i].mmsi){
+   const RtAisRecord *r=&a->store.records[i];if(index++!=first+row)continue;
+   snprintf(m.line1,24,"%09lu",(unsigned long)r->mmsi);snprintf(m.line2,24,"%.16s",r->name[0]?r->name:r->emergency?"ALARM":"SHIP");
+   if(r->emergency)m.fg=0xffe0;break;
+  }
+  if(!count&&!row)copy(m.line1,"NO PACKETS");
+  if(submit(8+row,(lcdq_rect){4,(uint16_t)(148+row*31),232,31},&m))return -1;
+ }
+ memset(&m,0,sizeof m);m.bg=0x0010;m.fg=WHITE;copy(m.line1,"1 TMR  2 A  3 B");copy(m.line2,"4 ALT   UP/DOWN");
+ return submit(24,(lcdq_rect){0,276,240,44},&m);
 }

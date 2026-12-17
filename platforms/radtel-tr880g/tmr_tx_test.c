@@ -33,7 +33,7 @@ static void river_points(void){
   for(unsigned power=0;power<=TR_HIGH;power++){
    assert(io.start(io.ctx,0,(TrPower)power));
    unsigned l=ch->tx_hz<320000000u?19u:11u; /* band5/point12 or band6/point3 */
-   unsigned code=l+15u*power;
+   unsigned code=l+(power==TR_LOW?0u:power==TR_HIGH?30u:ch->tx_hz<320000000u?15u:7u);
    assert(t.plan.code==ch->tx_hz/10u&&t.plan.gate==4&&t.plan.pa==((code<<10)|0xffu));
    io.stop(io.ctx);assert(!t.dirty&&!t.active);
    count++;
@@ -47,7 +47,7 @@ static void river_points(void){
    assert(tr_direct_commit(&s,hz));
    for(unsigned power=0;power<=TR_HIGH;power++){
     assert(io.start(io.ctx,0,(TrPower)power));
-    assert(t.plan.code==hz/10u&&t.plan.pa==(((l+15u*power)<<10)|0xffu));
+    assert(t.plan.code==hz/10u&&t.plan.pa==(((l+(power==TR_LOW?0u:power==TR_HIGH?30u:b?7u:15u))<<10)|0xffu));
     io.stop(io.ctx);count++;
    }
   }
@@ -63,6 +63,9 @@ int main(void){
  assert(rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_LOW,&plan)&&plan.code==15680000u&&plan.gate==8&&plan.pa==0x5cff&&plan.deviation==0x34e2);
  assert(rt_tmr_tx_plan(&cal,300250000,TR_FMN,TR_MID,&plan)&&plan.gate==4&&plan.pa==0x7cff&&plan.deviation==0x1234);
  assert(rt_tmr_tx_plan(&cal,336050000,TR_FMW,TR_HIGH,&plan)&&plan.pa==0xa0ff);
+ assert(rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_MID,&plan)&&plan.pa==0x6cff);
+ assert(rt_tmr_tx_plan(&cal,145620000,TR_FMN,TR_MID,&plan)&&plan.pa==0x6cff);
+ assert(rt_tmr_tx_plan(&cal,336050000,TR_FMW,TR_MID,&plan)&&plan.pa==0x6cff);
  assert(rt_tmr_tx_plan(&cal,432975000,TR_FMW,TR_LOW,&plan)&&plan.gate==4);
  assert(!rt_tmr_tx_plan(&cal,121500000,TR_AM,TR_LOW,&plan)&&!rt_tmr_tx_plan(&cal,145620000,TR_AM,TR_LOW,&plan));
  cal.data[8]=0xff;cal.data[9]=5;assert(rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_LOW,&plan)&&plan.filter3k==0xf50b&&plan.filter300a==0x8be3&&plan.filter300b==0x352d);seed(&cal);

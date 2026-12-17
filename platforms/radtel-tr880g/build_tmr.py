@@ -15,7 +15,7 @@ def run(*a):
     subprocess.run(a,cwd=root,check=True)
 sources=[root/Path(x).with_suffix(".c") for x in re.findall(r"triple/[a-z_]+\.o",(root/"triple/core.mk").read_text())]
 sources += [diag/(n+".c") for n in ("diag_core","diag_events","diag_stream","bsp_guard","bsp_mmio","bsp_uart","bsp_startup","bsp_target","bsp_clock","bsp_rf","bsp_heap","bsp_panel","lcd_queue","bsp_lcd_dma","bsp_gps","bsp_nor_id")]
-sources += [src/(n+".c") for n in ("tmr_target","tmr_radio","tmr_ui","tmr_telemetry","tmr_tx")]
+sources += [src/(n+".c") for n in ("tmr_target","tmr_radio","tmr_ui","tmr_telemetry","tmr_tx","tmr_ais","ais_scheduler","ais_demod","ais_bits","ais_decode","ais_model","navigation")]
 sources += [root/"dcs.c"]
 objs=[]
 for i,s in enumerate(sources):
@@ -36,6 +36,6 @@ assert struct.unpack_from("<II",data)==(0x200099c8,0x08002ac1)
 assert all((v&1) and 0x08002a00<=(v&~1)<0x08002800+len(data) for v in struct.unpack_from("<126I",data,8))
 image=data+b"\xff"*(246*1024-len(data))
 (package/"TMR-880G-RX-TX-BENCH.bin").write_bytes(image)
-(package/"manifest.json").write_text(json.dumps(dict(status="experimental-rx-tx-bench",hardware_verified=False,tx_enabled=True,tx_hardware_verified=False,tx_requires_factory_calibration=True,nor_writes=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
+(package/"manifest.json").write_text(json.dumps(dict(status="experimental-rx-tx-bench",hardware_verified=False,tx_enabled=True,tx_hardware_verified=False,tx_requires_factory_calibration=True,nor_writes=False,ais_primary_rx_experimental=True,ais_hardware_verified=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
 (package/"size.txt").write_text((out/"size.txt").read_text())
 print("TMR RX/TX bench:",len(data),"bytes (calibration-gated FM TX, hardware acceptance pending)")

@@ -19,6 +19,12 @@ int bsp_panel_adc_step(uint32_t now_cycles,unsigned *raw);
  * clock callback returns monotonic microseconds, wrap safe. */
 int bsp_panel_adc_fresh(uint32_t (*clock_us)(void),unsigned *raw);
 int bsp_panel_set_clock(uint32_t hz);
+#define BSP_AIS_BLOCK 256u
+int bsp_panel_ais_acquire(uint32_t core_hz,uint32_t timer_hz);
+int bsp_panel_ais_start(void);
+void bsp_panel_ais_pause(void);
+int bsp_panel_ais_read(uint16_t out[BSP_AIS_BLOCK]); /* 1 block, 0 pending, -2 gap, -1 fatal */
+int bsp_panel_ais_release(void);
 int bsp_panel_resume(unsigned spi_div);
 int bsp_panel_suspend(void);
 int bsp_panel_bench(unsigned pattern,unsigned value);

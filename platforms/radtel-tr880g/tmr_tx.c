@@ -20,7 +20,13 @@ bool rt_tmr_tx_plan(const RtTmrCal *c,uint32_t hz,TrMod mod,TrPower power,RtTmrT
  uint16_t dev=le(b+(mod==TR_FMW?3:10));
  int32_t offset=(int32_t)le(b)-32768;
  if(!l||l>63||h<l||h>63||!dev||dev==0xffffu||offset< -2000||offset>2000)return false;
- unsigned pa=power==TR_LOW?l:power==TR_MID?(l+h)/2u:h;
+ /* Independent per factory point, in quarters of the stock code interval.
+    0 = unchanged stock MID (1/2). Initial measured VHF/336 points use
+    1/4 as a conservative bench setting, NOT a calibrated watt value.
+    300 MHz and unmeasured points retain stock MID. */
+ static const uint8_t mid_quarters[9][16]={[0]={[2]=1,[4]=1},[6]={[3]=1}};
+ unsigned q=mid_quarters[slot][index];if(!q)q=2;
+ unsigned pa=power==TR_LOW?l:power==TR_MID?l+(h-l)*q/4u:h;
  static const uint16_t f3[]={0xe61c,0xdf22,0xd42d,0xcc35,0xfa02};
  static const uint16_t f300[][2]={{0x8bd7,0x3507},{0x8aed,0x35e1},{0x8a96,0x3606},{0x8908,0x3779},{0x8dde,0x335a},{0x8eb3,0x32ba},{0x8f88,0x3201}};
  unsigned j=c->data[8],k=c->data[9];

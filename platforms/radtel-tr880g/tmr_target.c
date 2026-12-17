@@ -5,6 +5,7 @@
 #include "tmr_telemetry.h"
 #include "tmr_tx.h"
 #include "tmr_input.h"
+#include "tmr_ais.h"
 #include "diagnostics/bsp_nor_id.h"
 #include "../../triple/integration.h"
 #include "../../triple/loop.h"
@@ -33,6 +34,11 @@ static RtTmrCal cal;
 static RtTmrTx transmitter;
 static TrTxIO tx;
 static RtTmrPttInputs ptt_inputs;
+static RtTmrAis ais;
+static bsp_rf_ais_state ais_rf;
+static bool ais_mode,ais_adc;
+static TrKey mode_key=KNONE;
+static unsigned ais_first;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
 static uint32_t key_good_us,key_error_log_us;
 static bool key_valid;
@@ -218,6 +224,54 @@ static void ptt_trace(uint32_t now,uint8_t raw){
  }
  logged_ptt=raw;logged_pa=transmitter.active;
 }
+static bool ais_tune(void *ctx,uint32_t hz){
+ (void)ctx;
+ /* Existing primary receiver only. No TX path or chip B. */
+ return (hz==161975000u||hz==162025000u)&&rx.tune(rx.ctx,hz,TR_FMW)&&!bsp_rf_ais_config(&rf_bus,&ais_rf);
+}
+static bool ais_capture(void *ctx){(void)ctx;return ais_adc&&!bsp_panel_ais_start();}
+static void ais_pause(void *ctx){(void)ctx;if(ais_adc)bsp_panel_ais_pause();}
+static const RtTmrAisIO ais_io={.tune=ais_tune,.capture=ais_capture,.pause=ais_pause};
+static void enter_ais(void){
+ tx.stop(tx.ctx);rt_tmr_radio_off(&radio);
+ tr_runtime_init(&runtime);gTriple.tx_owner=-1;
+ memset(&ptt_inputs,0,sizeof ptt_inputs);adc_pending=adc_sample_valid=false;
+ rt_tmr_ais_enter(&ais);ais_mode=true;ais_first=0;
+ if(radio.fault||transmitter.fault||bsp_rf_ais_begin(&rf_bus,&ais_rf)){ais.fault=true;return;}
+ if(!adc||bsp_panel_ais_acquire(core_hz,bus_hz()*2u)){ais.fault=true;return;}
+ ais_adc=true;adc=0;
+}
+static bool leave_ais(void){
+ rt_tmr_ais_leave(&ais,&ais_io);rt_tmr_radio_off(&radio);
+ if(bsp_rf_ais_end(&rf_bus,&ais_rf)||radio.fault)return false;
+ if(ais_adc){adc=bsp_panel_ais_release()==0;ais_adc=false;}
+ adc_pending=adc_sample_valid=false;adc_value=65535;
+ memset(&ptt_inputs,0,sizeof ptt_inputs);tr_runtime_init(&runtime);gTriple.tx_owner=-1;
+ ais_mode=false;return true;
+}
+static int ais_service(uint32_t start,TrKey click){
+ if(click==K1){if(!leave_ais())return -1;return 0;}
+ if(click==K2)rt_tmr_ais_mode(&ais,RT_AIS_CH1);
+ if(click==K3)rt_tmr_ais_mode(&ais,RT_AIS_CH2);
+ if(click==K4)rt_tmr_ais_mode(&ais,RT_AIS_ALTERNATE);
+ if(click==KUP&&ais_first)ais_first--;
+ if(click==KDOWN&&ais_first<RT_NAV_CAP-4)ais_first++;
+ if(ais.capture){
+  uint16_t block[BSP_AIS_BLOCK];int n=bsp_panel_ais_read(block);
+  if(n>0)rt_tmr_ais_block(&ais,block,BSP_AIS_BLOCK,loop.ms);
+  else if(n==-2)rt_tmr_ais_gap(&ais);
+  else if(n<0){ais.fault=true;ais_pause(0);ais.capture=false;}
+ }
+ rt_tmr_ais_step(&ais,&ais_io,loop.ms);
+ if(ais.fault&&radio.tuned)rt_tmr_radio_off(&radio);
+ if(gps_ok&&bsp_gps_poll(&gps,loop.ms))gps_ok=0;
+ loop.raw=0;
+ bool light=tr_loop_light(&loop,&gTriple,&runtime,EV_NONE,false)!=0;
+ if(light!=lit){bsp_panel_light(light);lit=light;}
+ if(lcd&&loop.ms-draw_at>=150u){draw_at=loop.ms;if(rt_tmr_ui_ais(&ui,&ais,ais_first))lcd=0;}
+ if(lcd&&bsp_panel_service(loop.ms))lcd=0;
+ (void)start;return 0;
+}
 int bsp_target_service(void){
  if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio)){if(ready)tx.stop(tx.ctx);return -1;}
  uint32_t start=update_time();tr_loop_clock(&loop,start);
@@ -247,7 +301,15 @@ int bsp_target_service(void){
   }
   logged_key=loop.key;
  }
+ /* Mode key edge; ignore K1 in TMR menu/editor or during TX.
+    In AIS no call to tr_runtime_tick_tx or side-ADC/PTT sampling. */
+ TrKey click=loop.key!=mode_key?loop.key:KNONE;mode_key=loop.key;
+ if(ais_mode)return ais_service(start,click);
  uint8_t raw=sample_ptt(false);
+ if(click==K1&&!raw&&!bsp_panel_ptt()&&!transmitter.dirty&&runtime.tx.phase==TX_RX&&
+    !runtime.keys.menu&&!runtime.keys.station_control&&!runtime.keys.edit&&!runtime.keys.locked){
+  enter_ais();return ais_service(start,KNONE);
+ }
  start=update_time();tr_loop_clock(&loop,start);
  ptt_trace(start,raw);
  bool tx_available=cal.valid&&(ptt_ok||adc)&&!transmitter.fault&&!radio.fault;

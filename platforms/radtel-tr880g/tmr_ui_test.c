@@ -30,35 +30,36 @@ int main(void){
  for(unsigned i=0;i<3;i++){v.row[i].enabled=true;v.row[i].mode=TR_DIRECT;v.row[i].hz=v.row[i].tx_hz=145620000;v.row[i].strength=70;}
  for(unsigned detail=0;detail<2;detail++)for(unsigned i=0;i<3;i++){
   v.diagnostic=detail;v.selected=i;fresh(&u,&v);
-  assert(pixels[24+68*i][0]==0x07ff&&pixels[25+68*i][detail?59:239]==0x07ff);
-  assert(pixels[24+68*i+4][4]!=0x07ff); /* no horizontal stripes */
-  assert(pixels[24+68*((i+1)%3)][0]!=0x07ff);
+  assert(pixels[24+68*i][4]==0x07ff&&pixels[25+68*i][detail?55:235]==0x07ff);
+  assert(pixels[24+68*i+4][8]!=0x07ff); /* no horizontal stripes */
+  assert(pixels[24+68*((i+1)%3)][4]!=0x07ff);
+  v.station_control=true;fresh(&u,&v);assert(u.scene==(detail?3:1));assert(pixels[24+68*i][4]==0xffe0);v.station_control=false;
  }
  v.diagnostic=false;
  unsigned cases=0;
  for(unsigned l=0;l<2;l++){v.language=l;
   for(unsigned m=1;m<=14;m++){
    v.menu=m;v.engineering=(m>=2&&m<=6)||m==8;v.submenu=0;v.menu_edit=false;fresh(&u,&v);
-   for(unsigned y=28;y<320;y++)for(unsigned x=0;x<240;x++)assert(coverage[y][x]==1);
+   for(unsigned y=28;y<320;y++)for(unsigned x=4;x<236;x++)assert(coverage[y][x]==1);
    cases++;
    unsigned n=m==8?20:m==10?2:m==9||m==11||m==13?3:m==4||m==5?5:0;
    for(unsigned sub=1;sub<=n;sub++){
     v.submenu=sub;v.menu_edit=false;fresh(&u,&v);
-    unsigned row=sub>8?7:sub-1;assert(pixels[28+31*row][0]==0x07ff);
+    unsigned row=sub>8?7:sub-1;assert(pixels[28+31*row][4]==0x07ff);
     v.menu_edit=true;v.menu_value=1;fresh(&u,&v);
-    assert(pixels[28+31*row][0]==0xffe0);assert(pixels[28+31*row+4][4]!=0xffe0);cases+=2;
+    assert(pixels[28+31*row][4]==0xffe0);assert(pixels[28+31*row+4][8]!=0xffe0);cases+=2;
    }
   }
   v.menu=9;v.submenu=1;v.menu_edit=false;v.channel_open=true;
   tr_ce_begin(&v.channel_editor,156800000,TR_FMW);
   for(unsigned item=0;item<8;item++){
-   v.channel_editor.item=item;v.channel_editor.stage=0;fresh(&u,&v);assert(pixels[28+31*item][0]==0x07ff);
-   tr_ce_open(&v.channel_editor);fresh(&u,&v);assert(pixels[28+31*item][0]==0xffe0);cases+=2;
+   v.channel_editor.item=item;v.channel_editor.stage=0;fresh(&u,&v);assert(pixels[28+31*item][4]==0x07ff);
+   tr_ce_open(&v.channel_editor);fresh(&u,&v);assert(pixels[28+31*item][4]==0xffe0);cases+=2;
   }
   v.channel_open=false;v.channel_list=true;v.list_count=3;v.channel_cursor=2;
   strcpy(v.list_names[0],"CH001");strcpy(v.list_names[1],"CH002");strcpy(v.list_names[2],"CH003");fresh(&u,&v);
-  assert(pixels[59][0]==0x07ff);v.channel_delete=true;fresh(&u,&v);assert(pixels[28][0]==0xffe0);
-  v.channel_list=v.channel_delete=false;v.menu=0;v.submenu=0;v.edit=2;v.n=8;v.digits=33605000;fresh(&u,&v);assert(pixels[90][0]==0xffe0);v.edit=0;cases+=3;
+  assert(pixels[59][4]==0x07ff);v.channel_delete=true;fresh(&u,&v);assert(pixels[28][4]==0xffe0);
+  v.channel_list=v.channel_delete=false;v.menu=0;v.submenu=0;v.edit=2;v.n=8;v.digits=33605000;fresh(&u,&v);assert(pixels[90][4]==0xffe0);v.edit=0;cases+=3;
  }
  printf("PASS: native TFT selection, 4-row DMA geometry, menu/editor states and coverage: %u cases\n",cases);
 }
