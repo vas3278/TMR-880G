@@ -1,0 +1,64 @@
+/* Render actual production callback using 4-row DMA stripes. */
+#include "tmr_ui.h"
+#include "diagnostics/bsp_panel.h"
+#include "../../triple/menu.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static lcdq_render renderer;static void *context;
+static uint16_t pixels[320][240];static uint8_t coverage[320][240];
+int bsp_panel_scene(lcdq_render r,void *c){renderer=r;context=c;memset(pixels,0,sizeof pixels);memset(coverage,0,sizeof coverage);return 0;}
+void bsp_panel_priority(unsigned id){assert(id<32);}
+unsigned bsp_panel_glyph(char c,unsigned y){assert(y<7);return c==' '?0:31;} /* font-independent geometry fixture */
+int bsp_panel_zone(unsigned id,lcdq_rect r,const void *model,size_t n){
+ assert(id<32&&r.w&&r.h&&r.x+r.w<=240&&r.y+r.h<=320&&n<=LCDQ_MODEL);
+ uint8_t m[LCDQ_MODEL]={0};if(n)memcpy(m,model,n);
+ for(unsigned top=r.y;top<r.y+r.h;top+=4){
+  unsigned h=r.y+r.h-top;if(h>4)h=4;
+  lcdq_rect strip={r.x,(uint16_t)top,r.w,(uint16_t)h};
+  for(unsigned y=top;y<top+h;y++){
+   uint8_t b[484];memset(b,0x5a,sizeof b);renderer(context,id,m,strip,y,b+2);
+   assert(b[0]==0x5a&&b[1]==0x5a&&b[2+2*r.w]==0x5a&&b[3+2*r.w]==0x5a);
+   for(unsigned x=0;x<r.w;x++){pixels[y][r.x+x]=(uint16_t)(b[2+2*x]<<8|b[3+2*x]);if(id)assert(coverage[y][r.x+x]++==0);}
+  }
+ }
+ return 0;
+}
+static void fresh(RtTmrUi *u,TrDisplayView *v){memset(u,0,sizeof *u);assert(!rt_tmr_ui_update(u,v,false,true));}
+int main(void){
+ RtTmrUi u;TrDisplayView v={0};v.rx=v.tx=-1;v.language=1;v.step_hz=12500;v.tot_s=60;
+ for(unsigned i=0;i<3;i++){v.row[i].enabled=true;v.row[i].mode=TR_DIRECT;v.row[i].hz=v.row[i].tx_hz=145620000;v.row[i].strength=70;}
+ for(unsigned detail=0;detail<2;detail++)for(unsigned i=0;i<3;i++){
+  v.diagnostic=detail;v.selected=i;fresh(&u,&v);
+  assert(pixels[24+68*i][0]==0x07ff&&pixels[25+68*i][detail?59:239]==0x07ff);
+  assert(pixels[24+68*i+4][4]!=0x07ff); /* no horizontal stripes */
+  assert(pixels[24+68*((i+1)%3)][0]!=0x07ff);
+ }
+ v.diagnostic=false;
+ unsigned cases=0;
+ for(unsigned l=0;l<2;l++){v.language=l;
+  for(unsigned m=1;m<=14;m++){
+   v.menu=m;v.engineering=(m>=2&&m<=6)||m==8;v.submenu=0;v.menu_edit=false;fresh(&u,&v);
+   for(unsigned y=28;y<320;y++)for(unsigned x=0;x<240;x++)assert(coverage[y][x]==1);
+   cases++;
+   unsigned n=m==8?20:m==10?2:m==9||m==11||m==13?3:m==4||m==5?5:0;
+   for(unsigned sub=1;sub<=n;sub++){
+    v.submenu=sub;v.menu_edit=false;fresh(&u,&v);
+    unsigned row=sub>8?7:sub-1;assert(pixels[28+31*row][0]==0x07ff);
+    v.menu_edit=true;v.menu_value=1;fresh(&u,&v);
+    assert(pixels[28+31*row][0]==0xffe0);assert(pixels[28+31*row+4][4]!=0xffe0);cases+=2;
+   }
+  }
+  v.menu=9;v.submenu=1;v.menu_edit=false;v.channel_open=true;
+  tr_ce_begin(&v.channel_editor,156800000,TR_FMW);
+  for(unsigned item=0;item<8;item++){
+   v.channel_editor.item=item;v.channel_editor.stage=0;fresh(&u,&v);assert(pixels[28+31*item][0]==0x07ff);
+   tr_ce_open(&v.channel_editor);fresh(&u,&v);assert(pixels[28+31*item][0]==0xffe0);cases+=2;
+  }
+  v.channel_open=false;v.channel_list=true;v.list_count=3;v.channel_cursor=2;
+  strcpy(v.list_names[0],"CH001");strcpy(v.list_names[1],"CH002");strcpy(v.list_names[2],"CH003");fresh(&u,&v);
+  assert(pixels[59][0]==0x07ff);v.channel_delete=true;fresh(&u,&v);assert(pixels[28][0]==0xffe0);
+  v.channel_list=v.channel_delete=false;v.menu=0;v.submenu=0;v.edit=2;v.n=8;v.digits=33605000;fresh(&u,&v);assert(pixels[90][0]==0xffe0);v.edit=0;cases+=3;
+ }
+ printf("PASS: native TFT selection, 4-row DMA geometry, menu/editor states and coverage: %u cases\n",cases);
+}
