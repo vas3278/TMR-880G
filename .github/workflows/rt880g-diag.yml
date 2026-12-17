@@ -48,7 +48,7 @@ jobs:
           /tmp/rt880-bsp-guard
           cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_mmio.c -o /tmp/rt880-bsp-mmio
           /tmp/rt880-bsp-mmio
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_uart.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_uart.c -o /tmp/rt880-bsp-uart
+          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_uart.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_uart.c platforms/radtel-tr880g/tmr_telemetry.c -o /tmp/rt880-bsp-uart
           /tmp/rt880-bsp-uart
           cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST platforms/radtel-tr880g/diagnostics/bsp_panel.c platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_panel.c -o /tmp/test_bsp_panel
           /tmp/test_bsp_panel

@@ -51,3 +51,12 @@ size_t bsp_uart6_drain(bsp_uart *u,diag_log *l,size_t budget){
  }
  return sent;
 }
+
+size_t bsp_uart6_write(bsp_uart *u,const uint8_t *p,size_t n){
+ if(!u->ready||!p)return 0;
+ if(n>128)n=128;
+ size_t sent=0;
+ while(sent<n&&(rd(u->io,U6)&0x80u)){wr(u->io,U6+4,p[sent]);sent++;}
+ return sent;
+}
+int bsp_uart6_idle(const bsp_uart *u){return !u->ready||(rd(u->io,U6)&0x40u)!=0;}

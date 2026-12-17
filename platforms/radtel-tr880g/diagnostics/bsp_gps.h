@@ -9,6 +9,7 @@ typedef struct {
  uint32_t offset;unsigned candidate,locked,raw_n,rate_index;
  uint8_t raw[48];
 } bsp_gps;
+/* log may be NULL in production: receive/parse only, no research capture. */
 int bsp_gps_init(bsp_gps *,const bsp_mmio *,diag_stream *,diag_log *,uint32_t,uint32_t);
 int bsp_gps_poll(bsp_gps *,uint32_t);
 #endif

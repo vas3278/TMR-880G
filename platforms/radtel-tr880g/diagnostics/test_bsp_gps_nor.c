@@ -70,6 +70,10 @@ int main(void){
  assert(!bsp_gps_poll(&g,10000)&&g.baud==9600);
  reset();assert(!bsp_gps_init(&g,&io,&stream,&logbuf,4000000u,0));
  assert(!bsp_gps_poll(&g,6000)&&g.baud==4800&&!g.locked);
+ reset();assert(!bsp_gps_init(&g,&io,&stream,0,4000000u,0));
+ feed();for(unsigned i=0;i<32;i++)assert(!bsp_gps_poll(&g,i*10));
+ assert(g.locked&&stream.gps.valid==3&&!g.raw_n&&!logbuf.used);
+ assert(!bsp_gps_poll(&g,10000)&&!logbuf.used);
  reset();f.pa[0x1c/4]=0x10008;assert(bsp_gps_init(&g,&io,&stream,&logbuf,4000000,0)==-3);
  reset();uint8_t id[3]={0};assert(!bsp_nor_id(&io,delay,id));
  assert(f.cs&&f.edges==32&&f.command==0x9f&&id[0]==0xef&&id[1]==0x40&&id[2]==0x16);

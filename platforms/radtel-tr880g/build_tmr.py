@@ -12,8 +12,8 @@ flags=["-mcpu=cortex-m4","-mthumb","-mfloat-abi=soft","-std=c2x","-Os","-fshort-
 def run(*a):
     subprocess.run(a,cwd=root,check=True)
 sources=[root/Path(x).with_suffix(".c") for x in re.findall(r"triple/[a-z_]+\.o",(root/"triple/core.mk").read_text())]
-sources += [diag/(n+".c") for n in ("diag_core","diag_events","diag_stream","diag_learn","diag_gsv","diag_ident","diag_probe","diag_app","bsp_guard","bsp_mmio","bsp_uart","bsp_startup","bsp_target","bsp_clock","bsp_rf","bsp_heap","bsp_panel","lcd_queue","bsp_lcd_dma","bsp_gps")]
-sources += [src/(n+".c") for n in ("tmr_target","tmr_radio","tmr_ui")]
+sources += [diag/(n+".c") for n in ("diag_core","diag_events","diag_stream","bsp_guard","bsp_mmio","bsp_uart","bsp_startup","bsp_target","bsp_clock","bsp_rf","bsp_heap","bsp_panel","lcd_queue","bsp_lcd_dma","bsp_gps")]
+sources += [src/(n+".c") for n in ("tmr_target","tmr_radio","tmr_ui","tmr_telemetry")]
 objs=[]
 for i,s in enumerate(sources):
     o=out/(str(i)+"-"+s.stem+".o")

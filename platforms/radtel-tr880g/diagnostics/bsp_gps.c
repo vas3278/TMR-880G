@@ -13,7 +13,7 @@ static uint32_t rd(const bsp_gps *g,uint32_t a){return g->m->read(g->m->ctx,a);}
 static void wr(const bsp_gps *g,uint32_t a,uint32_t v){g->m->write(g->m->ctx,a,v);}
 static void mod(const bsp_gps *g,uint32_t a,uint32_t mask,uint32_t v){wr(g,a,(rd(g,a)&~mask)|(v&mask));}
 static void raw_flush(bsp_gps *g,uint32_t now){
- if(!g->raw_n)return;
+ if(!g->log||!g->raw_n)return;
  static const char hex[]="0123456789ABCDEF";
  char data[97],s[232];unsigned n=g->raw_n;
  for(unsigned i=0;i<n;i++){data[2*i]=hex[g->raw[i]>>4];data[2*i+1]=hex[g->raw[i]&15u];}
@@ -23,6 +23,7 @@ static void raw_flush(bsp_gps *g,uint32_t now){
  g->raw_n=0;g->raw_at=now;
 }
 static void report(bsp_gps *g,uint32_t now,const char *event){
+ if(!g->log)return;
  char s[256];int n=snprintf(s,sizeof s,"{\"event\":\"%s\",\"ms\":%lu,\"baud\":%lu,\"locked\":%u,\"bytes\":%lu,\"uart_errors\":%lu,\"raw_lost\":%lu,\"valid\":%lu,\"invalid\":%lu,\"epochs\":%lu,\"epoch_min_ms\":%lu,\"epoch_max_ms\":%lu}",event,(unsigned long)now,(unsigned long)g->baud,g->locked,(unsigned long)g->bytes,(unsigned long)g->errors,(unsigned long)g->raw_lost,(unsigned long)g->stream->gps.valid,(unsigned long)g->stream->gps.invalid,(unsigned long)g->stream->epoch_count,(unsigned long)g->stream->epoch_min_ms,(unsigned long)g->stream->epoch_max_ms);
  if(n>0&&(size_t)n<sizeof s)diag_log_push(g->log,s,(size_t)n);
 }
@@ -37,7 +38,7 @@ static int configure(bsp_gps *g,uint32_t now){
  report(g,now,"gps_baud_try");return 0;
 }
 int bsp_gps_init(bsp_gps *g,const bsp_mmio *m,diag_stream *stream,diag_log *log,uint32_t pclk,uint32_t now){
- if(!g||!m||!m->read||!m->write||!stream||!log||!pclk)return -1;
+ if(!g||!m||!m->read||!m->write||!stream||!pclk)return -1;
  memset(g,0,sizeof *g);g->m=m;g->stream=stream;g->log=log;g->pclk=pclk;
  if((rd(g,CRM+0x30)&3u)!=3u)return -2;
  uint32_t la=rd(g,PA+0x1c),lb=rd(g,PB+0x1c);
@@ -60,8 +61,8 @@ int bsp_gps_poll(bsp_gps *g,uint32_t now){
  for(unsigned i=0;i<8;i++){
   unsigned sts=rd(g,U);if(!(sts&0x2fu))break;
   uint8_t c=(uint8_t)rd(g,U+4);
-  if(!g->raw_n)g->offset=g->bytes;
-  g->raw[g->raw_n++]=c;g->bytes++;
+  if(g->log){if(!g->raw_n)g->offset=g->bytes;g->raw[g->raw_n++]=c;}
+  g->bytes++;
   if(sts&15u){g->errors++;g->stream->active=0;}
   else if(sts&0x20u)diag_stream_byte(g->stream,c,now,0,0);
   if(g->raw_n==sizeof g->raw)raw_flush(g,now);
@@ -72,6 +73,7 @@ int bsp_gps_poll(bsp_gps *g,uint32_t now){
   report(g,now,"gps_baud_result");g->candidate=(g->candidate+1u)%(sizeof rates/sizeof rates[0]);
   return configure(g,now);
  }
+ if(!g->log)return 0;
  if(now-g->report_at>=10000u){
   report(g,now,"gps_stats");g->report_at=now;g->rate_index=1;
  }

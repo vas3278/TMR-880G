@@ -1,4 +1,5 @@
 #include "bsp_uart.h"
+#include "../tmr_telemetry.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,5 +23,14 @@ int main(void){
  f.u[0]=0x80;assert(bsp_uart6_drain(&u,&l,2)==2&&l.used==2);
  assert(bsp_uart6_drain(&u,&l,128)==2&&!l.used&&!memcmp(f.sent,"ABC\n",4));
  assert(!bsp_uart6_init(&u,&m,48000000u,115200u)&&f.u[2]==420);
+ RtTmrTelemetry t={0};TrWindowDiag wd={0};wd.tail=TR_WD_RING-2;wd.head=2;
+ wd.ring[TR_WD_RING-2]=0x57;wd.ring[TR_WD_RING-1]=0x83;wd.ring[0]=0;wd.ring[1]=0xff;
+ rt_tmr_telemetry(&t,&u,&wd,false,115200,48000000);assert(f.n==4);
+ f.u[0]=0;rt_tmr_telemetry(&t,&u,&wd,true,115200,48000000);assert(wd.tail==TR_WD_RING-2);
+ f.u[0]=0x80;rt_tmr_telemetry(&t,&u,&wd,true,115200,48000000);assert(wd.tail==0);
+ rt_tmr_telemetry(&t,&u,&wd,true,115200,48000000);assert(wd.tail==2&&f.n==8&&!memcmp(f.sent+4,"\x57\x83\x00\xff",4));
+ rt_tmr_telemetry(&t,&u,&wd,true,57600,48000000);assert(u.baud==115200);
+ f.u[0]=0xc0;rt_tmr_telemetry(&t,&u,&wd,true,57600,48000000);assert(u.baud==57600);
+ puts("PASS: V3 W83 binary wrap, OFF, busy and baud TC guard");
  puts("PASS: USART6 TX-only mux, baud, OTG rejection, bounded drain, no loss when busy");
 }
