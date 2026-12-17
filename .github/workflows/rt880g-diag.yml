@@ -124,6 +124,8 @@ jobs:
           python3 ais_replay_test.py /tmp/ais_replay
       - name: Compile core and link inert Cortex-M4 integration harness
         run: python3 platforms/radtel-tr880g/build.py
+      - name: Common regression tests
+        run: make host-test
       - name: TMR functional radio adapter host regression
         run: |
           cd platforms/radtel-tr880g

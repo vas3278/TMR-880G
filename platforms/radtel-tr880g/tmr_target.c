@@ -144,7 +144,7 @@ static bool load_cal(void){
 }
 int bsp_target_boot(void){
  if(!hick_ok()||bsp_uart6_init(&uart,&bsp_target_mmio,8000000,115200))return -1;
- stage("TMR_B07",0);
+ stage("TMR_B08",0);
  int e=bsp_target_prepare(&identity);stage("cpu",e);if(e)return -1;
  if(low()||bsp_watchdog_reload(&bsp_target_mmio))return -1;
  e=bsp_rf_prepare(&rf_bus,&bsp_target_mmio,delay);stage("rf_bus",e);
@@ -176,13 +176,23 @@ int bsp_target_boot(void){
  tr_mic_configure(&gTriple,8,4);
  tr_runtime_init(&runtime);rt_tmr_radio_init(&radio,&rf_bus);rx=rt_tmr_radio_io(&radio);
  cal.valid=load_cal();stage("factory_cal",cal.valid?0:-1);
+ /* Accurate SysTick timing for RF cold reset; no early software-loop delays. */
+ bsp_target_mmio.write(0,0xe000e014u,0xffffffu);bsp_target_mmio.write(0,0xe000e018u,0);bsp_target_mmio.write(0,0xe000e010u,5);
+ last_counter=counter();timed=true;
+ uint16_t r3b=0xffffu,r3c=0xffffu;
+ if(!bsp_rf_rx_read(&rf_bus,0x3b,&r3b))stage("rf_ref_before_3b",r3b);
+ if(!bsp_rf_rx_read(&rf_bus,0x3c,&r3c))stage("rf_ref_before_3c",r3c);
+ e=bsp_rf_cold_init(&rf_bus);stage("rf_cold_init",e);
+ if(e)radio.fault=true; /* UI stays usable; both RX/TX fail closed. */
+ if(!bsp_rf_rx_read(&rf_bus,0x3b,&r3b))stage("rf_ref_after_3b",r3b);
+ if(!bsp_rf_rx_read(&rf_bus,0x3c,&r3c))stage("rf_ref_after_3c",r3c);
  rt_tmr_tx_init(&transmitter,&radio,&gTriple,&cal);tx=rt_tmr_tx_io(&transmitter);
  e=bsp_gps_init(&gps,&bsp_target_mmio,&gps_stream,0,bus_hz(),0);gps_ok=e==0;stage("gps_rx",e);
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);bsp_target_mmio.write(0,0xe000e018u,0);bsp_target_mmio.write(0,0xe000e010u,5);
  last_counter=counter();timed=true;tr_loop_init(&loop,0);
  tr_runtime_view(&runtime,&gTriple,0,0,&view);
- if(rt_tmr_ui_update(&ui,&view,false,cal.valid&&(ptt_ok||adc)))return -1;
- stage("TMR_READY_RX_TX",cal.valid?0:-1);last_counter=counter();ready=1;return 0;
+ if(rt_tmr_ui_update(&ui,&view,radio.fault,!radio.fault&&cal.valid&&(ptt_ok||adc)))return -1;
+ stage("TMR_READY_RX_TX",!radio.fault&&cal.valid?0:-1);last_counter=counter();ready=1;return 0;
 }
 /* PTT is sampled again after bounded synchronous RF calls, before any
  * transition that can enable PA. Old ADC conversions are not fresh samples. */

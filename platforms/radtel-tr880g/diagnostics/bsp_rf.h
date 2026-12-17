@@ -7,6 +7,9 @@ int bsp_rf_prepare(bsp_rf *,const bsp_mmio *,void (*)(void *,unsigned));
 int bsp_rf_read(void *,unsigned,uint8_t,uint16_t *);
 int bsp_rf_off_write(void *,unsigned,uint8_t,uint16_t);
 #include <stdbool.h>
+/* Cold preparation of primary A only; verified 26 MHz defaults.
+ * Caller must keep TX disabled and supply accurate bounded delay. */
+int bsp_rf_cold_init(bsp_rf *);
 int bsp_rf_rx_guard(bsp_rf *);
 int bsp_rf_rx_read(bsp_rf *,uint8_t,uint16_t *);
 int bsp_rf_rx_write(bsp_rf *,uint8_t,uint16_t);

@@ -8,7 +8,7 @@ static bool put(RtTmrRadio *r,uint8_t reg,uint16_t v){return !bsp_rf_rx_write(r-
 static bool get(RtTmrRadio *r,uint8_t reg,uint16_t *v){return !bsp_rf_rx_read(r->rf,reg,v)&&*v!=0xffffu;}
 void rt_tmr_radio_off(RtTmrRadio *r){
  (void)bsp_rf_rx_audio(r->rf,false);
- bool a=put(r,0x33,0),b=put(r,0x36,0x007f),c=put(r,0x30,0),d=put(r,0x37,0x1d00);
+ bool a=put(r,0x33,0),b=put(r,0x36,0x007f),c=put(r,0x30,0),d=put(r,0x37,0x1d0f);
  r->tuned=false;r->muted=true;
  if(!a||!b||!c||!d)r->fault=true;
 }
@@ -33,7 +33,12 @@ static bool tune(void *ctx,uint32_t hz,TrMod mod){
  if(bsp_rf_rx_route(r->rf)||!put(r,0x43,mod==TR_FMW?0x3028:0x4048)||
     !put(r,0x38,(uint16_t)f)||!put(r,0x39,(uint16_t)(f>>16))||!put(r,0x51,0)||
     !put(r,0x47,mod==TR_AM?0x6740:0x6140)||!put(r,0x48,0xb0a8)||
-    !put(r,0x37,0x1f0f)||!put(r,0x30,0x0200)||!put(r,0x30,0xbff1)||!put(r,0x33,route))return fail(r);
+    !put(r,0x37,0x1f0f))return fail(r);
+ /* Match stock RX delay after power profile, before starting VCO calibration.
+    The crystal stays powered during retunes. Scheduler settle follows tune. */
+ if(!r->rf->delay_us)return fail(r);
+ r->rf->delay_us(r->rf->io?r->rf->io->ctx:0,10000u);
+ if(!put(r,0x30,0x0200)||!put(r,0x30,0xbff1)||!put(r,0x33,route))return fail(r);
  uint16_t lo,hi,gate,pa,link;
  if(!get(r,0x38,&lo)||!get(r,0x39,&hi)||!get(r,0x33,&gate)||!get(r,0x36,&pa)||!get(r,0x30,&link)||
     lo!=(uint16_t)f||hi!=(uint16_t)(f>>16)||gate!=route||pa!=0x007f||link!=0xbff1)return fail(r);

@@ -53,7 +53,7 @@ int bsp_rf_rx_guard(bsp_rf *r){
 }
 int bsp_rf_rx_read(bsp_rf *r,uint8_t reg,uint16_t *v){
  if(!v||bsp_rf_rx_guard(r))return -1;
- switch(reg){case 0x33:case 0x36:case 0x30:case 0x38:case 0x39:case 0x63:case 0x64:case 0x65:case 0x67:break;default:return -1;}
+ switch(reg){case 0x3b:case 0x3c:case 0x3d:case 0x3e:case 0x37:case 0x33:case 0x36:case 0x30:case 0x38:case 0x39:case 0x63:case 0x64:case 0x65:case 0x67:break;default:return -1;}
  return read_word(r,0,reg,v);
 }
 int bsp_rf_rx_write(bsp_rf *r,uint8_t reg,uint16_t v){
@@ -63,7 +63,7 @@ int bsp_rf_rx_write(bsp_rf *r,uint8_t reg,uint16_t v){
  case 0x33:ok=v==0||v==0x10||v==0x20;break;
  case 0x36:ok=v==0x007f;break;
  case 0x30:ok=v==0||v==0x0200||v==0xbff1;break;
- case 0x37:ok=v==0x1d00||v==0x1f0f;break;
+ case 0x37:ok=v==0x1d00||v==0x1d0f||v==0x1f0f;break;
  case 0x13:ok=v==0x03be;break;case 0x12:ok=v==0x037b;break;
  case 0x11:ok=v==0x027b;break;case 0x10:ok=v==0x007a;break;
  case 0x14:ok=v==0x0019;break;case 0x49:ok=v==0x2a38;break;
@@ -98,6 +98,39 @@ int bsp_rf_rx_audio(bsp_rf *r,bool open){
  * Never activate chip B or an HF gate here. */
 static void write_a(bsp_rf *r,uint8_t reg,uint16_t v){
  const bus *b=&buses[0];begin(r,b);send(r,b,((uint32_t)reg<<16)|v,24);end(r,b);
+}
+/* Related stock 1.16 cold prefix 04DC0..04E62, with documented
+ * nominal 26MHz reference, explicit safe off and no stock TX activation.
+ * Do not reset chip B, write NOR, or modify factory frequency offsets. */
+int bsp_rf_cold_init(bsp_rf *r){
+ if(bsp_rf_rx_guard(r)||gates(r))return -1;
+ write_a(r,0x33,0);write_a(r,0x36,0x007f);write_a(r,0x30,0);
+ write_a(r,0x00,0x8000);pause(r,10000);
+ write_a(r,0x00,0);pause(r,10000);
+ write_a(r,0x33,0);write_a(r,0x36,0x007f);write_a(r,0x30,0);
+ /* After reset, force documented 26MHz setting, preserve undefined low bits. */
+ uint16_t ref,comp,lo,hi,ifword,band,pa,link,gate;
+ if(read_word(r,0,0x3c,&ref)||ref==0xffffu)goto fail;
+ write_a(r,0x3b,0x5880);write_a(r,0x3c,(uint16_t)(0x4f80u|(ref&0x3fu)));
+ write_a(r,0x37,0x1d0f);pause(r,10000);
+ static const uint16_t init[][2]={
+  {0x13,0x03be},{0x12,0x037b},{0x11,0x027b},{0x10,0x007a},
+  {0x14,0x0019},{0x49,0x2a38},{0x7b,0x8420},{0x33,0},{0x34,0},{0x35,0},
+  {0x1e,0x4c58},{0x1f,0xa656},{0x3d,0x2aab},{0x3e,0xa037},{0x7d,0xe950},
+  {0x26,0x13a0},{0x28,0x6b38},{0x29,0xab40},{0x51,0},{0x70,0},{0x71,0},{0x47,0x6040}
+ };
+ for(unsigned i=0;i<sizeof init/sizeof init[0];i++)write_a(r,(uint8_t)init[i][0],init[i][1]);
+ if(read_word(r,0,0x31,&comp)||comp==0xffffu)goto fail;
+ write_a(r,0x31,(uint16_t)(comp&~8u));
+ if(read_word(r,0,0x3b,&lo)||read_word(r,0,0x3c,&hi)||
+    read_word(r,0,0x3d,&ifword)||read_word(r,0,0x3e,&band)||
+    read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||read_word(r,0,0x33,&gate)||
+    lo!=0x5880u||(hi&0xffc0u)!=0x4f80u||ifword!=0x2aabu||band!=0xa037u||
+    pa!=0x007fu||link||gate||gates(r))goto fail;
+ return 0;
+fail:
+ write_a(r,0x33,0);write_a(r,0x36,0x007f);write_a(r,0x30,0);write_a(r,0x37,0x1d00);
+ return -1;
 }
 int bsp_rf_tx_guard(bsp_rf *r){
  if(bsp_rf_rx_guard(r)||bsp_mmio_check_low(r->io,5,0x100))return -1;
@@ -150,7 +183,7 @@ int bsp_rf_tx_shutdown(bsp_rf *r){
  if(bsp_mmio_low(r->io,1,0x800))e=-1;
  if(bsp_mmio_low(r->io,5,0x100))e=-1;
  write_a(r,0x33,0);write_a(r,0x36,0x007f);write_a(r,0x30,0);
- write_a(r,0x70,0);write_a(r,0x47,0x6040);write_a(r,0x37,0x1d00);
+ write_a(r,0x70,0);write_a(r,0x47,0x6040);write_a(r,0x37,0x1d0f);
  uint16_t a=0xffff,b=0xffff,c=0xffff;
  if(read_word(r,0,0x33,&a)||read_word(r,0,0x36,&b)||read_word(r,0,0x30,&c))e=-1;
  if(a||b!=0x007f||c||bsp_rf_tx_guard(r))e=-1;
