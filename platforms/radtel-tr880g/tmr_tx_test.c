@@ -1,9 +1,9 @@
 #include "tmr_tx.h"
+#include "../../triple/plans.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 static uint16_t regs[128];static unsigned pa_writes,offs;static int fail_reg=-1;
-TrMod tr_mod(const TrSlot *s){return s->direct_mod;}
 void rt_tmr_radio_off(RtTmrRadio *r){r->tuned=false;r->muted=true;}
 int bsp_rf_tx_prepare(bsp_rf *r){(void)r;return 0;}
 int bsp_rf_tx_guard(bsp_rf *r){(void)r;return 0;}
@@ -14,7 +14,51 @@ int bsp_rf_tx_read(bsp_rf *r,uint8_t a,uint16_t *v){(void)r;*v=regs[a];return 0;
 int bsp_rf_tx_shutdown(bsp_rf *r){(void)r;regs[0x33]=0;regs[0x36]=0x007f;regs[0x30]=0;offs++;return 0;}
 static void seed(RtTmrCal *c){memset(c,0,sizeof *c);c->valid=true;c->data[0]=0x9a;
  for(unsigned i=0;i<9;i++){uint8_t *b=c->data+32+112*i;b[1]=0x80;b[3]=0xe2;b[4]=0x34;b[10]=0x34;b[11]=0x12;memset(b+16,40,16);memset(b+32,23,16);}}
+/* Deliberately different fixture values in every band/point: detect wrong
+ * table selection, swapped low/high, RX instead of TX on duplex channels. */
+static void river_points(void){
+ RtTmrCal cal;seed(&cal);
+ for(unsigned band=0;band<9;band++)for(unsigned point=0;point<16;point++){
+  uint8_t *b=cal.data+32+112*band;
+  b[32+point]=(uint8_t)(2+band+point);b[16+point]=(uint8_t)(32+band+point);
+ }
+ TrState s;tr_init(&s);assert(tr_install_builtin_plans(&s));
+ s.slot[0].mode=TR_RIVER;
+ RtTmrRadio r={0};RtTmrTx t;rt_tmr_tx_init(&t,&r,&s,&cal);TrTxIO io=rt_tmr_tx_io(&t);
+ unsigned count=0;
+ for(unsigned i=0;i<s.plans[TR_RIVER].count;i++){
+  const TrChannel *ch=&s.plans[TR_RIVER].entries[i];
+  assert(tr_channel_select(&s,ch->number));
+  assert(s.slot[0].profile[TR_RIVER].tx_allowed);
+  for(unsigned power=0;power<=TR_HIGH;power++){
+   assert(io.start(io.ctx,0,(TrPower)power));
+   unsigned l=ch->tx_hz<320000000u?19u:11u; /* band5/point12 or band6/point3 */
+   unsigned code=l+15u*power;
+   assert(t.plan.code==ch->tx_hz/10u&&t.plan.gate==4&&t.plan.pa==((code<<10)|0xffu));
+   io.stop(io.ctx);assert(!t.dirty&&!t.active);
+   count++;
+  }
+ }
+ for(unsigned b=0;b<2;b++){
+  uint32_t lower=b?336000000u:300000000u;
+  unsigned l=b?11u:19u;
+  for(unsigned step=0;step<=40;step++){
+   uint32_t hz=lower+12500u*step;
+   assert(tr_direct_commit(&s,hz));
+   for(unsigned power=0;power<=TR_HIGH;power++){
+    assert(io.start(io.ctx,0,(TrPower)power));
+    assert(t.plan.code==hz/10u&&t.plan.pa==(((l+15u*power)<<10)|0xffu));
+    io.stop(io.ctx);count++;
+   }
+  }
+  RtTmrTxPlan plan;
+  assert(!rt_tmr_tx_plan(&cal,lower-10u,TR_FMN,TR_LOW,&plan));
+  assert(!rt_tmr_tx_plan(&cal,lower+500010u,TR_FMN,TR_LOW,&plan));
+ }
+ printf("PASS: river channel and VFO TX start, distinct stock table points, all power levels: %u cases\n",count);
+}
 int main(void){
+ river_points();pa_writes=offs=0;memset(regs,0,sizeof regs);
  RtTmrCal cal;seed(&cal);RtTmrTxPlan plan;
  assert(rt_tmr_tx_plan(&cal,156800000,TR_FMW,TR_LOW,&plan)&&plan.code==15680000u&&plan.gate==8&&plan.pa==0x5cff&&plan.deviation==0x34e2);
  assert(rt_tmr_tx_plan(&cal,300250000,TR_FMN,TR_MID,&plan)&&plan.gate==4&&plan.pa==0x7cff&&plan.deviation==0x1234);

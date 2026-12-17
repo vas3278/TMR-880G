@@ -11,8 +11,8 @@ bool rt_tmr_tx_plan(const RtTmrCal *c,uint32_t hz,TrMod mod,TrPower power,RtTmrT
  /* VHF, river 300/336 MHz, conventional UHF only. Do not extrapolate PA. */
  if(hz>=136000000u&&hz<=174000000u){slot=0;origin=135000000u;gate=8;}
  else if(hz>=400000000u&&hz<=480000000u){slot=1;origin=400000000u;gate=4;}
- else if(hz>=300025000u&&hz<=300500000u){slot=5;origin=240000000u;gate=4;}
- else if(hz>=336025000u&&hz<=336500000u){slot=6;origin=320000000u;gate=4;}
+ else if(hz>=300000000u&&hz<=300500000u){slot=5;origin=240000000u;gate=4;}
+ else if(hz>=336000000u&&hz<=336500000u){slot=6;origin=320000000u;gate=4;}
  else return false;
  unsigned index=(hz-origin)/5000000u;if(index>15u)index=15;
  const uint8_t *b=c->data+32u+112u*slot;
