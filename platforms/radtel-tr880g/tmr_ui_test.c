@@ -24,6 +24,16 @@ int bsp_panel_zone(unsigned id,lcdq_rect r,const void *model,size_t n){
  }
  return 0;
 }
+static void key_marks(unsigned y){
+ /* Centered long stroke; two distinct equal short strokes, no font. */
+ for(unsigned x=0;x<240;x++){
+  uint16_t want=x>=48&&x<72?0x46d6:x>=168&&x<178?0xfd68:x>=182&&x<192?0xfd68:0x0010;
+  assert(pixels[y+2][x]==want);
+ }
+ assert(pixels[y][48]==0x0010&&pixels[y][49]==0x46d6);
+ assert(pixels[y][168]==0x0010&&pixels[y][169]==0xfd68);
+ assert(pixels[y+4][191]==0x0010&&pixels[y+4][190]==0xfd68);
+}
 static void fresh(RtTmrUi *u,TrDisplayView *v){memset(u,0,sizeof *u);assert(!rt_tmr_ui_update(u,v,false,true));}
 int main(void){
  RtTmrUi u;TrDisplayView v={0};v.rx=v.tx=-1;v.language=1;v.step_hz=12500;v.tot_s=60;
@@ -33,7 +43,7 @@ int main(void){
   assert(pixels[24+68*i][4]==0x07ff&&pixels[25+68*i][detail?55:235]==0x07ff);
   assert(pixels[24+68*i+4][8]!=0x07ff); /* no horizontal stripes */
   assert(pixels[24+68*((i+1)%3)][4]!=0x07ff);
-  v.station_control=true;fresh(&u,&v);assert(u.scene==(detail?3:1));assert(pixels[24+68*i][4]==0xffe0);v.station_control=false;
+  v.station_control=true;fresh(&u,&v);assert(u.scene==(detail?3:1));assert(pixels[24+68*i][4]==0xffe0);key_marks(242);v.station_control=false;
  }
  v.diagnostic=false;
  unsigned cases=0;
@@ -41,6 +51,7 @@ int main(void){
   for(unsigned m=1;m<=14;m++){
    v.menu=m;v.engineering=(m>=2&&m<=6)||m==8;v.submenu=0;v.menu_edit=false;fresh(&u,&v);
    for(unsigned y=28;y<320;y++)for(unsigned x=4;x<236;x++)assert(coverage[y][x]==1);
+   key_marks(282);
    cases++;
    unsigned n=m==8?20:m==10?2:m==9||m==11||m==13?3:m==4||m==5?5:0;
    for(unsigned sub=1;sub<=n;sub++){

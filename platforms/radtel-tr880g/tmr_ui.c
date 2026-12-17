@@ -13,6 +13,8 @@
 #define MUTED 0xa514u
 #define TX_RED 0xf800u
 #define RX_GREEN 0x07e0u
+#define KEY_MENU 0x46d6u /* turquoise, one continuous stroke */
+#define KEY_EXIT 0xfd68u /* orange, two short strokes */
 
 typedef struct {
  char line1[24],line2[24];
@@ -62,6 +64,30 @@ static void copy(char dst[24],const char *src){
 }
 static const char *lang(const TrDisplayView *v,const char *en,const char *ru){return v->language?en:ru;}
 
+/* Physical RT-880G soft-key marks: one long turquoise stroke on the
+ * left key, two orange strokes on the right. Render pixels, not glyphs;
+ * rounded ends, 24 x 5 px envelope, 4 px gap on EXIT. */
+static void key_stroke(uint8_t *out,lcdq_rect r,unsigned y,unsigned x,unsigned top,unsigned w,uint16_t color){
+ if(y<top||y>=top+5u)return;
+ unsigned inset=(y==top||y==top+4u)?1u:0u;
+ for(unsigned i=inset;i<w-inset;i++)if(x+i>=r.x&&x+i<r.x+r.w)pixel(out,x+i-r.x,color);
+}
+static void softkey_footer(uint8_t *out,lcdq_rect r,unsigned y,const Ui *m){
+ unsigned left=r.x+r.w/4u,right=r.x+3u*r.w/4u;
+ unsigned offset=m->cursor?8u:0u; /* optional compact TMR status above */
+ if(m->cursor){
+  const char *status=m->cursor==2?"RF ERROR":m->cursor==3?"TX UNAVAILABLE":m->cursor==4?"TX ACTIVE":"TMR RX TX";
+  text(out,r,y,r.x+(r.w-chars(status)*6u)/2u,m->top+1u,1,1,status,m->cursor==2?TX_RED:0xbdf7);
+ }
+ unsigned top=m->top+6u+offset;
+ key_stroke(out,r,y,left-12u,top,24u,KEY_MENU);
+ key_stroke(out,r,y,right-12u,top,10u,KEY_EXIT);
+ key_stroke(out,r,y,right+2u,top,10u,KEY_EXIT);
+ unsigned a=fit(m->line1,r.w/2u-12u,2),b=fit(m->line2,r.w/2u-12u,2);
+ text(out,r,y,left-chars(m->line1)*6u*a/2u,m->top+20u+offset,a,2,m->line1,WHITE);
+ text(out,r,y,right-chars(m->line2)*6u*b/2u,m->top+20u+offset,b,2,m->line2,WHITE);
+}
+
 static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigned y,uint8_t *out){
  (void)ctx;
  if(!id){memset(out,0,r.w*2u);return;}
@@ -74,7 +100,9 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
  unsigned top=m.top,dy=y-top,h=m.height;
  for(unsigned i=0;i<r.w;i++)pixel(out,i,m.bg);
  /* r is a DMA stripe; all vertical geometry uses the WHOLE zone height. */
- if(m.kind==4){
+ if(m.kind==7){
+  softkey_footer(out,r,y,&m);
+ }else if(m.kind==4){
   unsigned a=fit(m.line1,110,2),b=fit(m.line2,108,2);
   unsigned width=chars(m.line2)*6u*b;
   unsigned right=r.x+r.w-8u-width;
@@ -274,12 +302,16 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
  }
  memset(&m,0,sizeof m);m.bg=0x0010;m.fg=fault?TX_RED:WHITE;
  if(menu){
-  copy(m.line1,v->menu_edit||(v->channel_open&&v->channel_editor.stage)||v->edit?lang(v,"-- OK","-- ОК"):lang(v,"-- SELECT","-- ВЫБОР"));
-  copy(m.line2,lang(v,"- - BACK","- - НАЗАД"));
+  m.kind=7;
+  copy(m.line1,v->menu_edit||(v->channel_open&&v->channel_editor.stage)||v->edit?lang(v,"OK","ОК"):lang(v,"SELECT","ВЫБОР"));
+  copy(m.line2,lang(v,"BACK","НАЗАД"));
   return submit(5,(lcdq_rect){0,276,240,44},&m);
  }
  copy(m.line1,fault?"RF ERROR":v->tx>=0?"TX ACTIVE":tx_available?"TMR RX TX":"TX UNAVAILABLE");
- copy(m.line2,v->station_control?"-- OK   - - BACK":"RAM SETTINGS");
+ if(v->station_control){
+  m.kind=7;m.cursor=fault?2:v->tx>=0?4:tx_available?1:3;
+  copy(m.line1,lang(v,"OK","ОК"));copy(m.line2,lang(v,"CANCEL","ОТМЕНА"));
+ }else copy(m.line2,"RAM SETTINGS");
  return submit(5,(lcdq_rect){0,228,240,48},&m);
 }
 
