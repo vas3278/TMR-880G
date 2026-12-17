@@ -18,7 +18,7 @@ int main(void){
  static const TrKey expected[]={K1,K4,K7,KSTAR,K2,K5,K8,K0,K3,K6,K9,KF,KM,KUP,KDOWN,KEXIT};
  for(unsigned i=0;i<16;i++)assert(rt_tmr_key((uint16_t)(1u<<i))==expected[i]);
  assert(rt_tmr_key(0)==KNONE&&rt_tmr_key(0x11)==KNONE);
- assert(rt_tmr_ptt(1,4095)==1&&rt_tmr_ptt(0,1310)==4&&rt_tmr_ptt(0,2465)==2&&rt_tmr_ptt(0,2990)==0);
+ assert(rt_tmr_ptt(1,4095)==1&&rt_tmr_ptt(0,1310)==4&&rt_tmr_ptt(0,2465)==2&&rt_tmr_ptt(0,2990)==0&&rt_tmr_ptt(0,1080)==0xff&&rt_tmr_ptt(1,65535)==0xff);
  bsp_rf b={0};RtTmrRadio r;rt_tmr_radio_init(&r,&b);TrRxIO io=rt_tmr_radio_io(&r);
  assert(io.tune(io.ctx,156800000,TR_FMW)&&r.tuned&&regs[0x33]==0x10);
  assert((((uint32_t)regs[0x39]<<16)|regs[0x38])==15680000u);

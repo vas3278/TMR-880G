@@ -25,3 +25,19 @@ int bsp_nor_id(const bsp_mmio *m,void (*delay)(void *,unsigned),uint8_t id[3]){
  delay(m->ctx,2);pin(m,12,1);
  return (id[0]==0&&id[1]==0&&id[2]==0)||(id[0]==255&&id[1]==255&&id[2]==255)?-5:0;
 }
+
+/* Only the two stock tuning copies at 0/0x1000. No program/erase opcode. */
+int bsp_nor_read_cal(const bsp_mmio *m,void (*delay)(void *,unsigned),uint32_t addr,uint8_t *out,size_t n){
+ if(!m||!m->read||!m->write||!delay||!out||!n||n>32u||addr>=0x2000u||n>0x2000u-addr)return -1;
+ if((rd(m,CRM+0x40)&0x4000u)||!(rd(m,CRM+0x20)&0x4000u)||!(rd(m,CRM+0x30)&2u))return -2;
+ uint32_t l=rd(m,PB+0x1c);if((l&0x10000u)&&(l&0xf000u))return -3;
+ if((rd(m,PB)&0xff000000u)!=0x45000000u)return -4; /* JEDEC init required */
+ pin(m,12,1);pin(m,13,0);delay(m->ctx,2);pin(m,12,0);
+ uint32_t cmd=0x03000000u|addr;
+ for(unsigned i=0;i<32;i++){pin(m,15,(cmd&(0x80000000u>>i))!=0);delay(m->ctx,2);pin(m,13,1);delay(m->ctx,2);pin(m,13,0);}
+ pin(m,15,0);
+ for(size_t j=0;j<n;j++){unsigned v=0;for(unsigned i=0;i<8;i++){
+  delay(m->ctx,2);pin(m,13,1);delay(m->ctx,2);v=(v<<1)|((rd(m,PB+0x10)>>14)&1u);pin(m,13,0);
+ }out[j]=(uint8_t)v;}
+ delay(m->ctx,2);pin(m,12,1);return 0;
+}

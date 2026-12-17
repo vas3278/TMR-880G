@@ -30,7 +30,7 @@ static bool tune(void *ctx,uint32_t hz,TrMod mod){
  static const uint16_t init[][2]={{0x13,0x03be},{0x12,0x037b},{0x11,0x027b},{0x10,0x007a},{0x14,0x0019},{0x49,0x2a38},{0x7b,0x8420}};
  if(!r->tunes)for(unsigned i=0;i<sizeof init/sizeof init[0];i++)if(!put(r,init[i][0],init[i][1]))return fail(r);
  uint32_t f=hz/10u;uint16_t route=hz<260000000u?0x10:0x20;
- if(bsp_rf_rx_route(r->rf)||!put(r,0x43,mod==TR_FMW?0x4048:0x3028)||
+ if(bsp_rf_rx_route(r->rf)||!put(r,0x43,mod==TR_FMW?0x3028:0x4048)||
     !put(r,0x38,(uint16_t)f)||!put(r,0x39,(uint16_t)(f>>16))||!put(r,0x51,0)||
     !put(r,0x47,mod==TR_AM?0x6740:0x6140)||!put(r,0x48,0xb0a8)||
     !put(r,0x37,0x1f0f)||!put(r,0x30,0x0200)||!put(r,0x30,0xbff1)||!put(r,0x33,route))return fail(r);
@@ -54,6 +54,9 @@ TrKey rt_tmr_key(uint16_t matrix){
 uint8_t rt_tmr_ptt(unsigned main,unsigned adc){
  /* Main PTT and measured two side levels. ALARM is never TX.
     Physical SIDE1/2 order must still be confirmed. */
- unsigned side=adc>=1300&&adc<2000?4u:adc>=2000&&adc<2850?2u:0;
+ if(adc>=4000u&&adc<=4095u)return (uint8_t)(main?1u:0u);
+ if(adc>=2850u&&adc<=3100u)return (uint8_t)(main?0xffu:0u); /* alarm is not PTT */
+ if(adc<1300u||adc>=2850u)return 0xffu; /* unknown ADC/chord fails closed */
+ unsigned side=adc<2000u?4u:2u;
  return (uint8_t)((main?1u:0u)|side);
 }

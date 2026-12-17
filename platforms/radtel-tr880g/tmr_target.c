@@ -3,6 +3,8 @@
 #include "tmr_radio.h"
 #include "tmr_ui.h"
 #include "tmr_telemetry.h"
+#include "tmr_tx.h"
+#include "diagnostics/bsp_nor_id.h"
 #include "../../triple/integration.h"
 #include "../../triple/loop.h"
 #include "diagnostics/bsp_panel.h"
@@ -26,6 +28,9 @@ static TrLoop loop;
 static RtTmrUi ui;
 static TrDisplayView view;
 static TrRxIO rx;
+static RtTmrCal cal;
+static RtTmrTx transmitter;
+static TrTxIO tx;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
 static uint16_t matrix;
 static unsigned adc_value=65535;
@@ -99,10 +104,22 @@ static unsigned bus_hz(void){
 }
 static unsigned spi_div(void){return bus_hz()>24000000u?4u:2u;}
 
-static bool tx_start(void *ctx,unsigned slot,TrPower power){(void)ctx;(void)slot;(void)power;return false;}
-static bool tx_active(void *ctx){(void)ctx;return false;}
-static void tx_stop(void *ctx){(void)ctx;}
-static const TrTxIO tx={.start=tx_start,.active=tx_active,.stop=tx_stop};
+/* Read only the factory fields used by VHF/river/UHF. Two identical reads
+ * per chunk; primary marker preferred, secondary only if primary invalid.
+ * No synthetic default and no NOR writes. */
+static bool load_cal(void){
+ uint8_t id[3],head[2],check[32];uint32_t base=0;
+ if(bsp_nor_id(&bsp_target_mmio,delay,id)||id[0]!=0xef||id[1]!=0x40||id[2]!=0x16)return false;
+ if(bsp_nor_read_cal(&bsp_target_mmio,delay,0,head,2))return false;
+ if(head[0]!=0x9a)base=0x1000;
+ for(unsigned i=0;i<RT_CAL_BYTES;i+=32u){
+  unsigned n=RT_CAL_BYTES-i;if(n>32u)n=32u;
+  if(bsp_nor_read_cal(&bsp_target_mmio,delay,base+i,cal.data+i,n)||
+     bsp_nor_read_cal(&bsp_target_mmio,delay,base+i,check,n)||
+     memcmp(cal.data+i,check,n)||bsp_watchdog_reload(&bsp_target_mmio))return false;
+ }
+ return cal.data[0]==0x9a;
+}
 int bsp_target_boot(void){
  if(!hick_ok()||bsp_uart6_init(&uart,&bsp_target_mmio,8000000,115200))return -1;
  stage("TMR_B06",0);
@@ -133,17 +150,20 @@ int bsp_target_boot(void){
  gTriple.selected=0;
  gTriple.language=1; /* Existing core language setting; native labels temporary. */
  gTriple.diag_mode=TR_DIAG_OFF;
- /* Unknown calibration, no persistent stores and TX never enabled. */
+ /* TX uses read-only factory calibration; settings still RAM-only. */
+ tr_mic_configure(&gTriple,8,4);
  tr_runtime_init(&runtime);rt_tmr_radio_init(&radio,&rf_bus);rx=rt_tmr_radio_io(&radio);
+ cal.valid=load_cal();stage("factory_cal",cal.valid?0:-1);
+ rt_tmr_tx_init(&transmitter,&radio,&gTriple,&cal);tx=rt_tmr_tx_io(&transmitter);
  e=bsp_gps_init(&gps,&bsp_target_mmio,&gps_stream,0,bus_hz(),0);gps_ok=e==0;stage("gps_rx",e);
  bsp_target_mmio.write(0,0xe000e014u,0xffffffu);bsp_target_mmio.write(0,0xe000e018u,0);bsp_target_mmio.write(0,0xe000e010u,5);
  last_counter=counter();timed=true;tr_loop_init(&loop,0);
  tr_runtime_view(&runtime,&gTriple,0,0,&view);
- if(rt_tmr_ui_update(&ui,&view,false))return -1;
- stage("TMR_READY_TX_INHIBITED",0);last_counter=counter();ready=1;return 0;
+ if(rt_tmr_ui_update(&ui,&view,false,cal.valid))return -1;
+ stage("TMR_READY_RX_TX",cal.valid?0:-1);last_counter=counter();ready=1;return 0;
 }
 int bsp_target_service(void){
- if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio))return -1;
+ if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio)){if(ready)tx.stop(tx.ctx);return -1;}
  uint32_t start=update_time();tr_loop_clock(&loop,start);
  /* Cooperative panel input; raw PTT sampled independently every iteration. */
  uint16_t m=0;int e=bsp_panel_key_step(cycle_total,&m);
@@ -155,21 +175,23 @@ int bsp_target_service(void){
  if(tr_loop_keys_due(&loop,start))tr_loop_key(&loop,rt_tmr_key(matrix),raw);
  TrRxPhase phase=runtime.rx.phase;
  uint32_t tunes=radio.tunes;
- TrEvent event=tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,start,loop.ms,loop.key,raw,true);
+ TrEvent event=tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,start,loop.ms,loop.key,raw,!cal.valid||transmitter.fault||radio.fault||!adc);
  uint32_t after=update_time();
  /* Shared scheduler's tune API is synchronous. Its settle origin must be
     after actual hardware writes, not before them. */
  if(runtime.rx.phase==TR_SETTLE&&(phase!=TR_SETTLE||radio.tunes!=tunes))runtime.rx.since=after;
  if(raw&&radio.tuned)rt_tmr_radio_off(&radio);
+ rt_tmr_tx_service(&transmitter,after,raw);
+ if(transmitter.fault)return -1;
  if(event==EV_SAVE){runtime.notice=2;runtime.notice_since=loop.ms;}
  if(gps_ok){e=bsp_gps_poll(&gps,loop.ms);if(e)gps_ok=0;}
- bool light=tr_loop_light(&loop,&gTriple,&runtime,event,false)!=0;
+ bool light=tr_loop_light(&loop,&gTriple,&runtime,event,transmitter.active)!=0;
  if(light!=lit){bsp_panel_light(light);lit=light;}
  if(lcd&&loop.ms-draw_at>=100u){
   draw_at=loop.ms;tr_runtime_view(&runtime,&gTriple,loop.ms,0,&view);
   /* Provisional calibration must never be shown as measured dBm. */
   for(unsigned i=0;i<3;i++)view.row[i].dbm_valid=false;
-  if(rt_tmr_ui_update(&ui,&view,radio.fault))lcd=0;
+  if(rt_tmr_ui_update(&ui,&view,radio.fault,cal.valid))lcd=0;
  }
  if(lcd&&bsp_panel_service(loop.ms))lcd=0;
  rt_tmr_telemetry(&telemetry,&uart,&runtime.rx.wd,gTriple.diag_mode==TR_DIAG_WINDOWS,

@@ -1,6 +1,4 @@
-"""Separate functional experimental bench image. DIAG02 unchanged.
-No PA TX path and no NOR writes. Shared core imported unchanged.
-"""
+"""Single TMR RX/TX bench package. No NOR writes. Shared core imported unchanged."""
 from pathlib import Path
 import subprocess, re, struct, json, hashlib
 root=Path(__file__).resolve().parents[2]
@@ -8,12 +6,17 @@ src=Path(__file__).resolve().parent
 diag=src/"diagnostics"
 out=root/"build/rt880g/tmr-bench"
 out.mkdir(parents=True,exist_ok=True)
+package=root/"build/rt880g/package"
+package.mkdir(parents=True,exist_ok=True)
+for old in package.iterdir():
+    if old.is_file(): old.unlink()
 flags=["-mcpu=cortex-m4","-mthumb","-mfloat-abi=soft","-std=c2x","-Os","-fshort-enums","-ffunction-sections","-fdata-sections","-Wall","-Wextra","-Werror","-DLCDQ_MODEL=64u"]
 def run(*a):
     subprocess.run(a,cwd=root,check=True)
 sources=[root/Path(x).with_suffix(".c") for x in re.findall(r"triple/[a-z_]+\.o",(root/"triple/core.mk").read_text())]
-sources += [diag/(n+".c") for n in ("diag_core","diag_events","diag_stream","bsp_guard","bsp_mmio","bsp_uart","bsp_startup","bsp_target","bsp_clock","bsp_rf","bsp_heap","bsp_panel","lcd_queue","bsp_lcd_dma","bsp_gps")]
-sources += [src/(n+".c") for n in ("tmr_target","tmr_radio","tmr_ui","tmr_telemetry")]
+sources += [diag/(n+".c") for n in ("diag_core","diag_events","diag_stream","bsp_guard","bsp_mmio","bsp_uart","bsp_startup","bsp_target","bsp_clock","bsp_rf","bsp_heap","bsp_panel","lcd_queue","bsp_lcd_dma","bsp_gps","bsp_nor_id")]
+sources += [src/(n+".c") for n in ("tmr_target","tmr_radio","tmr_ui","tmr_telemetry","tmr_tx")]
+sources += [root/"dcs.c"]
 objs=[]
 for i,s in enumerate(sources):
     o=out/(str(i)+"-"+s.stem+".o")
@@ -32,6 +35,7 @@ assert 512<len(data)<=246*1024
 assert struct.unpack_from("<II",data)==(0x200099c8,0x08002ac1)
 assert all((v&1) and 0x08002a00<=(v&~1)<0x08002800+len(data) for v in struct.unpack_from("<126I",data,8))
 image=data+b"\xff"*(246*1024-len(data))
-(out/"TMR-880G-BASE-BENCH-FF.bin").write_bytes(image)
-(out/"manifest.json").write_text(json.dumps(dict(status="experimental-functional-bench",hardware_verified=False,tx_enabled=False,nor_writes=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
-print("TMR functional bench:",len(data),"bytes (TX inhibited, hardware acceptance pending)")
+(package/"TMR-880G-RX-TX-BENCH.bin").write_bytes(image)
+(package/"manifest.json").write_text(json.dumps(dict(status="experimental-rx-tx-bench",hardware_verified=False,tx_enabled=True,tx_hardware_verified=False,tx_requires_factory_calibration=True,nor_writes=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
+(package/"size.txt").write_text((out/"size.txt").read_text())
+print("TMR RX/TX bench:",len(data),"bytes (calibration-gated FM TX, hardware acceptance pending)")

@@ -1,4 +1,4 @@
-name: RT-880G diagnostic bench
+name: RT-880G RX/TX
 on:
   workflow_dispatch:
   push:
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   rt880g:
-    name: RT-880G — DIAG-01 experimental bench
+    name: TMR-880G RX/TX
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -114,12 +114,12 @@ jobs:
           cd platforms/radtel-tr880g
           cc -std=c11 -O2 -Wall -Wextra -Werror tmr_radio.c tmr_radio_test.c -o /tmp/tmr_radio_test
           /tmp/tmr_radio_test
-      - name: Build functional TMR bench (separate image)
+      - name: TMR TX calibration and sequencing regression
+        run: cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/tmr_tx.c platforms/radtel-tr880g/tmr_tx_test.c dcs.c -o /tmp/tmr_tx_test && /tmp/tmr_tx_test
+      - name: Build TMR RX/TX bench
         run: python3 platforms/radtel-tr880g/build_tmr.py
-      - name: Build DIAG-01 and export bench transport image
-        run: python3 platforms/radtel-tr880g/diagnostics/build_target.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RT880G-DIAG01-BENCH-${{ github.sha }}
-          path: build/rt880g/
+          name: TMR-880G-RX-TX-${{ github.sha }}
+          path: build/rt880g/package/
           if-no-files-found: error

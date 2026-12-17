@@ -12,4 +12,10 @@ int bsp_rf_rx_read(bsp_rf *,uint8_t,uint16_t *);
 int bsp_rf_rx_write(bsp_rf *,uint8_t,uint16_t);
 int bsp_rf_rx_route(bsp_rf *);
 int bsp_rf_rx_audio(bsp_rf *,bool);
+/* Primary ordinary FM TX only; external HF/secondary gates stay LOW. */
+int bsp_rf_tx_prepare(bsp_rf *);
+int bsp_rf_tx_guard(bsp_rf *);
+int bsp_rf_tx_write(bsp_rf *,uint8_t,uint16_t);
+int bsp_rf_tx_read(bsp_rf *,uint8_t,uint16_t *);
+int bsp_rf_tx_shutdown(bsp_rf *);
 #endif

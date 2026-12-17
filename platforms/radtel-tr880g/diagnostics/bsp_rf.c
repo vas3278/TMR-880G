@@ -91,3 +91,67 @@ int bsp_rf_rx_audio(bsp_rf *r,bool open){
  level(r,p,open);
  return ((rd(r,p.port+0x14)>>8)&1u)!=(unsigned)open?-1:0;
 }
+
+/* RT880 1.16 ordinary V/U TX: PC3 LOW selects internal microphone,
+ * PF0 LOW selects V/U; PC15/PB11 are HF gates and must stay LOW.
+ * A33 bit3 (VHF) / bit2 (UHF) and A36 enable primary PA only.
+ * Never activate chip B or an HF gate here. */
+static void write_a(bsp_rf *r,uint8_t reg,uint16_t v){
+ const bus *b=&buses[0];begin(r,b);send(r,b,((uint32_t)reg<<16)|v,24);end(r,b);
+}
+int bsp_rf_tx_guard(bsp_rf *r){
+ if(bsp_rf_rx_guard(r)||bsp_mmio_check_low(r->io,5,0x100))return -1;
+ const uint32_t a=0x40020800u;
+ return (rd(r,a+0x14)&8u)||(rd(r,a+4)&8u)||(rd(r,a+12)&0xc0u)||
+ (rd(r,a)&0xc0u)!=0x40u||(rd(r,a+8)&0xc0u)!=0x80u?-1:0;
+}
+int bsp_rf_tx_prepare(bsp_rf *r){
+ if(bsp_rf_rx_guard(r)||bsp_rf_rx_audio(r,false))return -1;
+ const pin mic={0x40020800u,3};
+ if(!unlocked(r,mic))return -1;
+ level(r,mic,0);config(r,mic);mode(r,mic,1);
+ if(bsp_rf_rx_route(r))return -1;
+ return bsp_rf_tx_guard(r);
+}
+int bsp_rf_tx_read(bsp_rf *r,uint8_t reg,uint16_t *v){
+ if(!v||bsp_rf_tx_guard(r))return -1;
+ switch(reg){case 0x31:case 0x33:case 0x36:case 0x30:case 0x38:case 0x39:break;default:return -1;}
+ return read_word(r,0,reg,v);
+}
+int bsp_rf_tx_write(bsp_rf *r,uint8_t reg,uint16_t v){
+ if(bsp_rf_tx_guard(r))return -1;
+ bool ok=false;
+ switch(reg){
+ case 0x33:ok=v==0||v==4||v==8;break;
+ case 0x36:ok=v==0x007f||((v&0x03ffu)==0x00ffu&&(v>>10)>0);break;
+ case 0x30:ok=v==0||v==0x0200||v==0xc1fe;break;
+ case 0x37:ok=v==0x1d00||v==0x1d0f;break;
+ case 0x43:ok=v==0x3028||v==0x4048;break;
+ case 0x47:ok=v==0x6040||v==0x6140;break;
+ case 0x51:ok=v==0||v==0x9041||v==0x802c||v==0xa02c;break;
+ case 0x07:ok=v<=0x1fffu;break;case 0x08:ok=v<=0x0fffu||(v>=0x8000u&&v<=0x87ffu);break;
+ case 0x70:ok=v==0;break;case 0x71:ok=v==0x68dc;break;
+ case 0x31:ok=!(v&0xau)&&v!=0xffffu;break;
+ case 0x28:ok=v==0x6b38;break;case 0x29:ok=v==0xab40;break;
+ case 0x3e:ok=v==0xa037;break;
+ case 0x44:case 0x45:case 0x74:case 0x40:case 0x38:case 0x39:ok=true;break;
+ case 0x7d:ok=v>=0xe940u&&v<=0xe95fu;break;case 0x52:ok=v==0x028f;break;
+ default:break;
+ }
+ if(!ok)return -1;
+ write_a(r,reg,v);return 0;
+}
+int bsp_rf_tx_shutdown(bsp_rf *r){
+ if(!r||!r->ready)return -1;
+ /* Attempt all shutdown writes even after a GPIO/readback error. */
+ int e=0;
+ if(bsp_mmio_low(r->io,2,0x8030))e=-1;
+ if(bsp_mmio_low(r->io,1,0x800))e=-1;
+ if(bsp_mmio_low(r->io,5,0x100))e=-1;
+ write_a(r,0x33,0);write_a(r,0x36,0x007f);write_a(r,0x30,0);
+ write_a(r,0x70,0);write_a(r,0x47,0x6040);write_a(r,0x37,0x1d00);
+ uint16_t a=0xffff,b=0xffff,c=0xffff;
+ if(read_word(r,0,0x33,&a)||read_word(r,0,0x36,&b)||read_word(r,0,0x30,&c))e=-1;
+ if(a||b!=0x007f||c||bsp_rf_tx_guard(r))e=-1;
+ return e;
+}

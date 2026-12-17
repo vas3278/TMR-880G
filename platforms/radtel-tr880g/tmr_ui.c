@@ -34,7 +34,7 @@ static int submit(unsigned id,lcdq_rect r,Ui *m){m->top=r.y;return bsp_panel_zon
 static const char *name(const TrDisplayRow *a){return a->mode==TR_MARINE?"MAR":a->mode==TR_RIVER?"RIV":a->mode==TR_AVIA?"AIR":a->mode==TR_MEMORY?a->name:"VFO";}
 static const char *mod(const TrDisplayRow *a){return a->mod==TR_AM?"AM":a->mod==TR_FMW?"WFM":"FM";}
 static void freq(char s[24],uint32_t hz){snprintf(s,24,"%03lu.%05lu",(unsigned long)(hz/1000000u),(unsigned long)((hz%1000000u)/10u));}
-int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault){
+int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_available){
  bool menu=v->menu||v->channel_open||v->channel_list||v->edit;
  bool detail=!menu&&(v->diagnostic||v->station_control);
  int scene=menu?2:detail?3:1;
@@ -54,13 +54,13 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault){
  }else{
   for(unsigned i=0;i<3;i++){
    const TrDisplayRow *a=&v->row[i];memset(&m,0,sizeof m);m.kind=detail?2:1;m.bg=i==v->selected?0x2148:0x10c4;
-   m.fg=!a->enabled?0x8410:v->rx==(int)i?0x07e0:0xffff;m.strength=a->enabled?a->strength:0;
+   m.fg=v->tx==(int)i?0xf800:!a->enabled?0x8410:v->rx==(int)i?0x07e0:0xffff;m.strength=a->enabled?a->strength:0;
    if(detail){
     snprintf(m.line1,sizeof m.line1,"%c %.3s",(char)('A'+i),name(a));
-    snprintf(m.line2,sizeof m.line2,"%u %s",(unsigned)a->channel,!a->enabled?"OFF":v->rx==(int)i?"RX":"");
+    snprintf(m.line2,sizeof m.line2,"%u %s",(unsigned)a->channel,v->tx==(int)i?"TX":!a->enabled?"OFF":v->rx==(int)i?"RX":"");
    }else{
-    snprintf(m.line1,sizeof m.line1,"%c %lu.%05lu",(char)('A'+i),(unsigned long)(a->hz/1000000u),(unsigned long)((a->hz%1000000u)/10u));
-    char state[6]="";if(!a->enabled)strcpy(state,"OFF");else if(v->rx==(int)i)strcpy(state,"RX");else if(a->age>=0&&a->age<3600)snprintf(state,sizeof state,"%um",(unsigned)a->age/60u);
+    snprintf(m.line1,sizeof m.line1,"%c %lu.%05lu",(char)('A'+i),(unsigned long)((v->tx==(int)i?a->tx_hz:a->hz)/1000000u),(unsigned long)(((v->tx==(int)i?a->tx_hz:a->hz)%1000000u)/10u));
+    char state[6]="";if(v->tx==(int)i)strcpy(state,"TX");else if(!a->enabled)strcpy(state,"OFF");else if(v->rx==(int)i)strcpy(state,"RX");else if(a->age>=0&&a->age<3600)snprintf(state,sizeof state,"%um",(unsigned)a->age/60u);
     snprintf(m.line2,sizeof m.line2,"%.4s %u %.3s S%u %.3s",name(a),(unsigned)a->channel%10000u,mod(a),(unsigned)a->sql_level%10u,state);
    }
    if(submit(i+2,(lcdq_rect){0,(uint16_t)(24+i*68),(uint16_t)(detail?60:240),68},&m))return -1;
@@ -73,13 +73,13 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault){
    if(submit(6,(lcdq_rect){60,24,180,48},&m))return -1;
    m.kind=3;freq(m.line1,a->hz);strcpy(m.line2,"RX");
    if(submit(7,(lcdq_rect){60,72,180,68},&m))return -1;
-   if(a->tx_hz&&a->tx_hz!=a->hz){freq(m.line1,a->tx_hz);strcpy(m.line2,"TX REF ONLY");}
+   if(a->tx_hz&&a->tx_hz!=a->hz){freq(m.line1,a->tx_hz);strcpy(m.line2,tx_available?"TX":"TX LOCK");}
    else{strcpy(m.line1,a->mod==TR_AM||!a->tx_hz?"RX ONLY":"SIMPLEX");m.line2[0]=0;}
    if(submit(24,(lcdq_rect){60,140,180,88},&m))return -1;
   }
  }
  memset(&m,0,sizeof m);m.bg=0x0010;m.fg=fault?0xf800:0xffff;
- snprintf(m.line1,sizeof m.line1,"%s",fault?"RF ERROR":"RX BENCH TX OFF");
+ snprintf(m.line1,sizeof m.line1,"%s",fault?"RF ERROR":v->tx>=0?"TX ACTIVE":tx_available?"TMR RX TX":"TX CAL LOCK");
  snprintf(m.line2,sizeof m.line2,"%s",menu?"M OK EXIT BACK":"RAM SETTINGS");
  return submit(5,(lcdq_rect){0,228,240,48},&m);
 }
