@@ -67,3 +67,8 @@ receiver. CRC-valid frame выбирает гипотезу и сбрасыва�
 AIS записи, BER/PER, clock error, sensitivity, throughput/stack/heap.
 48k*2 = 96 kB/s сырого PCM; буфер DMA и pin route не назначены.
 Не подключать к текущему DIAG образу; только host и ARM compile-only.
+
+## Уточнение 2026-12-17
+[RF-RX-EVIDENCE-RU.md](RF-RX-EVIDENCE-RU.md): related V2 B LNAIN open,
+EARO C433 NC; PA5 общий AUDIO tap; CMX868/868A вероятен, не 9600 GMSK.
+Наша ревизия не подтверждена. Добавлен offline replay, без аппаратных записей.

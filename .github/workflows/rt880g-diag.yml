@@ -91,6 +91,11 @@ jobs:
             arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -Wall -Wextra -Werror -c "$f.c" -o "/tmp/$f-arm.o"
             arm-none-eabi-size "/tmp/$f-arm.o"
           done
+      - name: Offline AIS discriminator replay experiments
+        run: |
+          cd platforms/radtel-tr880g
+          cc -std=c11 -O2 -Wall -Wextra -Werror ais_replay.c ais_demod.c ais_bits.c ais_decode.c -lm -o /tmp/ais_replay
+          python3 ais_replay_test.py /tmp/ais_replay
       - name: Compile core and link inert Cortex-M4 integration harness
         run: python3 platforms/radtel-tr880g/build.py
       - name: Build DIAG-01 and export bench transport image
