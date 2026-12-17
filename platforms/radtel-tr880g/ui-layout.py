@@ -51,7 +51,8 @@ def layout(screen):
                   (f"v{i}.short_name",4,y+23,48,16,6),
                   (f"v{i}.rssi",4,y+42,48,22,0)]
         if screen=="ais_monitor":
-            a += [("plot_header",60,24,176,16,22),("plot",60,44,176,176,0)]
+            a += [("plot_range",60,24,64,16,8),("plot_horizon",124,24,64,16,8),
+                  ("plot_orientation",188,24,48,16,6),("plot",60,44,176,176,0)]
             return a+footer()
         a += [("name",64,26,112,16,14),("dbm",180,26,56,16,7)]
         if screen=="detail_input":
@@ -118,6 +119,10 @@ def main():
         assert screens[name][-12:]==footer()
         assert all(y+h<=AIS_Y for _,x,y,w,h,c in screens[name][:-12])
     assert all(pitch(n,h)*c<=w for n,x,y,w,h,c in footer())
+    monitor={n:(x,y,w,h,c) for n,x,y,w,h,c in screens["ais_monitor"]}
+    for field,label in (("plot_range","R 0.5 NM"),("plot_horizon","T 10 min"),("plot_orientation","COG UP")):
+        x,y,w,h,c=monitor[field]
+        assert y+h<=44 and len(label)<=c and len(label)*pitch(field,h)<=w
     report={"resolution":[W,H],"status":"FAIL" if err else "PASS","screens":{s:len(a) for s,a in screens.items()},"errors":err,"logical_zones":{s:zone_count(a) for s,a in screens.items()},"scope":"host geometry and logical grouping only; no glyph, renderer, DMA zone allocation or hardware validation"}
     print(json.dumps(report,ensure_ascii=False,indent=2))
     return bool(err)
