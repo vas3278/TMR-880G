@@ -26,3 +26,7 @@
 - Host и ARM compile-only в CI, не включать новые модули в DIAG image.
   Синтетические тесты не заменяют независимые реальные кадры.
   Не обещать прием по воздуху, TX или сертификацию.
+
+## RF architecture stage
+See [RF-AIS-ARCH-RU.md](RF-AIS-ARCH-RU.md): rf_manager, ais_scheduler,
+ais_demod (48ksps discriminator prototype). Host/ARM compile-only.

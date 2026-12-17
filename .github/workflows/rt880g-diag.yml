@@ -82,6 +82,15 @@ jobs:
             arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -Wall -Wextra -Werror -c "$f.c" -o "/tmp/$f-arm.o"
             arm-none-eabi-size "/tmp/$f-arm.o"
           done
+      - name: RF arbitration, AIS scheduling and discriminator prototype tests
+        run: |
+          cd platforms/radtel-tr880g
+          cc -std=c11 -O2 -Wall -Wextra -Werror rf_manager.c ais_scheduler.c ais_demod.c ais_bits.c ais_decode.c rf_plan_test.c -o /tmp/rt880-rf-plan
+          /tmp/rt880-rf-plan
+          for f in rf_manager ais_scheduler ais_demod; do
+            arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -Wall -Wextra -Werror -c "$f.c" -o "/tmp/$f-arm.o"
+            arm-none-eabi-size "/tmp/$f-arm.o"
+          done
       - name: Compile core and link inert Cortex-M4 integration harness
         run: python3 platforms/radtel-tr880g/build.py
       - name: Build DIAG-01 and export bench transport image
