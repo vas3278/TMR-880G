@@ -103,7 +103,7 @@ static void write_a(bsp_rf *r,uint8_t reg,uint16_t v){
  * nominal 26MHz reference, explicit safe off and no stock TX activation.
  * Do not reset chip B, write NOR, or modify factory frequency offsets. */
 int bsp_rf_cold_init(bsp_rf *r){
- if(bsp_rf_rx_guard(r)||gates(r))return -1;
+ if(bsp_rf_rx_guard(r)||bsp_mmio_check_low(r->io,5,0x100))return -1;
  write_a(r,0x33,0);write_a(r,0x36,0x007f);write_a(r,0x30,0);
  write_a(r,0x00,0x8000);pause(r,10000);
  write_a(r,0x00,0);pause(r,10000);
@@ -126,7 +126,7 @@ int bsp_rf_cold_init(bsp_rf *r){
     read_word(r,0,0x3d,&ifword)||read_word(r,0,0x3e,&band)||
     read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||read_word(r,0,0x33,&gate)||
     lo!=0x5880u||(hi&0xffc0u)!=0x4f80u||ifword!=0x2aabu||band!=0xa037u||
-    pa!=0x007fu||link||gate||gates(r))goto fail;
+    pa!=0x007fu||link||gate||bsp_rf_rx_guard(r)||bsp_mmio_check_low(r->io,5,0x100))goto fail;
  return 0;
 fail:
  write_a(r,0x33,0);write_a(r,0x36,0x007f);write_a(r,0x30,0);write_a(r,0x37,0x1d00);

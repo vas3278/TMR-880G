@@ -21,7 +21,8 @@ int main(void){fixture f={0};bsp_mmio m={&f,rd,wr};bsp_rf r;assert(bsp_rf_prepar
  f.g[5][5]|=1;assert(bsp_rf_tx_guard(&r)<0&&bsp_rf_tx_write(&r,0x36,0x5cff)<0);f.g[5][5]&=~1u;
  f.g[2][5]|=8;assert(bsp_rf_tx_guard(&r)<0&&bsp_rf_tx_write(&r,0x33,8)<0);f.g[2][5]&=~8u;
  assert(!bsp_rf_tx_guard(&r));
- f.map=true;f.regs[0x3b]=0x1234;f.regs[0x3c]=0x4560;f.regs[0x31]=8;
+ f.map=true;f.g[0][5]|=0x10; /* display already lit, not an RF gate */
+ f.regs[0x3b]=0x1234;f.regs[0x3c]=0x4560;f.regs[0x31]=8;
  assert(!bsp_rf_cold_init(&r)&&f.resets==1&&f.long_delays==3);
  assert(f.regs[0x3b]==0x5880&&(f.regs[0x3c]&0xffc0)==0x4f80);
  assert(f.regs[0x3d]==0x2aab&&f.regs[0x3e]==0xa037&&f.regs[0x37]==0x1d0f);
