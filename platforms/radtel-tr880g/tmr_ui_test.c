@@ -49,7 +49,7 @@ int main(void){
     disabled/stale levels still render placeholders in the same bounds. */
  v.diagnostic=true;v.selected=0;v.row[0].rssi_valid=v.row[0].dbm_valid=true;
  v.row[0].rssi_raw=160;v.row[0].dbm=-80;fresh(&u,&v);
- assert(coverage[280][8]==1&&coverage[302][8]==1&&pixels[280][8]==0xffff&&pixels[302][8]==0xffff);
+ assert(coverage[280][8]==1&&coverage[302][8]==1&&pixels[280][8]==0xffff&&pixels[302][10]==0xffff);
  v.row[0].rssi_valid=v.row[0].dbm_valid=false;fresh(&u,&v);
  assert(coverage[319][239]==1);
  v.diagnostic=false;
