@@ -6,7 +6,9 @@
 #define LCDQ_H 320u
 #define LCDQ_ROWS 4u
 #define LCDQ_ZONES 32u
+#ifndef LCDQ_MODEL
 #define LCDQ_MODEL 32u
+#endif
 #define LCDQ_BYTES (LCDQ_W*LCDQ_ROWS*2u)
 typedef struct {uint16_t x,y,w,h;} lcdq_rect;
 /* render writes exactly 2*w bytes, RGB565 MSB first, for one logical row.

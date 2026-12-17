@@ -312,3 +312,28 @@ int bsp_panel_bench(unsigned pattern,unsigned value){
  panel_model m={.raw=(uint16_t)value,.rf=1,.keys=1,.adc=1,.reserved={(uint8_t)pattern,0,0}};
  return lcdq_submit(&display,0,(lcdq_rect){0,0,240,320},&m,sizeof m);
 }
+
+/* Switch renderer only at a completely idle queue. No DMA-owned bytes
+ * are touched; scene geometry may then change safely. */
+int bsp_panel_scene(lcdq_render render,void *ctx){
+ if(display.fault)return display.fault;
+ if(lcdq_pending(&display))return 1;
+ lcdq_init(&display,(lcdq_bus){&transport,bsp_lcd_dma_start,bsp_lcd_dma_poll},render,ctx);
+ return 0;
+}
+int bsp_panel_zone(unsigned id,lcdq_rect rect,const void *model,size_t n){return lcdq_submit(&display,id,rect,model,n);}
+void bsp_panel_light(bool on){pin(PA,4,on);}
+unsigned bsp_panel_glyph(char c,unsigned y){
+ if(y>=7)return 0;
+ if(c=='.')return y==6?4:0;
+ if(c=='-')return y==3?14:0;
+ if(c=='/')return 1u<<(y*4/7);
+ if(c==':')return y==2||y==5?4:0;
+ if(c=='+')return y==3?14:y==2||y==4?4:0;
+ if(c=='V'){static const uint8_t a[]={17,17,17,17,17,10,4};return a[y];}
+ if(c=='J'){static const uint8_t a[]={7,2,2,2,18,18,12};return a[y];}
+ if(c=='Q'){static const uint8_t a[]={14,17,17,17,21,18,13};return a[y];}
+ if(c=='Z'){static const uint8_t a[]={31,1,2,4,8,16,31};return a[y];}
+ if(c>='a'&&c<='z')c=(char)(c-32);
+ return glyph(c,y);
+}

@@ -6,4 +6,10 @@ typedef struct {const bsp_mmio *io;void (*delay_us)(void *,unsigned);uint8_t rea
 int bsp_rf_prepare(bsp_rf *,const bsp_mmio *,void (*)(void *,unsigned));
 int bsp_rf_read(void *,unsigned,uint8_t,uint16_t *);
 int bsp_rf_off_write(void *,unsigned,uint8_t,uint16_t);
+#include <stdbool.h>
+int bsp_rf_rx_guard(bsp_rf *);
+int bsp_rf_rx_read(bsp_rf *,uint8_t,uint16_t *);
+int bsp_rf_rx_write(bsp_rf *,uint8_t,uint16_t);
+int bsp_rf_rx_route(bsp_rf *);
+int bsp_rf_rx_audio(bsp_rf *,bool);
 #endif

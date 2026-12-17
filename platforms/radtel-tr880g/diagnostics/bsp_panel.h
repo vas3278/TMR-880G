@@ -19,4 +19,10 @@ int bsp_panel_set_clock(uint32_t hz);
 int bsp_panel_resume(unsigned spi_div);
 int bsp_panel_suspend(void);
 int bsp_panel_bench(unsigned pattern,unsigned value);
+#include "lcd_queue.h"
+#include <stdbool.h>
+int bsp_panel_scene(lcdq_render,void *);
+int bsp_panel_zone(unsigned,lcdq_rect,const void *,size_t);
+void bsp_panel_light(bool);
+unsigned bsp_panel_glyph(char,unsigned);
 #endif
