@@ -109,6 +109,10 @@ int main(void){
  assert((f.gpio[1][5]&0x407u)==0x407u);
  assert((f.gpio[1][1]&0x407u)==0x407u);
  assert(bsp_panel_ptt_init()==0);
+ assert((f.gpio[0][0]&(3u<<18))==(1u<<18));
+ f.gpio[0][5]|=0x8000u;
+ bsp_panel_light(false);assert(!(f.gpio[0][5]&0x210u)&&(f.gpio[0][5]&0x8000u));
+ bsp_panel_light(true);assert((f.gpio[0][5]&0x210u)==0x210u&&(f.gpio[0][5]&0x8000u));
  for(unsigned i=0;i<16;i++){
   uint16_t matrix=0;unsigned ptt=0;
   f.pressed=(uint16_t)(1u<<i);f.ptt=i&1u;
@@ -132,10 +136,22 @@ int main(void){
   assert(bsp_panel_key_step(now+7999,&matrix)==0);
   int result=0;
   for(unsigned j=0;j<20&&!result;j++){now+=8000;f.residual=0;result=bsp_panel_key_step(now,&matrix);}
-  assert(result==1&&matrix==f.pressed);
+  assert(result==1&&matrix==f.pressed&&now%8000u==0);
   assert((f.gpio[1][5]&0x407u)==0x407u);
   now+=8000;
  }
+ /* Key released during targeted confirm is rejected without synthetic
+    release; chord likewise. */
+ f.pressed=1;matrix=0x1000;
+ assert(!bsp_panel_key_step(now,&matrix));
+ for(unsigned j=0;j<9;j++){now+=8000;f.residual=0;assert(!bsp_panel_key_step(now,&matrix));}
+ f.pressed=0;now+=8000;f.residual=0;assert(!bsp_panel_key_step(now,&matrix));
+ now+=8000;f.residual=0;assert(bsp_panel_key_step(now,&matrix)==-512&&matrix==0x1000);
+ now+=8000;f.pressed=0x11;assert(!bsp_panel_key_step(now,&matrix));
+ int chord=0;
+ for(unsigned j=0;j<12&&!chord;j++){now+=8000;f.residual=0;chord=bsp_panel_key_step(now,&matrix);}
+ assert(chord==-512&&matrix==0x1000);
+ now+=8000;
  f.pressed=0;f.sticky_rows=1;matrix=123;
  assert(!bsp_panel_key_step(now,&matrix));
  assert(bsp_panel_key_step(now+8000,&matrix)==-257&&matrix==123);

@@ -84,7 +84,10 @@ int bsp_panel_keys_init(void){
  /* Distinct negative codes identify pin and rejection reason. */
  for(unsigned i=0;i<4;i++){int e=setup(PB,cols[i],1,0,1,1);if(e)return -200-(int)(10*cols[i])+e;}
  for(unsigned i=10;i<=12;i++){int e=setup(PC,i,0,1,0,1);if(e)return -400-(int)(10*i)+e;}
- int e=setup(PD,2,0,1,0,1);return e?-600-20+e:0;
+ int e=setup(PD,2,0,1,0,1);if(e)return -600-20+e;
+ /* PA9 is the verified stock keyboard light, independent of TFT PA4. */
+ if(unlocked(PA,9))(void)setup(PA,9,1,0,0,1);
+ return 0;
 }
 int bsp_panel_ptt_init(void){return setup(PB,6,0,1,0,1);}
 unsigned bsp_panel_ptt(void){return (~rd(PB+0x10)>>6)&1u;}
@@ -134,12 +137,13 @@ int bsp_panel_scan(uint16_t *matrix,unsigned *ptt){
  return e;
 }
 
-/* Cooperative scanner, same break-before-make and forward/reverse policy.
- * Nominal 1 ms settling preserves the earlier 1600-NOP loop plus overhead
- * at HICK8. It consumes no CPU time while waiting. 32-bit cycle clock wraps
- * safely; no IRQ and no dynamic storage. Return 0 pending, 1 valid, <0 reject. */
+/* Cooperative scanner: full forward sweep, then recheck only the
+ * candidate column after the all-released check. A full reverse sweep
+ * unnecessarily doubled key latency. Keep the 1 ms electrical settling
+ * and reject multi-key/unstable observations. Return 0 pending, 1 valid,
+ * <0 reject without changing the last qualified output. */
 enum {KS_IDLE,KS_RELEASE,KS_SELECTED};
-static struct {uint32_t due;uint16_t forward,pass;uint8_t state,col,reverse;} ks;
+static struct {uint32_t due;uint16_t forward,pass;uint8_t state,col,confirm;} ks;
 static void ks_release(uint32_t now){
  wr(PB+0x18,0x407u);ks.state=KS_RELEASE;ks.due=now+panel_cycles_ms;
 }
@@ -149,19 +153,23 @@ static int ks_end(int result,uint16_t *matrix){
  ks.state=KS_IDLE;return result;
 }
 int bsp_panel_key_step(uint32_t now,uint16_t *matrix){
- if(ks.state==KS_IDLE){ks.col=0;ks.reverse=0;ks.forward=ks.pass=0;ks_release(now);return 0;}
+ if(ks.state==KS_IDLE){ks.col=0;ks.confirm=0;ks.forward=ks.pass=0;ks_release(now);return 0;}
  if((int32_t)(now-ks.due)<0)return 0;
  if(ks.state==KS_RELEASE){
   unsigned low=key_rows_low();if(low)return ks_end(-(int)(0x100u|low),matrix);
+  if(ks.confirm==2)return ks_end(ks.pass==ks.forward?1:-512,matrix);
   if(ks.col==4){
-   if(!ks.reverse){ks.forward=ks.pass;if(!ks.forward)return ks_end(1,matrix);ks.reverse=1;ks.pass=0;ks.col=0;}
-   else return ks_end(ks.pass==ks.forward?1:-512,matrix);
+   ks.forward=ks.pass;
+   if(!ks.forward)return ks_end(1,matrix);
+   if(ks.forward&(ks.forward-1u))return ks_end(-512,matrix);
+   for(ks.col=0;ks.col<3u&&!(ks.forward&(15u<<(4*ks.col)));ks.col++){}
+   ks.pass=0;ks.confirm=1;
   }
-  unsigned c=ks.reverse?3u-ks.col:ks.col;
-  pin(PB,cols[c],0);ks.state=KS_SELECTED;ks.due=now+panel_cycles_ms;return 0;
+  pin(PB,cols[ks.col],0);ks.state=KS_SELECTED;ks.due=now+panel_cycles_ms;return 0;
  }
- unsigned c=ks.reverse?3u-ks.col:ks.col;
- ks.pass|=(uint16_t)(key_rows_low()<<(4*c));ks.col++;ks_release(now);
+ ks.pass|=(uint16_t)(key_rows_low()<<(4*ks.col));
+ if(ks.confirm)ks.confirm=2;else ks.col++;
+ ks_release(now);
  return 0;
 }
 static int wait_mask(uint32_t a,unsigned mask,unsigned value){
@@ -352,7 +360,7 @@ int bsp_panel_scene(lcdq_render render,void *ctx){
 }
 int bsp_panel_zone(unsigned id,lcdq_rect rect,const void *model,size_t n){return lcdq_submit(&display,id,rect,model,n);}
 void bsp_panel_priority(unsigned id){lcdq_priority(&display,id);}
-void bsp_panel_light(bool on){pin(PA,4,on);}
+void bsp_panel_light(bool on){pin(PA,4,on);if((rd(PA)&(3u<<18))==(1u<<18))pin(PA,9,on);}
 unsigned bsp_panel_glyph(char c,unsigned y){
  if(y>=7)return 0;
  if(c=='.')return y==6?4:0;

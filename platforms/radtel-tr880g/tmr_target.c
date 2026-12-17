@@ -34,7 +34,9 @@ static RtTmrTx transmitter;
 static TrTxIO tx;
 static RtTmrPttInputs ptt_inputs;
 static uint32_t last_counter,cycle_total,us,us_rem,draw_at;
-static uint16_t matrix;
+static uint32_t key_good_us,key_error_log_us;
+static bool key_valid;
+static TrKey logged_key=KNONE;
 static unsigned adc_value=65535;
 static uint32_t adc_sample_us,adc_begin_us;
 static bool adc_pending,adc_sample_valid;
@@ -206,8 +208,13 @@ static void ptt_trace(uint32_t now,uint8_t raw){
  if(runtime.rx.windows_diag){
   for(unsigned i=0;i<3;i++)if((raw^logged_ptt)&(1u<<i))
    tr_wd_event(&runtime.rx.wd,now,(uint8_t)i,(raw&(1u<<i))?40:41);
-  if(transmitter.active!=logged_pa)
+  if(transmitter.active!=logged_pa){
    tr_wd_event(&runtime.rx.wd,now,(uint8_t)transmitter.owner,transmitter.active?42:43);
+   if(transmitter.active){
+    tr_wd_event(&runtime.rx.wd,now,(uint8_t)transmitter.owner,(uint8_t)(50u+gTriple.power));
+    tr_wd_event(&runtime.rx.wd,now,(uint8_t)transmitter.owner,(uint8_t)(64u+(transmitter.plan.pa>>10)));
+   }
+  }
  }
  logged_ptt=raw;logged_pa=transmitter.active;
 }
@@ -216,13 +223,35 @@ int bsp_target_service(void){
  uint32_t start=update_time();tr_loop_clock(&loop,start);
  /* Cooperative panel input; raw PTT sampled independently every iteration. */
  uint16_t m=0;int e=bsp_panel_key_step(cycle_total,&m);
- if(e>0)matrix=m;
- else if(e<0)matrix=0; /* ambiguous scan cannot generate a key */
+ if(e>0){
+  /* The scanner already confirms a nonzero key electrically. A second
+     generic 20ms debounce here discards short presses on a slow sweep. */
+  loop.key=loop.candidate=rt_tmr_key(m);loop.key_since=loop.ms;
+  key_good_us=start;key_valid=true;
+ }else if(e<0){
+  /* Rejected scan is not release. Abort a prolonged invalid hold without
+     synthesizing a short-click action in tr_controls_tick. */
+  if(key_valid&&start-key_good_us>=100000u){
+   tr_controls_cancel(&runtime.keys,&gTriple);
+   runtime.keys.held=KNONE;runtime.keys.fired=true;
+   loop.key=loop.candidate=KNONE;key_valid=false;
+  }
+  if(runtime.rx.windows_diag&&start-key_error_log_us>=100000u){
+   tr_wd_event(&runtime.rx.wd,start,255,46);key_error_log_us=start;
+  }
+ }
+ if(loop.key!=logged_key){
+  if(runtime.rx.windows_diag){
+   if(logged_key!=KNONE)tr_wd_event(&runtime.rx.wd,start,(uint8_t)logged_key,45);
+   if(loop.key!=KNONE)tr_wd_event(&runtime.rx.wd,start,(uint8_t)loop.key,44);
+  }
+  logged_key=loop.key;
+ }
  uint8_t raw=sample_ptt(false);
  start=update_time();tr_loop_clock(&loop,start);
  ptt_trace(start,raw);
  bool tx_available=cal.valid&&(ptt_ok||adc)&&!transmitter.fault&&!radio.fault;
- if(tr_loop_keys_due(&loop,start))tr_loop_key(&loop,rt_tmr_key(matrix),raw);
+ loop.raw=raw;
  TrRxPhase phase=runtime.rx.phase;
  uint32_t tunes=radio.tunes;
  TrEvent event=tr_runtime_tick_tx(&runtime,&gTriple,&rx,&tx,start,loop.ms,loop.key,raw,false); /* TX admission belongs to the independent PTT gate */
