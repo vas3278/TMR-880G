@@ -8,7 +8,7 @@ void rt_tmr_telemetry(RtTmrTelemetry *t,bsp_uart *u,TrWindowDiag *d,bool enabled
   t->rejected_baud=0;
  }
  if(d->tail==d->head)return;
- unsigned n=d->head>d->tail?d->head-d->tail:TR_WD_RING-d->tail;
+ unsigned n=d->head>d->tail?(unsigned)d->head-d->tail:TR_WD_RING-d->tail;
  if(n>8u)n=8u;
  d->tail=(d->tail+bsp_uart6_write(u,d->ring+d->tail,n))&(TR_WD_RING-1u);
 }
