@@ -11,6 +11,8 @@ typedef struct {
 } RtRfCaps;
 typedef struct {
  bool enabled,survival,special_request,ptt_pending,tx_active,aux_quiet,aux_ready,fault;
+ /* True only on a measured compatible, settled common RF route. */
+ bool aux_path_available;
 } RtRfInput;
 typedef struct {bool tx_seen,recovering;uint32_t recovery_since;} RtRfManager;
 typedef struct {RtRfAux aux;RtRfStatus status;bool tmr_rx,tmr_tx_permit,ais_listen;} RtRfDecision;

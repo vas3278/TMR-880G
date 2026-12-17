@@ -7,8 +7,10 @@ static void rf(void){
  RtRfManager m={0};RtRfCaps c={.main_verified=true,.main_tx_verified=true,.recovery_ms=20};
  RtRfInput i={.enabled=true,.aux_quiet=true};
  RtRfDecision o=rt_rf_step(&m,c,i,0);assert(o.tmr_rx&&o.aux==RT_RF_OFF&&!o.ais_listen);
- c.aux_rx_verified=c.aux_source_verified=c.aux_isolation_verified=true;i.aux_ready=true;
+ c.aux_rx_verified=c.aux_source_verified=c.aux_isolation_verified=true;i.aux_ready=true;i.aux_path_available=true;
  o=rt_rf_step(&m,c,i,1);assert(o.ais_listen&&o.aux==RT_RF_AIS);
+ i.aux_path_available=false;o=rt_rf_step(&m,c,i,1);assert(o.tmr_rx&&!o.ais_listen&&o.aux==RT_RF_OFF);
+ i.aux_path_available=true;
  i.ptt_pending=true;i.aux_quiet=false;o=rt_rf_step(&m,c,i,2);assert(!o.tmr_tx_permit&&!o.ais_listen&&o.aux==RT_RF_OFF);
  i.aux_quiet=true;o=rt_rf_step(&m,c,i,3);assert(o.tmr_tx_permit);
  i.tx_active=true;o=rt_rf_step(&m,c,i,4);assert(!o.tmr_rx&&!o.ais_listen);

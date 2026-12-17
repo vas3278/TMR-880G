@@ -30,3 +30,5 @@
 ## RF architecture stage
 See [RF-AIS-ARCH-RU.md](RF-AIS-ARCH-RU.md): rf_manager, ais_scheduler,
 ais_demod (48ksps discriminator prototype). Host/ARM compile-only.
+
+2026-12-17: merged main PCB evidence and shared VHF availability into develop. RF policy requires dynamic aux_path_available; default false. Added pure single-slot integer DP (one switch loses full slot), 563-byte packed decision table, exact exhaustive comparison, stale/epoch/channel/busy/ready gates. Forecast provider must use causal snapshot; no slot map, reservation decoder, multilslot DP or hardware executor yet. Added first-order DC estimator to discriminator (32-sample time constant, fixed point), no timing recovery yet. New modules remain host/ARM compile-only; hardware and triple core unchanged.
