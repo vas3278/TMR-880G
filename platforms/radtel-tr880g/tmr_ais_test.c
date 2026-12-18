@@ -11,7 +11,9 @@ int main(int argc,char **argv){
  rt_tmr_ais_step(&a,&io,1);rt_tmr_ais_step(&a,&io,13);assert(a.capture&&starts==1);
  uint16_t samples[256];for(unsigned i=0;i<256;i++)samples[i]=2048;
  rt_tmr_ais_block(&a,samples,256,14);assert(a.samples==256&&a.stat_min==2048&&a.stat_max==2048&&!a.stats_valid&&!a.frames[0]);
- rt_tmr_ais_gap(&a);assert(a.gaps==1&&!a.demod.samples);
+ rt_tmr_ais_modem_hint(&a,a.epoch+1,256);assert(!a.modem_events);
+ rt_tmr_ais_modem_hint(&a,a.epoch,270);assert(a.modem_events==1&&a.demod.hint_valid);
+ rt_tmr_ais_gap(&a);assert(a.gaps==1&&!a.demod.samples&&!a.demod.hint_valid&&a.modem_events==1);
  rt_tmr_ais_mode(&a,RT_AIS_CH2);rt_tmr_ais_step(&a,&io,15);
  assert(tunes==2&&hz==162025000&&!a.capture);
  rt_tmr_ais_step(&a,&io,16);rt_tmr_ais_step(&a,&io,28);assert(a.capture&&starts==2);
@@ -30,6 +32,13 @@ int main(int argc,char **argv){
  rt_tmr_ais_profile(&a,&io,RT_AIS_RAW);assert(!a.capture&&!a.stats_valid);
  rt_tmr_ais_profile(&a,&io,RT_AIS_DISC);assert(a.profile==RT_AIS_DISC);
  rt_tmr_ais_enter(&a);
+ rt_tmr_ais_step(&a,&io,10);rt_tmr_ais_step(&a,&io,11);rt_tmr_ais_step(&a,&io,23);
+ assert(a.capture);a.demod.phase[0].in_frame=true;
+ rt_tmr_ais_step(&a,&io,24);a.last_block_ms=204;
+ unsigned starts_before=starts;
+ rt_tmr_ais_step(&a,&io,204);
+ assert(a.capture&&starts==starts_before+1&&a.gaps==1&&!a.demod.samples);
+ rt_tmr_ais_leave(&a,&io);rt_tmr_ais_enter(&a);
  puts("PASS: primary AIS profiles, RF retune, AC RMS, fixed A/B, settle, ADC gap and capture timeout");
  if(argc==2){
   FILE *in=fopen(argv[1],"rb");assert(in);
@@ -41,3 +50,4 @@ int main(int argc,char **argv){
   puts("PASS: synthetic ADC12 -> discriminator -> NRZI/HDLC/FCS -> decoded target store");
  }
 }
+

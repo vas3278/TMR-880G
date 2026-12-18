@@ -67,6 +67,8 @@ jobs:
           /tmp/rt880-bsp-uart
           cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST platforms/radtel-tr880g/diagnostics/bsp_panel.c platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_panel.c -o /tmp/test_bsp_panel
           /tmp/test_bsp_panel
+          cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/{bsp_cmx868,test_bsp_cmx868}.c -o /tmp/test_cmx868
+          /tmp/test_cmx868
           cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/test_lcd_queue.c -o /tmp/test_lcd_queue
           /tmp/test_lcd_queue
           cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_lcd_dma.c -o /tmp/test_bsp_lcd_dma
@@ -122,6 +124,7 @@ jobs:
           cd platforms/radtel-tr880g
           cc -std=c11 -O2 -Wall -Wextra -Werror ais_replay.c ais_demod.c ais_bits.c ais_decode.c -lm -o /tmp/ais_replay
           python3 ais_replay_test.py /tmp/ais_replay
+          python3 ais_adaptive_test.py /tmp/ais_replay --benchmark
       - name: Compile core and link inert Cortex-M4 integration harness
         run: python3 platforms/radtel-tr880g/build.py
       - name: Common regression tests
@@ -146,3 +149,4 @@ jobs:
           name: TMR-880G-RX-TX-${{ github.sha }}
           path: build/rt880g/package/
           if-no-files-found: error
+

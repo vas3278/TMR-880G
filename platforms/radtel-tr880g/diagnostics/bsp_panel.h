@@ -24,6 +24,9 @@ int bsp_panel_ais_acquire(uint32_t core_hz,uint32_t timer_hz);
 int bsp_panel_ais_start(void);
 void bsp_panel_ais_pause(void);
 int bsp_panel_ais_read(uint16_t out[BSP_AIS_BLOCK]); /* 1 block, 0 pending, -2 gap, -1 fatal */
+/* Snapshot DMA producer cursor in current capture epoch, relative to consumer.
+ * False if overflow/ambiguous flags; modem hint must then be discarded. */
+int bsp_panel_ais_position(uint32_t consumed,uint32_t *position);
 int bsp_panel_ais_release(void);
 int bsp_panel_resume(unsigned spi_div);
 int bsp_panel_suspend(void);
@@ -37,3 +40,4 @@ void bsp_panel_light(bool);
 unsigned bsp_panel_glyph(char,unsigned);
 int bsp_panel_spi_div(unsigned div);
 #endif
+

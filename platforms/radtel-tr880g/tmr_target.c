@@ -11,6 +11,7 @@
 #include "../../triple/loop.h"
 #include "diagnostics/bsp_panel.h"
 #include "diagnostics/bsp_gps.h"
+#include "diagnostics/bsp_cmx868.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +37,7 @@ static TrTxIO tx;
 static RtTmrPttInputs ptt_inputs;
 static RtTmrAis ais;
 static bsp_rf_ais_state ais_rf;
+static bsp_cmx868 ais_modem;
 static bool ais_mode,ais_adc,tmr_detail_before_ais;
 static TrKey mode_key=KNONE;
 static unsigned ais_first;
@@ -245,20 +247,20 @@ static bool ais_tune(void *ctx,uint32_t hz){
  radio.muted=false;return true;
 }
 static bool ais_capture(void *ctx){(void)ctx;return ais_adc&&!bsp_panel_ais_start();}
-static void ais_pause(void *ctx){(void)ctx;if(ais_adc)bsp_panel_ais_pause();}
+static void ais_pause(void *ctx){(void)ctx;bsp_cmx868_rearm(&ais_modem);if(ais_adc)bsp_panel_ais_pause();}
 static const RtTmrAisIO ais_io={.tune=ais_tune,.capture=ais_capture,.pause=ais_pause};
 static void enter_ais(void){
  tx.stop(tx.ctx);transmitter.inhibited=true;rt_tmr_radio_off(&radio);
  tmr_detail_before_ais=runtime.keys.diagnostic;
  tr_runtime_init(&runtime);gTriple.tx_owner=-1;
  memset(&ptt_inputs,0,sizeof ptt_inputs);adc_pending=adc_sample_valid=false;
- rt_tmr_ais_enter(&ais);ais_mode=true;ais_first=0;ais_rssi_at=0;
+ bsp_cmx868_stop(&ais_modem);rt_tmr_ais_enter(&ais);ais_mode=true;ais_first=0;ais_rssi_at=0;
  if(radio.fault||transmitter.fault||bsp_rf_ais_begin(&rf_bus,&ais_rf)){ais.fault=true;ais.fault_code=1;return;}
  if(!adc||bsp_panel_ais_acquire(core_hz,bus_hz()*2u)){ais.fault=true;ais.fault_code=2;return;}
  ais_adc=true;adc=0;
 }
 static bool leave_ais(void){
- rt_tmr_ais_leave(&ais,&ais_io);rt_tmr_radio_off(&radio);
+ bsp_cmx868_stop(&ais_modem);rt_tmr_ais_leave(&ais,&ais_io);rt_tmr_radio_off(&radio);
  if(bsp_rf_ais_end(&rf_bus,&ais_rf)||radio.fault)return false;
  if(ais_adc){int e=bsp_panel_ais_release();ais_adc=false;adc=e==0;if(e)return false;}
  adc_pending=adc_sample_valid=false;adc_value=65535;
@@ -272,12 +274,37 @@ static int ais_service(uint32_t start,TrKey click){
  if(click==K3)rt_tmr_ais_mode(&ais,RT_AIS_CH2);
  if(click==K4)rt_tmr_ais_mode(&ais,RT_AIS_ALTERNATE);
  if(click==K5)rt_tmr_ais_profile(&ais,&ais_io,(RtAisProfile)((ais.profile+1u)%3u));
+ /* Key 6 deliberately opts in to related-board modem experiment. Do not
+    drive any candidate bus pins in ordinary TMR or default AIS mode. */
+ if(click==K6&&!ais.fault){
+  if(ais_modem.owned){bsp_cmx868_stop(&ais_modem);ais.demod.hint_valid=false;}
+  else (void)bsp_cmx868_start(&ais_modem,&bsp_target_mmio,delay,update_time(),true);
+ }
+ if(ais_modem.owned){
+  int event=bsp_cmx868_service(&ais_modem,update_time());
+  if(event<0)ais.demod.hint_valid=false; /* modem failure is ADC-only fallback */
+  else if(event>0&&ais.capture&&ais.profile!=RT_AIS_VOICE){
+   uint32_t position;
+   if(!bsp_panel_ais_position(ais.demod.samples,&position))rt_tmr_ais_modem_hint(&ais,ais.epoch,position);
+  }
+  if(!ais.capture||ais.profile==RT_AIS_VOICE)bsp_cmx868_rearm(&ais_modem);
+ }
+ ais.modem_state=(uint8_t)ais_modem.state;ais.modem_poll_gap=ais_modem.max_poll_gap;
  if(click==KUP&&ais_first)ais_first--;
  if(click==KDOWN){unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(ais.store.records[i].mmsi)count++;if(ais_first+RT_AIS_VISIBLE_TARGETS<count)ais_first++;}
  if(ais.capture){
   uint16_t block[BSP_AIS_BLOCK];int n=bsp_panel_ais_read(block);
-  if(n>0)rt_tmr_ais_block(&ais,block,BSP_AIS_BLOCK,loop.ms);
-  else if(n==-2)rt_tmr_ais_gap(&ais);
+  if(n>0){
+   uint32_t gaps=ais.gaps;
+   rt_tmr_ais_block(&ais,block,BSP_AIS_BLOCK,loop.ms);
+   if(ais.gaps!=gaps){ais_pause(0);if(!ais_capture(0)){ais.fault=true;ais.fault_code=6;ais.capture=false;}}
+  }
+  else if(n==-2){
+   /* Restart the DMA epoch, not just DSP: cursor origin must agree with
+      decoder after lost halves. Keep cumulative accepted target records. */
+   ais_pause(0);rt_tmr_ais_gap(&ais);
+   if(!ais_capture(0)){ais.fault=true;ais.fault_code=6;ais.capture=false;}
+  }
   else if(n<0){ais.fault=true;ais.fault_code=6;ais_pause(0);ais.capture=false;}
  }
  rt_tmr_ais_step(&ais,&ais_io,loop.ms);
@@ -287,7 +314,7 @@ static int ais_service(uint32_t start,TrKey click){
   if(!bsp_rf_rx_read(&rf_bus,0x67,&raw)&&raw!=0xffffu){ais.rssi=raw&511u;ais.rssi_valid=true;}
   else {ais.rssi_valid=false;ais.fault=true;ais.fault_code=7;ais_pause(0);ais.capture=false;}
  }
- if(ais.fault&&radio.tuned)rt_tmr_radio_off(&radio);
+ if(ais.fault){bsp_cmx868_stop(&ais_modem);if(radio.tuned)rt_tmr_radio_off(&radio);}
  if(gps_ok&&bsp_gps_poll(&gps,loop.ms))gps_ok=0;
  loop.raw=0;
  bool light=tr_loop_light(&loop,&gTriple,&runtime,EV_NONE,false)!=0;
@@ -297,7 +324,7 @@ static int ais_service(uint32_t start,TrKey click){
  (void)start;return 0;
 }
 int bsp_target_service(void){
- if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio)){if(ready)tx.stop(tx.ctx);return -1;}
+ if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio)){if(ready){bsp_cmx868_stop(&ais_modem);tx.stop(tx.ctx);}return -1;}
  uint32_t start=update_time();tr_loop_clock(&loop,start);
  /* Cooperative panel input; raw PTT sampled independently every iteration. */
  uint16_t m=0;int e=bsp_panel_key_step(cycle_total,&m);
@@ -375,3 +402,4 @@ int bsp_target_service(void){
                   tr_uart_baud(gTriple.baud_index),core_hz);
  return 0;
 }
+

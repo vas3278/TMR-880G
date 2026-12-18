@@ -201,10 +201,14 @@ int main(void){
  assert(f.dma[0x30/4]==0x91&&f.dma[0x10c/4]==15);
  uint16_t block[BSP_AIS_BLOCK];
  assert(bsp_panel_ais_read(block)==0);
+ uint32_t pos=0;f.dma[12/4]=480;assert(!bsp_panel_ais_position(0,&pos)&&pos==32);
+ f.dma[12/4]=240;f.dma[0]=4;assert(!bsp_panel_ais_position(0,&pos)&&pos==272);
+ assert(bsp_panel_ais_position(256,&pos)<0); /* unconsumed first half */
  for(unsigned i=0;i<512;i++)bsp_panel_test_ais_sample(i,(uint16_t)(1000+i));
  f.dma[0]=4;assert(bsp_panel_ais_read(block)==1&&block[0]==1000&&block[255]==1255);
- f.dma[0]=2;assert(bsp_panel_ais_read(block)==1&&block[0]==1256&&block[255]==1511);
- f.dma[0]=6;assert(bsp_panel_ais_read(block)==-2);
+ f.dma[12/4]=240;assert(!bsp_panel_ais_position(256,&pos)&&pos==272);
+ f.dma[12/4]=512;f.dma[0]=2;assert(!bsp_panel_ais_position(256,&pos)&&pos==512);assert(bsp_panel_ais_read(block)==1&&block[0]==1256&&block[255]==1511);
+ f.dma[0]=6;assert(bsp_panel_ais_position(512,&pos)<0);assert(bsp_panel_ais_read(block)==-2);
  f.dma[0]=8;assert(bsp_panel_ais_read(block)==-1&&f.tim[0]==0&&f.dma[8/4]==0);
  assert(!bsp_panel_ais_release()&&f.adc[0x34/4]==12&&f.adc[8/4]==1);
  assert((f.gpio[0][0]&(3u<<10))==0&&f.dma[0x30/4]==0x91);
@@ -216,3 +220,4 @@ int main(void){
  reset();f.hold_reset=1;assert(bsp_panel_adc_init()==-36);
  puts("PASS: actual panel GPIO/ADC clock gates, 16 matrix keys with delayed release, sticky row rejection, PTT, ADC reset/convert, gate/reset failures");
 }
+

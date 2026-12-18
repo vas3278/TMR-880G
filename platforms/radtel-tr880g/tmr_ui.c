@@ -331,7 +331,10 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
   if(bsp_panel_zone(0,(lcdq_rect){0,0,240,320},0,0))return -1;
  }
  Ui m={0};m.bg=BG;m.fg=WHITE;m.kind=6;
- snprintf(m.line1,24,"AIS RX %s",a->profile==RT_AIS_VOICE?"VOICE":a->profile==RT_AIS_RAW?"RAW":"DISC");if(submit(1,(lcdq_rect){4,0,232,24},&m))return -1;
+ const char *profile=a->profile==RT_AIS_VOICE?"VOICE":a->profile==RT_AIS_RAW?"RAW":"DISC";
+ if(a->modem_state==2)snprintf(m.line1,24,"AIS %s M:ON %luus",profile,(unsigned long)(a->modem_poll_gap>99999u?99999u:a->modem_poll_gap));
+ else snprintf(m.line1,24,"AIS %s M:%s",profile,a->modem_state==1?"INIT":a->modem_state==3?"ERR":"OFF");
+ if(submit(1,(lcdq_rect){4,0,232,24},&m))return -1;
  m.kind=4;copy(m.line1,a->schedule.channel?"AIS2":"AIS1");if(a->fault)snprintf(m.line2,24,"ERR %u",a->fault_code);else copy(m.line2,a->capture?"CAPTURE":"TUNE");
  if(submit(2,(lcdq_rect){4,24,232,31},&m))return -1;
  copy(m.line1,a->config.mode==RT_AIS_ALTERNATE?"ALT TEST":"UNSYNC");snprintf(m.line2,24,"%lu/%lu",(unsigned long)a->frames[0],(unsigned long)a->frames[1]);
@@ -343,7 +346,7 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
  if(a->rssi_valid)snprintf(rssi,sizeof rssi,"%u",a->rssi);
  snprintf(m.line2,24,"%s/%s",rms,rssi);
  if(submit(5,(lcdq_rect){4,117,232,31},&m))return -1;
- copy(m.line1,"KSAMP/GAP");snprintf(m.line2,24,"%lu/%lu",(unsigned long)(a->samples/1000u),(unsigned long)a->gaps);
+ snprintf(m.line1,24,"P%lu M%lu",(unsigned long)a->preambles,(unsigned long)a->modem_events);snprintf(m.line2,24,"S%lu G%lu",(unsigned long)(a->samples/1000u),(unsigned long)a->gaps);
  if(submit(6,(lcdq_rect){4,148,232,31},&m))return -1;
  unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->store.records[i].mmsi)count++;
  for(unsigned row=0;row<RT_AIS_VISIBLE_TARGETS;row++){
@@ -358,6 +361,7 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
   if(!count&&!row)copy(m.line1,"NO PACKETS");
   if(submit(8+row,(lcdq_rect){4,(uint16_t)(179+row*31),232,31},&m))return -1;
  }
- memset(&m,0,sizeof m);m.bg=0x0010;m.fg=WHITE;copy(m.line1,"1 TMR  2 A  3 B");copy(m.line2,"4 ALT 5 MODE UP/DN");
+ memset(&m,0,sizeof m);m.bg=0x0010;m.fg=WHITE;copy(m.line1,"1 TMR 2 A 3 B UP/DN");copy(m.line2,"4 ALT 5 MODE 6 CMX");
  return submit(24,(lcdq_rect){0,276,240,44},&m);
 }
+

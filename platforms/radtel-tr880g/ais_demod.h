@@ -4,10 +4,29 @@
 #define RT_AIS_SAMPLE_RATE 48000u
 #define RT_AIS_SYMBOL_RATE 9600u
 #define RT_AIS_PHASES 5u
-/* Experimental discriminator slicer, exactly 48ksps, signed PCM, first-order adaptive DC removal.
- * Not IQ demodulation or a validated clock/frequency recovery loop. */
-typedef struct {RtAisBits phase[RT_AIS_PHASES];int32_t hist[3];int32_t sum,dc_q8;uint8_t index,phase_index,filled;uint32_t samples,frames,bad;} RtAisDemod;
+#define RT_AIS_HISTORY 128u
+/* ADC-only baseline remains live alongside preamble-locked adaptive receiver.
+ * All indices are relative to the current uninterrupted ADC capture. */
+typedef struct {
+ RtAisBits phase[RT_AIS_PHASES],locked_bits;
+ int32_t hist[3],sum,dc_q8;
+ uint8_t index,phase_index,filled;
+ uint32_t samples,frames,bad;
+ int16_t pcm[RT_AIS_HISTORY];
+ int32_t tone_i,tone_q,tone_sum,tone_sq;
+ uint8_t tone_phase,tone_filled;
+ uint16_t corr; /* normalized squared 2400 Hz correlation, permille */
+ uint32_t preambles,assisted_preambles,adaptive_frames,baseline_frames,modem_hints;
+ uint32_t hint_sample,lock_sample,next_q8;
+ int32_t period_q16,track_dc_q8,track_amp_q8;
+ uint16_t track_symbols;
+ bool hint_valid,locked,track_flag,track_prev,baseline_disabled,adaptive_disabled; /* host A/B switches; defaults false */
+ int32_t prev_level;
+} RtAisDemod;
 void rt_ais_demod_reset(RtAisDemod *);
+/* A modem rising edge is only a timing hint, never a packet or hard gate.
+ * sample is the captured ADC write cursor at the status read. */
+void rt_ais_demod_hint(RtAisDemod *,uint32_t sample);
 int rt_ais_demod_sample(RtAisDemod *,int16_t,uint32_t,RtAisMessage *);
 bool rt_ais_demod_busy(const RtAisDemod *);
 #endif

@@ -5,10 +5,13 @@
 #include <stdint.h>
 #include <math.h>
 #include <inttypes.h>
+#include <string.h>
 int main(int argc,char**argv){
- if(argc!=2){fprintf(stderr,"usage: %s capture.s16le (48000 samples/s)\n",argv[0]);return 2;}
+ if(argc<2||argc>4){fprintf(stderr,"usage: %s capture.s16le [adaptive|baseline|both] [hint_sample]\n",argv[0]);return 2;}
  FILE*fp=fopen(argv[1],"rb");if(!fp){perror(argv[1]);return 2;}
  RtAisDemod d;rt_ais_demod_reset(&d);RtAisMessage m;
+ if(argc>=3){if(!strcmp(argv[2],"adaptive"))d.baseline_disabled=true;else if(!strcmp(argv[2],"baseline"))d.adaptive_disabled=true;else if(strcmp(argv[2],"both"))return 2;}
+ uint32_t hint=argc==4?(uint32_t)strtoul(argv[3],0,10):0;
  uint64_t n=0,clipped=0,frames=0;int min=32767,max=-32768;double sum=0,sq=0;
  int a,b;
  while((a=fgetc(fp))!=EOF){
@@ -18,12 +21,15 @@ int main(int argc,char**argv){
   if(x>max)max=x;
   if(x==-32768||x==32767)clipped++;
   sum+=x;sq+=(double)x*x;n++;
+  if(argc==4&&n==hint)rt_ais_demod_hint(&d,(uint32_t)n);
   if(rt_ais_demod_sample(&d,(int16_t)x,(uint32_t)(n/48),&m)>0){
    frames++;printf("FRAME sample=%" PRIu64 " type=%u mmsi=%09" PRIu32 " position=%u sog_valid=%u cog_valid=%u\n",n,m.type,m.mmsi,m.fix.valid,m.sog_valid,m.cog_valid);
   }
  }
  if(ferror(fp)||!n){fclose(fp);return 2;}fclose(fp);
  double dc=sum/n,rms=sqrt(fmax(0,sq/n-dc*dc));
+ printf("SYNC preambles=%" PRIu32 " assisted=%" PRIu32 " hints=%" PRIu32 " adaptive_frames=%" PRIu32 " baseline_frames=%" PRIu32 "\n",d.preambles,d.assisted_preambles,d.modem_hints,d.adaptive_frames,d.baseline_frames);
  printf("SUMMARY samples=%" PRIu64 " frames=%" PRIu64 " rejected_hypotheses=%" PRIu32 " min=%d max=%d dc=%.3f ac_rms=%.3f clipped=%" PRIu64 "\n",n,frames,d.bad,min,max,dc,rms,clipped);
  return 0;
 }
+

@@ -313,6 +313,17 @@ int bsp_panel_ais_start(void){
  if(rd(ADC+8)!=0x13000301u||!(rd(AIS_CH)&1u)){bsp_panel_ais_pause();return -1;}
  wr(AIS_TIM+0x24,0);wr(AIS_TIM,1);ais_running=true;return 0;
 }
+int bsp_panel_ais_position(uint32_t consumed,uint32_t *position){
+ if(!ais_running||!position||consumed%BSP_AIS_BLOCK)return -1;
+ uint32_t f=rd(AIS_DMA)&14u,count=rd(AIS_CH+4),after=rd(AIS_DMA)&14u;
+ if(f!=after||(f&8u)||f==6u||(rd(ADC)&32u)||count>AIS_N||!count)return -1;
+ uint32_t offset=AIS_N-count,delta=(offset+AIS_N-(consumed%AIS_N))%AIS_N;
+ unsigned expected=(consumed%AIS_N)==0?4u:2u;
+ /* A pending completed half must match the consumer and the cursor;
+    reject rollover races/ambiguous producer position instead of guessing. */
+ if((f==0&&delta>=BSP_AIS_BLOCK)||(f!=0&&(f!=expected||delta<BSP_AIS_BLOCK)))return -1;
+ *position=consumed+delta;return 0;
+}
 int bsp_panel_ais_read(uint16_t out[BSP_AIS_BLOCK]){
  if(!ais_running||!out)return -1;
  uint32_t flags=rd(AIS_DMA)&14u;
@@ -457,3 +468,4 @@ unsigned bsp_panel_glyph(char c,unsigned y){
 }
 
 int bsp_panel_spi_div(unsigned div){if(lcdq_pending(&display))return -1;return bsp_lcd_dma_divider(&transport,div);}
+
