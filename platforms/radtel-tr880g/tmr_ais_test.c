@@ -48,6 +48,7 @@ int main(int argc,char **argv){
   while((n=fread(samples,sizeof samples[0],256,in))!=0){rt_tmr_ais_block(&a,samples,(unsigned)n,now);now+=6;}
   fclose(in);assert(a.frames[0]==1&&a.store.records[0].mmsi==123456789u&&a.store.records[0].fix.valid);
   assert(a.corr_result.valid&&a.corr_result.ok[0]==1&&a.corr_result.last.mmsi==123456789u);
+  assert(a.corr_result.path>=2u&&a.corr_result.path<=4u&&a.path_ok[a.corr_result.path-1u]==1u);
   assert(a.corr_result.last.fix.sog_ckn==1230&&a.corr_result.last.fix.cog_cdeg==9000&&!a.modem_result.valid);
   puts("PASS: synthetic ADC12 -> correlation -> NRZI/HDLC/FCS -> decoded target store");
   if(argc==3){
@@ -61,6 +62,14 @@ int main(int argc,char **argv){
    rt_tmr_ais_modem_sample(&a,a.epoch+1,0,false,now);assert(a.modem_result.ok[0]==1);
    rt_tmr_ais_compare_clear(&a);assert(!a.modem_result.valid&&!a.corr_result.valid&&!a.modem_reads&&!a.modem_gaps);
    puts("PASS: independent ideal E6 level replay, timing gaps, corrupted FCS, matching payload and separate counts");
+   uint32_t nstarts=starts;
+   rt_tmr_ais_baseline(&a,&io,true);
+   assert(a.baseline_enabled&&!a.demod.baseline_disabled&&!a.capture&&!a.corr_result.valid&&!a.path_ok[0]);
+   rt_tmr_ais_step(&a,&io,now);rt_tmr_ais_step(&a,&io,now+1);rt_tmr_ais_step(&a,&io,now+13);
+   assert(a.capture&&starts==nstarts+1&&!a.demod.baseline_disabled);
+   rt_tmr_ais_baseline(&a,&io,false);
+   assert(!a.baseline_enabled&&a.demod.baseline_disabled&&!a.capture);
+   puts("PASS: legacy optional mode, fresh DMA epoch and independent source counters");
   }
  }
 }

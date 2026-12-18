@@ -303,6 +303,7 @@ static int ais_service(uint32_t start,TrKey click){
  }
  if(click==K7){rt_tmr_ais_compare_clear(&ais);ais_modem.max_poll_gap=0;rt_tmr_ais_modem_reset(&ais);}
  if(click==K8)ais.compare=!ais.compare;
+ if(click==K9&&!ais.fault){rt_tmr_ais_baseline(&ais,&ais_io,!ais.baseline_enabled);ais_modem.max_poll_gap=0;}
  ais_modem_poll();
  if(click==KUP&&ais_first)ais_first--;
  if(click==KDOWN){unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(ais.store.records[i].mmsi)count++;if(ais_first+RT_AIS_VISIBLE_TARGETS<count)ais_first++;}

@@ -125,6 +125,7 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror ais_replay.c ais_demod.c ais_bits.c ais_decode.c -lm -o /tmp/ais_replay
           python3 ais_replay_test.py /tmp/ais_replay
           python3 ais_adaptive_test.py /tmp/ais_replay --benchmark
+          python3 ais_dynamic_test.py /tmp/ais_replay
       - name: Compile core and link inert Cortex-M4 integration harness
         run: python3 platforms/radtel-tr880g/build.py
       - name: Common regression tests

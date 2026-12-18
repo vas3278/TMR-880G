@@ -55,3 +55,7 @@ Quick experiment found a forced-exploration livelock at symmetric 50% load: tuni
 ### E6.b0 bench: независимое сравнение (2026-12-18)
 
 Реализация следующего экспериментального этапа: [AIS-COMPARE-BENCH-RU.md](AIS-COMPARE-BENCH-RU.md). `ais_modem.c` независим от PA5; C-BUS E2 0x3e00 / 0x5e00 (Bell 202 / V.23, 1200 baud, USART disabled); E6.b0 sampled frequency output, not AIS data. Five timestamped hypotheses at 9600 symbols/s, gaps >104 us discard unfinished frames. Separate CRC result records, no duplicate publication within each decoder; counts across paths intentionally independent. ADC adaptive-only comparison. Host replay tests ideal E6 levels with jitter, bad FCS and gaps, not modem RF validation. No fusion or B routing yet.
+
+### Dynamic PA5 tracking
+
+S original/slow, F independent 11-symbol centered level extrema (fast 1/2, slow 1/8, bounded independent timing), D differential NRZI with adaptive threshold; preamble residual + plateau updates gate adaptation. K9 optional B fallback, default off for comparison. Single CRC delivery, independent close/reset, auxiliary CMX remains unchanged. Paired dynamic and randomized holdout tests in `ais_dynamic_test.py`; exact results and limits in [AIS-COMPARE-BENCH-RU.md](AIS-COMPARE-BENCH-RU.md).

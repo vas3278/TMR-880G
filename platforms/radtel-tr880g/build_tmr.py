@@ -36,7 +36,7 @@ assert struct.unpack_from("<II",data)==(0x200099c8,0x08002ac1)
 assert all((v&1) and 0x08002a00<=(v&~1)<0x08002800+len(data) for v in struct.unpack_from("<126I",data,8))
 image=data+b"\xff"*(246*1024-len(data))
 (package/"TMR-880G-RX-TX-BENCH.bin").write_bytes(image)
-(package/"manifest.json").write_text(json.dumps(dict(status="experimental-rx-tx-bench",hardware_verified=False,tx_enabled=True,tx_hardware_verified=False,tx_requires_factory_calibration=True,nor_writes=False,ais_primary_rx_experimental=True,ais_adaptive_sync_experimental=True,ais_cmx868_opt_in=True,ais_compare_crc_paths=True,ais_cmx_raw_fsk_experimental=True,ais_hardware_verified=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
+(package/"manifest.json").write_text(json.dumps(dict(status="experimental-rx-tx-bench",hardware_verified=False,tx_enabled=True,tx_hardware_verified=False,tx_requires_factory_calibration=True,nor_writes=False,ais_primary_rx_experimental=True,ais_adaptive_sync_experimental=True,ais_dynamic_tracker_experimental=True,ais_cmx868_opt_in=True,ais_compare_crc_paths=True,ais_cmx_raw_fsk_experimental=True,ais_hardware_verified=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
 (package/"size.txt").write_text((out/"size.txt").read_text())
 print("TMR RX/TX bench:",len(data),"bytes (calibration-gated FM TX, hardware acceptance pending)")
 

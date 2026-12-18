@@ -5,10 +5,17 @@
 #define RT_AIS_SYMBOL_RATE 9600u
 #define RT_AIS_PHASES 5u
 #define RT_AIS_HISTORY 128u
+#define RT_AIS_AGILE_HISTORY 16u
+typedef struct {
+ RtAisBits level_bits,delta_bits;
+ int32_t symbol[RT_AIS_AGILE_HISTORY],upper,lower,prior;
+ uint32_t next_q8;int32_t period_q16,noise;
+ uint16_t count;bool active,flag,delta_level,level_live,delta_live;
+} RtAisAgile;
 /* ADC-only baseline remains live alongside preamble-locked adaptive receiver.
  * All indices are relative to the current uninterrupted ADC capture. */
 typedef struct {
- RtAisBits phase[RT_AIS_PHASES],locked_bits;
+ RtAisBits phase[RT_AIS_PHASES],locked_bits;RtAisAgile agile;
  int32_t hist[3],sum,dc_q8;
  uint8_t index,phase_index,filled;
  uint32_t samples,frames,bad;
@@ -17,10 +24,11 @@ typedef struct {
  uint8_t tone_phase,tone_filled;
  uint16_t corr; /* normalized squared 2400 Hz correlation, permille */
  uint32_t preambles,assisted_preambles,adaptive_frames,baseline_frames,modem_hints;
- uint32_t hint_sample,lock_sample,next_q8;
+ uint32_t hint_sample,lock_sample,next_q8,agile_frames,delta_frames,slow_frames;
+ uint8_t last_path; /* 1 legacy, 2 slow, 3 agile level, 4 agile delta */
  int32_t period_q16,track_dc_q8,track_amp_q8;
  uint16_t track_symbols;
- bool hint_valid,locked,track_flag,track_prev,baseline_disabled,adaptive_disabled; /* host A/B switches; defaults false */
+ bool hint_valid,locked,track_flag,track_prev,baseline_disabled,adaptive_disabled,agile_disabled,slow_disabled; /* host A/B switches; defaults false */
  int32_t prev_level;
 } RtAisDemod;
 void rt_ais_demod_reset(RtAisDemod *);

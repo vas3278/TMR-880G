@@ -4,7 +4,7 @@
 static void reset_decoder(RtTmrAis*a){
  rt_ais_demod_reset(&a->demod);
  /* Compare correlation, not an earlier win by the legacy slicer. */
- a->demod.baseline_disabled=true;rt_ais_modem_reset(&a->modem);a->modem_run_us=0;
+ a->demod.baseline_disabled=!a->baseline_enabled;rt_ais_modem_reset(&a->modem);a->modem_run_us=0;
 }
 static void stats_reset(RtTmrAis *a){
  a->stat_n=0;a->stat_sum=0;a->stat_sq=0;a->stat_min=4095;a->stat_max=0;
@@ -25,7 +25,7 @@ void rt_tmr_ais_enter(RtTmrAis *a){
  /* Keep the target store across explicit mode changes. UNSYNC => fixed A.
     Alternation is a manual bench baseline, not the predictive planner. */
  a->schedule=(RtAisSchedule){0};a->config=(RtAisScheduleConfig){.dwell_ms=1000,.settle_ms=12,.timeout_ms=100,.max_frame_ms=180,.mode=RT_AIS_CH1};
- reset_decoder(a);a->fault=a->capture=a->tune_ok=a->tune_error=false;
+ a->baseline_enabled=false;reset_decoder(a);a->fault=a->capture=a->tune_ok=a->tune_error=false;
  a->profile=RT_AIS_DISC;a->compare=true;stats_invalidate(a);
  a->fault_code=0;a->samples=0;a->gaps=0;
  rt_tmr_ais_compare_clear(a);a->modem_mode=a->modem_state=0;
@@ -34,6 +34,7 @@ void rt_tmr_ais_compare_clear(RtTmrAis*a){
  memset(&a->corr_result,0,sizeof a->corr_result);memset(&a->modem_result,0,sizeof a->modem_result);
  a->frames[0]=a->frames[1]=0;a->modem_reads=a->modem_gaps=a->modem_run_us=a->modem_run_max_us=0;
  a->preambles=a->assisted_preambles=a->adaptive_frames=a->modem_events=a->modem_poll_gap=0;
+ memset(a->path_ok,0,sizeof a->path_ok);
 }
 void rt_tmr_ais_leave(RtTmrAis *a,const RtTmrAisIO *io){
  io->pause(io->ctx);a->capture=false;a->schedule.phase=RT_AIS_STOP;reset_decoder(a);
@@ -44,6 +45,14 @@ void rt_tmr_ais_profile(RtTmrAis *a,const RtTmrAisIO *io,RtAisProfile profile){
  io->pause(io->ctx);a->capture=false;a->profile=profile;
  a->schedule.phase=RT_AIS_STOP;a->tune_ok=a->tune_error=false;
  stats_invalidate(a);reset_decoder(a);
+}
+/* Keep a clean capture epoch and counters when enabling the legacy safety
+ * net; the default is correlation-only for the independent CMX comparison. */
+void rt_tmr_ais_baseline(RtTmrAis*a,const RtTmrAisIO*io,bool enabled){
+ if(a->fault||enabled==a->baseline_enabled)return;
+ io->pause(io->ctx);a->capture=false;a->baseline_enabled=enabled;
+ a->schedule.phase=RT_AIS_STOP;a->tune_ok=a->tune_error=false;
+ stats_invalidate(a);reset_decoder(a);rt_tmr_ais_compare_clear(a);
 }
 void rt_tmr_ais_gap(RtTmrAis *a){a->gaps++;stats_invalidate(a);reset_decoder(a);}
 static void result(RtTmrAis*a,RtAisBenchResult*r,const RtAisMessage*m,uint32_t now){
@@ -106,6 +115,8 @@ void rt_tmr_ais_block(RtTmrAis *a,const uint16_t *p,unsigned n,uint32_t now){
   RtAisMessage m;
   if(a->profile!=RT_AIS_VOICE&&rt_ais_demod_sample(&a->demod,(int16_t)(((int)x-2048)*16),now,&m)>0){
    a->frames[a->schedule.channel]++;result(a,&a->corr_result,&m,now);
+   unsigned path=a->demod.last_path;a->corr_result.path=(uint8_t)path;
+   if(path>=1u&&path<=4u)a->path_ok[path-1u]++;
   }
  }
  a->preambles+=a->demod.preambles-pre;a->assisted_preambles+=a->demod.assisted_preambles-assist;

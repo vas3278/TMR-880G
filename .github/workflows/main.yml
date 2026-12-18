@@ -222,6 +222,7 @@ jobs:
           cd platforms/radtel-tr880g
           cc -std=c11 -O2 -Wall -Wextra -Werror ais_replay.c ais_demod.c ais_bits.c ais_decode.c -lm -o /tmp/ais_replay
           python3 ais_adaptive_test.py /tmp/ais_replay --benchmark
+          python3 ais_dynamic_test.py /tmp/ais_replay
       - name: Build TMR RX/TX bench
         run: python3 platforms/radtel-tr880g/build_tmr.py
       - uses: actions/upload-artifact@v4

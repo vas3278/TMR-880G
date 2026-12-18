@@ -341,7 +341,7 @@ static int compare_result(unsigned zone,unsigned y,const RtAisBenchResult*r,cons
  copy(m.line1,title);snprintf(m.line2,24,"A%lu B%lu",count_ui(r->ok[0]),count_ui(r->ok[1]));
  if(submit(zone,(lcdq_rect){4,y,232,22},&m))return -1;
  m.fg=WHITE;
- if(r->valid){snprintf(m.line1,24,"A%u T%u",r->channel+1u,r->last.type);snprintf(m.line2,24,"%09lu",(unsigned long)r->last.mmsi);}
+ if(r->valid){snprintf(m.line1,24,"A%u T%u %c",r->channel+1u,r->last.type,r->path<=4u?" BSFD"[r->path]:' ');snprintf(m.line2,24,"%09lu",(unsigned long)r->last.mmsi);}
  else {copy(m.line1,"NO CRC OK");copy(m.line2,"");}
  if(submit(zone+1,(lcdq_rect){4,y+22,232,22},&m))return -1;
  if(r->valid&&r->last.position&&r->last.fix.valid){coord(m.line1,"LAT",r->last.fix.lat_e7);coord(m.line2,"LON",r->last.fix.lon_e7);}
@@ -365,7 +365,7 @@ static int compare_page(const RtTmrAis*a){
  if(a->fault)snprintf(m.line1,24,"AIS ERR %u",a->fault_code);
  else snprintf(m.line1,24,"AIS%u %s %s %s",a->schedule.channel+1u,profile,cmx_label(a),a->capture?"RX":"TUNE");
  if(submit(1,(lcdq_rect){4,0,232,24},&m))return -1;
- if(compare_result(2,24,&a->corr_result,"CORR CRC",0x07ff)||compare_result(7,134,&a->modem_result,"CMX CRC",0xffe0))return -1;
+ if(compare_result(2,24,&a->corr_result,a->baseline_enabled?"PA5 CRC":"CORR CRC",0x07ff)||compare_result(7,134,&a->modem_result,"CMX CRC",0xffe0))return -1;
  m.kind=8;m.fg=MUTED;
  snprintf(m.line1,24,"P%lu H%lu",count_ui(a->preambles),count_ui(a->modem_events));
  snprintf(m.line2,24,"G%lu L%lums",count_ui(a->modem_gaps),count_ui(a->modem_run_max_us/1000u));
@@ -373,7 +373,7 @@ static int compare_page(const RtTmrAis*a){
  snprintf(m.line1,24,"ADC G%lu",count_ui(a->gaps));snprintf(m.line2,24,"CMX %luus",count_ui(a->modem_poll_gap));
  if(submit(13,(lcdq_rect){4,266,232,22},&m))return -1;
  memset(&m,0,sizeof m);m.kind=9;m.bg=0x0010;m.fg=WHITE;
- copy(m.line1,"1 TMR 2 A 3 B 4 ALT");copy(m.line2,"5 RF 6 CMX 7 CLR 8 LIST");
+ copy(m.line1,"1 TMR 2 A 3 B 4 ALT");copy(m.line2,"5RF 6CMX 7CLR 8LIST 9ADC");
  return submit(24,(lcdq_rect){0,288,240,32},&m);
 }
 int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
@@ -400,7 +400,7 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
  if(a->rssi_valid)snprintf(rssi,sizeof rssi,"%u",a->rssi);
  snprintf(m.line2,24,"%s/%s",rms,rssi);
  if(submit(5,(lcdq_rect){4,117,232,31},&m))return -1;
- snprintf(m.line1,24,"P%lu M%lu",(unsigned long)a->preambles,(unsigned long)a->modem_events);snprintf(m.line2,24,"S%lu G%lu",(unsigned long)(a->samples/1000u),(unsigned long)a->gaps);
+ snprintf(m.line1,24,"F%lu D%lu",count_ui(a->path_ok[2]),count_ui(a->path_ok[3]));snprintf(m.line2,24,"S%lu B%lu",count_ui(a->path_ok[1]),count_ui(a->path_ok[0]));
  if(submit(6,(lcdq_rect){4,148,232,31},&m))return -1;
  unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->store.records[i].mmsi)count++;
  for(unsigned row=0;row<RT_AIS_VISIBLE_TARGETS;row++){
@@ -415,7 +415,7 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
   if(!count&&!row)copy(m.line1,"NO PACKETS");
   if(submit(8+row,(lcdq_rect){4,(uint16_t)(179+row*31),232,31},&m))return -1;
  }
- memset(&m,0,sizeof m);m.bg=0x0010;m.fg=WHITE;copy(m.line1,"1 TMR 2 A 3 B UP/DN");copy(m.line2,"4 ALT 5 RF 6 CMX 8 CMP");
+ memset(&m,0,sizeof m);m.bg=0x0010;m.fg=WHITE;copy(m.line1,"1 TMR 2 A 3 B UP/DN");copy(m.line2,"4ALT 5RF 6CMX 8CMP 9ADC");
  return submit(24,(lcdq_rect){0,276,240,44},&m);
 }
 
