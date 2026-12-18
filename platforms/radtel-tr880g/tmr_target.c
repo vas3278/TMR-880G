@@ -247,7 +247,7 @@ static bool ais_tune(void *ctx,uint32_t hz){
  radio.muted=false;return true;
 }
 static bool ais_capture(void *ctx){(void)ctx;return ais_adc&&!bsp_panel_ais_start();}
-static void ais_pause(void *ctx){(void)ctx;bsp_cmx868_rearm(&ais_modem);if(ais_adc)bsp_panel_ais_pause();}
+static void ais_pause(void *ctx){(void)ctx;bsp_cmx868_rearm(&ais_modem);rt_tmr_ais_modem_reset(&ais);if(ais_adc)bsp_panel_ais_pause();}
 static const RtTmrAisIO ais_io={.tune=ais_tune,.capture=ais_capture,.pause=ais_pause};
 static void enter_ais(void){
  tx.stop(tx.ctx);transmitter.inhibited=true;rt_tmr_radio_off(&radio);
@@ -268,35 +268,56 @@ static bool leave_ais(void){
  runtime.keys.diagnostic=tmr_detail_before_ais;
  ais_mode=false;transmitter.inhibited=false;return true;
 }
+/* Poll between small ADC chunks in raw FSK mode. Tone hints are polled only
+   at full DMA-half boundaries because their producer cursor uses that unit.
+   E6 is untimestamped; use measured transaction start/end midpoint, not a
+   synthetic 9600-baud clock. Missing intervals invalidate the modem frame. */
+static void ais_modem_poll(void){
+ if(ais_modem.owned){
+  uint32_t t=update_time();int event=bsp_cmx868_service(&ais_modem,t);
+  if(event<0)rt_tmr_ais_modem_reset(&ais);
+  else if(event>0&&ais.capture&&ais.profile!=RT_AIS_VOICE){
+   if(event==1){uint32_t position;
+    if(!bsp_panel_ais_position(ais.demod.samples,&position))rt_tmr_ais_modem_hint(&ais,ais.epoch,position);
+   }else if(event==2){
+    uint32_t end=update_time();rt_tmr_ais_modem_sample(&ais,ais.epoch,t+(end-t)/2u,(ais_modem.status&1u)!=0,loop.ms);
+   }
+  }
+  if(!ais.capture||ais.profile==RT_AIS_VOICE){bsp_cmx868_rearm(&ais_modem);rt_tmr_ais_modem_reset(&ais);}
+ }
+ ais.modem_state=(uint8_t)ais_modem.state;ais.modem_poll_gap=ais_modem.max_poll_gap;
+}
 static int ais_service(uint32_t start,TrKey click){
  if(click==K1){if(!leave_ais())return -1;return 0;}
  if(click==K2)rt_tmr_ais_mode(&ais,RT_AIS_CH1);
  if(click==K3)rt_tmr_ais_mode(&ais,RT_AIS_CH2);
  if(click==K4)rt_tmr_ais_mode(&ais,RT_AIS_ALTERNATE);
  if(click==K5)rt_tmr_ais_profile(&ais,&ais_io,(RtAisProfile)((ais.profile+1u)%3u));
- /* Key 6 deliberately opts in to related-board modem experiment. Do not
-    drive any candidate bus pins in ordinary TMR or default AIS mode. */
+ /* K6 selects OFF -> tone cue -> Bell202 raw -> V23 raw -> OFF.
+    Starting the modem remains an explicit opt-in, only in AIS RX bench. */
  if(click==K6&&!ais.fault){
-  if(ais_modem.owned){bsp_cmx868_stop(&ais_modem);ais.demod.hint_valid=false;}
-  else (void)bsp_cmx868_start(&ais_modem,&bsp_target_mmio,delay,update_time(),true);
+  uint8_t mode=(uint8_t)((ais.modem_mode+1u)%4u);
+  bsp_cmx868_stop(&ais_modem);rt_tmr_ais_modem_reset(&ais);
+  ais.modem_mode=mode;rt_tmr_ais_compare_clear(&ais);ais_modem.max_poll_gap=0;
+  if(mode)(void)bsp_cmx868_start_mode(&ais_modem,&bsp_target_mmio,delay,update_time(),true,(bsp_cmx_mode)(mode-1u));
  }
- if(ais_modem.owned){
-  int event=bsp_cmx868_service(&ais_modem,update_time());
-  if(event<0)ais.demod.hint_valid=false; /* modem failure is ADC-only fallback */
-  else if(event>0&&ais.capture&&ais.profile!=RT_AIS_VOICE){
-   uint32_t position;
-   if(!bsp_panel_ais_position(ais.demod.samples,&position))rt_tmr_ais_modem_hint(&ais,ais.epoch,position);
-  }
-  if(!ais.capture||ais.profile==RT_AIS_VOICE)bsp_cmx868_rearm(&ais_modem);
- }
- ais.modem_state=(uint8_t)ais_modem.state;ais.modem_poll_gap=ais_modem.max_poll_gap;
+ if(click==K7){rt_tmr_ais_compare_clear(&ais);ais_modem.max_poll_gap=0;rt_tmr_ais_modem_reset(&ais);}
+ if(click==K8)ais.compare=!ais.compare;
+ ais_modem_poll();
  if(click==KUP&&ais_first)ais_first--;
  if(click==KDOWN){unsigned count=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(ais.store.records[i].mmsi)count++;if(ais_first+RT_AIS_VISIBLE_TARGETS<count)ais_first++;}
  if(ais.capture){
   uint16_t block[BSP_AIS_BLOCK];int n=bsp_panel_ais_read(block);
   if(n>0){
    uint32_t gaps=ais.gaps;
-   rt_tmr_ais_block(&ais,block,BSP_AIS_BLOCK,loop.ms);
+   if(ais_modem.state==CMX_WATCH&&ais_modem.mode!=CMX_TONES){
+    /* Preserve whole DMA-half validation before any partial decoding. */
+    bool valid=true;for(unsigned i=0;i<BSP_AIS_BLOCK;i++)if(block[i]>4095u)valid=false;
+    if(!valid)rt_tmr_ais_gap(&ais);
+    else for(unsigned i=0;i<BSP_AIS_BLOCK;i+=8u){
+     rt_tmr_ais_block(&ais,block+i,8u,loop.ms);ais_modem_poll();
+    }
+   }else rt_tmr_ais_block(&ais,block,BSP_AIS_BLOCK,loop.ms);
    if(ais.gaps!=gaps){ais_pause(0);if(!ais_capture(0)){ais.fault=true;ais.fault_code=6;ais.capture=false;}}
   }
   else if(n==-2){
@@ -308,7 +329,10 @@ static int ais_service(uint32_t start,TrKey click){
   else if(n<0){ais.fault=true;ais.fault_code=6;ais_pause(0);ais.capture=false;}
  }
  rt_tmr_ais_step(&ais,&ais_io,loop.ms);
- if(ais.capture&&(!ais.rssi_valid||loop.ms-ais_rssi_at>=100u)){
+ /* Display/RSSI window: off interval 200ms stays below LCD DMA's 250ms
+    deadline, leaving time to drain its in-flight stripe on next window. */
+ bool housekeeping=ais_modem.state!=CMX_WATCH||ais_modem.mode==CMX_TONES||loop.ms%300u<100u;
+ if(housekeeping&&ais.capture&&(!ais.rssi_valid||loop.ms-ais_rssi_at>=100u)){
   uint16_t raw;
   ais_rssi_at=loop.ms;
   if(!bsp_rf_rx_read(&rf_bus,0x67,&raw)&&raw!=0xffffu){ais.rssi=raw&511u;ais.rssi_valid=true;}
@@ -319,8 +343,9 @@ static int ais_service(uint32_t start,TrKey click){
  loop.raw=0;
  bool light=tr_loop_light(&loop,&gTriple,&runtime,EV_NONE,false)!=0;
  if(light!=lit){bsp_panel_light(light);lit=light;}
- if(lcd&&loop.ms-draw_at>=150u){draw_at=loop.ms;if(rt_tmr_ui_ais(&ui,&ais,ais_first))lcd=0;}
- if(lcd&&bsp_panel_service(loop.ms))lcd=0;
+ if(housekeeping&&lcd&&loop.ms-draw_at>=150u){draw_at=loop.ms;if(rt_tmr_ui_ais(&ui,&ais,ais_first))lcd=0;}
+ if(housekeeping&&lcd&&bsp_panel_service(loop.ms))lcd=0;
+ if(ais_modem.mode!=CMX_TONES)ais_modem_poll();
  (void)start;return 0;
 }
 int bsp_target_service(void){

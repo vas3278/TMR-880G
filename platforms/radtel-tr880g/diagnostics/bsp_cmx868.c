@@ -65,8 +65,11 @@ void bsp_cmx868_stop(bsp_cmx868*s){
 }
 static int fail(bsp_cmx868*s){bsp_cmx868_stop(s);s->state=CMX_FAILED;return -1;}
 int bsp_cmx868_start(bsp_cmx868*s,const bsp_mmio*m,void(*delay)(void*,unsigned),uint32_t now,bool xtal11){
- if(s->owned||!m||!m->read||!m->write||!delay)return -1;
- memset(s,0,sizeof *s);s->m=m;s->delay_us=delay;s->clock_bit=xtal11?0x1000:0;
+ return bsp_cmx868_start_mode(s,m,delay,now,xtal11,CMX_TONES);
+}
+int bsp_cmx868_start_mode(bsp_cmx868*s,const bsp_mmio*m,void(*delay)(void*,unsigned),uint32_t now,bool xtal11,bsp_cmx_mode mode){
+ if(mode>CMX_V23||s->owned||!m||!m->read||!m->write||!delay)return -1;
+ memset(s,0,sizeof *s);s->m=m;s->delay_us=delay;s->clock_bit=xtal11?0x1000:0;s->mode=mode;
  /* Stock PB4 low selects C-BUS backend. Only observe it, never change it.
     Reject if pin mux is not input, if alternate backend or locked pins. */
  if(!backend_ok(s)||!unlocked(s,PA,7)||!unlocked(s,PF,2)){
@@ -105,17 +108,21 @@ int bsp_cmx868_service(bsp_cmx868*s,uint32_t now){
    if((int32_t)(now-s->deadline)>=0)return fail(s);
    s->next=now+100u;return 0;
   }
-  if(s->word<sizeof rx_words/sizeof rx_words[0]){
+  if(s->mode==CMX_TONES&&s->word<sizeof rx_words/sizeof rx_words[0]){
    write16(s,0xe8,rx_words[s->word++]);s->deadline=now+10000u;s->next=now+100u;return 0;
   }
   /* 0x1e04 = programmable tones, 0 dB input gain. E8 complete first. */
-  write16(s,0xe2,0x1e04);s->state=CMX_WATCH;s->next=now+2000u;bsp_cmx868_rearm(s);return 0;
+  write16(s,0xe2,s->mode==CMX_TONES?0x1e04:s->mode==CMX_BELL202?0x3e00:0x5e00);s->state=CMX_WATCH;s->next=now+2000u;bsp_cmx868_rearm(s);return 0;
  }
  if(s->state!=CMX_WATCH)return fail(s);
- uint16_t v=status(s);s->next=now+POLL_US;
+ uint16_t v=status(s);s->next=now+(s->mode==CMX_TONES?POLL_US:60u);
  if(v==0xffffu||!(v&PROG_READY))return fail(s);
  if(s->polled&&now-s->last_poll>s->max_poll_gap)s->max_poll_gap=now-s->last_poll;
  s->polled=true;s->last_poll=now;s->polls++;s->status=v;
+ if(s->mode!=CMX_TONES){
+  if(v&6u)return fail(s); /* FSK status b2:b1 must be zero */
+  return 2;
+ }
  uint8_t tones=(uint8_t)((v>>6)&3u);
  if(!tones)s->armed=true; /* need observed clear after starting/gap */
  bool edge=s->armed&&(tones&~s->tones)!=0;

@@ -113,6 +113,13 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
    unsigned cx=right+(m.cursor-1u)*6u*b;
    for(unsigned i=0;i<5u*b;i++)if(cx+i<r.x+r.w-3u)pixel(out,cx+i-r.x,WHITE);
   }
+ }else if(m.kind==8){ /* compact two-column AIS diagnostics */
+  unsigned a=fit(m.line1,108,2),b=fit(m.line2,108,2);
+  text(out,r,y,r.x+4,top+3,a,2,m.line1,m.fg);
+  text(out,r,y,r.x+r.w-4-chars(m.line2)*6u*b,top+3,b,2,m.line2,m.fg);
+ }else if(m.kind==9){
+  text(out,r,y,r.x+6,top+1,fit(m.line1,r.w-12,2),2,m.line1,m.fg);
+  text(out,r,y,r.x+6,top+16,fit(m.line2,r.w-12,2),2,m.line2,m.fg);
  }else if(m.kind==5){
   unsigned a=fit(m.line1,r.w-16,3),width=chars(m.line1)*6u*a;
   text(out,r,y,r.x+(r.w-width)/2,top+5,a,3,m.line1,m.fg);
@@ -247,7 +254,7 @@ static int menu_rows(const TrDisplayView *v){
  return 0;
 }
 int rt_tmr_ui_tx_status(RtTmrUi *u,bool active){
- if(!u->scene||u->scene==4||(u->tx_known&&u->tx_active==active))return 0;
+ if(!u->scene||u->scene>=4||(u->tx_known&&u->tx_active==active))return 0;
  uint8_t state=active?1:0;
  if(bsp_panel_zone(25,(lcdq_rect){184,0,56,24},&state,1))return -1;
  bsp_panel_priority(25);u->tx_known=true;u->tx_active=active;return 0;
@@ -324,15 +331,62 @@ int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_availa
  return 0;
 }
 
-int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
- if(u->scene!=4){
-  int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
-  u->scene=4;u->tx_known=false;
-  if(bsp_panel_zone(0,(lcdq_rect){0,0,240,320},0,0))return -1;
- }
+static void coord(char *s,const char *label,int32_t e7){
+ unsigned long mag=(unsigned long)(e7<0?-(int64_t)e7:e7)/1000u;
+ snprintf(s,24,"%s %s%lu.%04lu",label,e7<0?"-":"",mag/10000u,mag%10000u);
+}
+static unsigned long count_ui(uint32_t n){return (unsigned long)(n>99999u?99999u:n);}
+static int compare_result(unsigned zone,unsigned y,const RtAisBenchResult*r,const char*title,uint16_t fg){
+ Ui m={0};m.kind=8;m.bg=BG;m.fg=fg;
+ copy(m.line1,title);snprintf(m.line2,24,"A%lu B%lu",count_ui(r->ok[0]),count_ui(r->ok[1]));
+ if(submit(zone,(lcdq_rect){4,y,232,22},&m))return -1;
+ m.fg=WHITE;
+ if(r->valid){snprintf(m.line1,24,"A%u T%u",r->channel+1u,r->last.type);snprintf(m.line2,24,"%09lu",(unsigned long)r->last.mmsi);}
+ else {copy(m.line1,"NO CRC OK");copy(m.line2,"");}
+ if(submit(zone+1,(lcdq_rect){4,y+22,232,22},&m))return -1;
+ if(r->valid&&r->last.position&&r->last.fix.valid){coord(m.line1,"LAT",r->last.fix.lat_e7);coord(m.line2,"LON",r->last.fix.lon_e7);}
+ else{copy(m.line1,"LAT --");copy(m.line2,"LON --");}
+ if(submit(zone+2,(lcdq_rect){4,y+44,232,22},&m))return -1;
+ if(r->valid&&r->last.sog_valid)snprintf(m.line1,24,"S %u.%u KN",r->last.fix.sog_ckn/100u,(r->last.fix.sog_ckn/10u)%10u);else copy(m.line1,"S --");
+ if(r->valid&&r->last.cog_valid)snprintf(m.line2,24,"C %u.%u DEG",r->last.fix.cog_cdeg/100u,(r->last.fix.cog_cdeg/10u)%10u);else copy(m.line2,"C --");
+ if(submit(zone+3,(lcdq_rect){4,y+66,232,22},&m))return -1;
+ m.kind=6;copy(m.line1,r->valid&&r->last.named&&r->last.name[0]?r->last.name:" ");
+ return submit(zone+4,(lcdq_rect){4,y+88,232,22},&m);
+}
+static const char *cmx_label(const RtTmrAis*a){
+ if(a->modem_state==1)return "INIT";
+ if(a->modem_state==3)return "ERR";
+ if(a->modem_state!=2)return "OFF";
+ return a->modem_mode==2?"B202":a->modem_mode==3?"V23":"TONE";
+}
+static int compare_page(const RtTmrAis*a){
  Ui m={0};m.bg=BG;m.fg=WHITE;m.kind=6;
  const char *profile=a->profile==RT_AIS_VOICE?"VOICE":a->profile==RT_AIS_RAW?"RAW":"DISC";
- if(a->modem_state==2)snprintf(m.line1,24,"AIS %s M:ON %luus",profile,(unsigned long)(a->modem_poll_gap>99999u?99999u:a->modem_poll_gap));
+ if(a->fault)snprintf(m.line1,24,"AIS ERR %u",a->fault_code);
+ else snprintf(m.line1,24,"AIS%u %s %s %s",a->schedule.channel+1u,profile,cmx_label(a),a->capture?"RX":"TUNE");
+ if(submit(1,(lcdq_rect){4,0,232,24},&m))return -1;
+ if(compare_result(2,24,&a->corr_result,"CORR CRC",0x07ff)||compare_result(7,134,&a->modem_result,"CMX CRC",0xffe0))return -1;
+ m.kind=8;m.fg=MUTED;
+ snprintf(m.line1,24,"P%lu H%lu",count_ui(a->preambles),count_ui(a->modem_events));
+ snprintf(m.line2,24,"G%lu L%lums",count_ui(a->modem_gaps),count_ui(a->modem_run_max_us/1000u));
+ if(submit(12,(lcdq_rect){4,244,232,22},&m))return -1;
+ snprintf(m.line1,24,"ADC G%lu",count_ui(a->gaps));snprintf(m.line2,24,"CMX %luus",count_ui(a->modem_poll_gap));
+ if(submit(13,(lcdq_rect){4,266,232,22},&m))return -1;
+ memset(&m,0,sizeof m);m.kind=9;m.bg=0x0010;m.fg=WHITE;
+ copy(m.line1,"1 TMR 2 A 3 B 4 ALT");copy(m.line2,"5 RF 6 CMX 7 CLR 8 LIST");
+ return submit(24,(lcdq_rect){0,288,240,32},&m);
+}
+int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
+ int scene=a->compare?5:4;
+ if(u->scene!=scene){
+  int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
+  u->scene=scene;u->tx_known=false;
+  if(bsp_panel_zone(0,(lcdq_rect){0,0,240,320},0,0))return -1;
+ }
+ if(a->compare)return compare_page(a);
+ Ui m={0};m.bg=BG;m.fg=WHITE;m.kind=6;
+ const char *profile=a->profile==RT_AIS_VOICE?"VOICE":a->profile==RT_AIS_RAW?"RAW":"DISC";
+ if(a->modem_state==2)snprintf(m.line1,24,"AIS %s %s %luus",profile,cmx_label(a),(unsigned long)(a->modem_poll_gap>99999u?99999u:a->modem_poll_gap));
  else snprintf(m.line1,24,"AIS %s M:%s",profile,a->modem_state==1?"INIT":a->modem_state==3?"ERR":"OFF");
  if(submit(1,(lcdq_rect){4,0,232,24},&m))return -1;
  m.kind=4;copy(m.line1,a->schedule.channel?"AIS2":"AIS1");if(a->fault)snprintf(m.line2,24,"ERR %u",a->fault_code);else copy(m.line2,a->capture?"CAPTURE":"TUNE");
@@ -361,7 +415,7 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
   if(!count&&!row)copy(m.line1,"NO PACKETS");
   if(submit(8+row,(lcdq_rect){4,(uint16_t)(179+row*31),232,31},&m))return -1;
  }
- memset(&m,0,sizeof m);m.bg=0x0010;m.fg=WHITE;copy(m.line1,"1 TMR 2 A 3 B UP/DN");copy(m.line2,"4 ALT 5 MODE 6 CMX");
+ memset(&m,0,sizeof m);m.bg=0x0010;m.fg=WHITE;copy(m.line1,"1 TMR 2 A 3 B UP/DN");copy(m.line2,"4 ALT 5 RF 6 CMX 8 CMP");
  return submit(24,(lcdq_rect){0,276,240,44},&m);
 }
 

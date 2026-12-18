@@ -216,7 +216,7 @@ jobs:
       - name: Native TFT menu and selected VRS rendering regression
         run: cc -std=c11 -O2 -Wall -Wextra -Werror -DLCDQ_MODEL=64u platforms/radtel-tr880g/tmr_ui.c platforms/radtel-tr880g/tmr_ui_test.c dcs.c -o /tmp/tmr_ui_test && /tmp/tmr_ui_test
       - name: Primary AIS executor regression
-        run: cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/{tmr_ais,tmr_ais_test,ais_scheduler,ais_demod,ais_bits,ais_decode,ais_model,navigation}.c -lm -o /tmp/tmr_ais_test && python3 platforms/radtel-tr880g/tmr_ais_adc_test.py /tmp/tmr_ais_test
+        run: cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/{tmr_ais,tmr_ais_test,ais_scheduler,ais_demod,ais_modem,ais_bits,ais_decode,ais_model,navigation}.c -lm -o /tmp/tmr_ais_test && python3 platforms/radtel-tr880g/tmr_ais_adc_test.py /tmp/tmr_ais_test
       - name: Adaptive AIS preamble and CMX hint replay
         run: |
           cd platforms/radtel-tr880g

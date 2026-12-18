@@ -35,7 +35,7 @@ static void write(void *ctx,uint32_t a,uint32_t v){
     if(a==0xe6)f->reads++;
     else{
      assert(f->writes<80);f->regs[f->writes]=(uint8_t)a;f->words[f->writes++]=word;
-     assert(a==0xe0||(a==0xe1&&!word)||(a==0xe2&&(word==0||word==0x1e04))||a==0xe8);
+     assert(a==0xe0||(a==0xe1&&!word)||(a==0xe2&&(word==0||word==0x1e04||word==0x3e00||word==0x5e00))||a==0xe8);
      if(a==0xe8){assert(f->now>=f->ready_at);f->ready_at=f->now+150;}
     }
     f->selected=false;
@@ -83,5 +83,13 @@ int main(void){
  assert(s.word==1&&s.state==CMX_STARTING);
  unsigned before=f.writes;bsp_cmx868_stop(&s);
  assert(f.writes==before+1&&f.regs[before]==0xe0&&f.words[before]==0x1000&&!s.owned);
+ for(unsigned mode=CMX_BELL202;mode<=CMX_V23;mode++){
+  initialize(&f,&s,&m);assert(!bsp_cmx868_start_mode(&s,&m,delay,0,true,(bsp_cmx_mode)mode));
+  for(unsigned i=0;i<1000&&s.state==CMX_STARTING;i++)assert(step(&f,&s,200)==0);
+  assert(s.state==CMX_WATCH&&s.word==0&&f.regs[4]==0xe2&&f.words[4]==(mode==CMX_BELL202?0x3e00:0x5e00));
+  f.status=0x401;assert(step(&f,&s,3000)==2&&(s.status&1));
+  f.status=0x400;assert(step(&f,&s,20)==2&&!(s.status&1));
+  f.status=2;assert(step(&f,&s,60)<0&&s.state==CMX_FAILED);
+ }
  puts("PASS: CMX868 RX-only C-BUS framing, 27-word filter program, E6 readiness, edges, rearm, timeout/restore, alternate backend denied");
 }

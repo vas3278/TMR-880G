@@ -85,5 +85,15 @@ int main(void){
  assert(!rt_tmr_ui_ais(&u,&a,0)&&u.scene==4);
  assert(!rt_tmr_ui_tx_status(&u,false)); /* must not overlay AIS header */
  assert(coverage[0][4]==1&&coverage[150][4]==1&&coverage[271][4]==1);
+ a.compare=true;a.modem_state=2;a.modem_mode=2;a.corr_result.valid=a.modem_result.valid=true;
+ a.corr_result.ok[0]=1;a.modem_result.ok[1]=2;
+ a.corr_result.last=(RtAisMessage){.mmsi=123456789,.type=1,.position=true,.sog_valid=true,.cog_valid=true,.fix={.valid=true,.lat_e7=-600000000,.lon_e7=300000000,.sog_ckn=1230,.cog_cdeg=9000}};
+ a.modem_result.last=(RtAisMessage){.mmsi=987654321,.type=5,.named=true};strcpy(a.modem_result.last.name,"SHIP B");a.modem_result.channel=1;
+ assert(!rt_tmr_ui_ais(&u,&a,0)&&u.scene==5);
+ for(unsigned y=0;y<320;y++)for(unsigned x=4;x<236;x++)assert(coverage[y][x]==1);
+ assert(pixels[27][8]==0x07ff&&pixels[137][8]==0xffe0); /* distinct path headings */
+ assert(!rt_tmr_ui_tx_status(&u,false));
+ puts("PASS: side-by-side independent AIS source results and complete 240x320 zone coverage");
  printf("PASS: native TFT selection, 4-row DMA geometry, menu/editor states and coverage: %u cases\n",cases);
 }
+

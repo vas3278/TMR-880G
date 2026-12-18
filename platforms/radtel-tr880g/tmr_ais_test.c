@@ -33,21 +33,35 @@ int main(int argc,char **argv){
  rt_tmr_ais_profile(&a,&io,RT_AIS_DISC);assert(a.profile==RT_AIS_DISC);
  rt_tmr_ais_enter(&a);
  rt_tmr_ais_step(&a,&io,10);rt_tmr_ais_step(&a,&io,11);rt_tmr_ais_step(&a,&io,23);
- assert(a.capture);a.demod.phase[0].in_frame=true;
+ assert(a.capture);a.demod.locked=a.demod.track_flag=true;
  rt_tmr_ais_step(&a,&io,24);a.last_block_ms=204;
  unsigned starts_before=starts;
  rt_tmr_ais_step(&a,&io,204);
  assert(a.capture&&starts==starts_before+1&&a.gaps==1&&!a.demod.samples);
  rt_tmr_ais_leave(&a,&io);rt_tmr_ais_enter(&a);
  puts("PASS: primary AIS profiles, RF retune, AC RMS, fixed A/B, settle, ADC gap and capture timeout");
- if(argc==2){
+ if(argc>=2){
   FILE *in=fopen(argv[1],"rb");assert(in);
   rt_tmr_ais_step(&a,&io,200);rt_tmr_ais_step(&a,&io,201);rt_tmr_ais_step(&a,&io,213);
   assert(a.capture&&a.schedule.channel==0);
   uint32_t now=214;size_t n;
   while((n=fread(samples,sizeof samples[0],256,in))!=0){rt_tmr_ais_block(&a,samples,(unsigned)n,now);now+=6;}
   fclose(in);assert(a.frames[0]==1&&a.store.records[0].mmsi==123456789u&&a.store.records[0].fix.valid);
-  puts("PASS: synthetic ADC12 -> discriminator -> NRZI/HDLC/FCS -> decoded target store");
+  assert(a.corr_result.valid&&a.corr_result.ok[0]==1&&a.corr_result.last.mmsi==123456789u);
+  assert(a.corr_result.last.fix.sog_ckn==1230&&a.corr_result.last.fix.cog_cdeg==9000&&!a.modem_result.valid);
+  puts("PASS: synthetic ADC12 -> correlation -> NRZI/HDLC/FCS -> decoded target store");
+  if(argc==3){
+   FILE *mod=fopen(argv[2],"r");assert(mod);unsigned t,level;
+   while(fscanf(mod,"%u %u",&t,&level)==2)rt_tmr_ais_modem_sample(&a,a.epoch,t,level!=0,now);
+   fclose(mod);
+   assert(a.modem_result.ok[0]==1&&a.modem_result.last.mmsi==123456789u&&a.modem_result.last.fix.valid);
+   assert(a.modem_result.last.fix.sog_ckn==1230&&a.modem_result.last.fix.cog_cdeg==9000);
+   assert(a.corr_result.ok[0]==1&&a.modem_gaps>=2&&a.modem_reads>100);
+   assert(a.modem_result.valid&&a.corr_result.valid);
+   rt_tmr_ais_modem_sample(&a,a.epoch+1,0,false,now);assert(a.modem_result.ok[0]==1);
+   rt_tmr_ais_compare_clear(&a);assert(!a.modem_result.valid&&!a.corr_result.valid&&!a.modem_reads&&!a.modem_gaps);
+   puts("PASS: independent ideal E6 level replay, timing gaps, corrupted FCS, matching payload and separate counts");
+  }
  }
 }
 
