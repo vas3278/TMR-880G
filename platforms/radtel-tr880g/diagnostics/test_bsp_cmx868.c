@@ -78,5 +78,10 @@ int main(void){
  assert(!bsp_cmx868_start(&s,&m,delay,0,true));
  for(unsigned i=0;i<1000&&s.state==CMX_STARTING;i++)(void)step(&f,&s,200);
  assert(s.state==CMX_FAILED&&!s.owned&&s.word==0);
+ initialize(&f,&s,&m);assert(!bsp_cmx868_start(&s,&m,delay,0,true));
+ for(unsigned i=0;i<1000&&s.word==0;i++)assert(step(&f,&s,200)==0);
+ assert(s.word==1&&s.state==CMX_STARTING);
+ unsigned before=f.writes;bsp_cmx868_stop(&s);
+ assert(f.writes==before+1&&f.regs[before]==0xe0&&f.words[before]==0x1000&&!s.owned);
  puts("PASS: CMX868 RX-only C-BUS framing, 27-word filter program, E6 readiness, edges, rearm, timeout/restore, alternate backend denied");
 }

@@ -56,7 +56,9 @@ static void restore(bsp_cmx868*s,uint32_t a,const uint32_t *mask,unsigned idx){
 static bool backend_ok(const bsp_cmx868*s){return (rd(s,CRM+0x30)&0x23u)==0x23u&&!(rd(s,PB)&0x300u)&&!(rd(s,PB+0x10)&0x10u);}
 void bsp_cmx868_stop(bsp_cmx868*s){
  if(s->owned){
-  if(backend_ok(s)){write16(s,0xe2,0);write16(s,0xe1,0);write16(s,0xe0,s->clock_bit);}
+  /* Power-save clears programming RAM. Do not write E1/E2 here:
+     cancellation can occur while E8 programming is still busy. */
+  if(backend_ok(s))write16(s,0xe0,s->clock_bit);
   pin(s,PF,CS,true);restore(s,PA,a_masks,0);restore(s,PF,f_masks,1);
  }
  s->owned=false;s->state=CMX_OFF;s->armed=false;s->tones=0;

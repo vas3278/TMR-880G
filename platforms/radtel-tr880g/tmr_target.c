@@ -324,7 +324,7 @@ static int ais_service(uint32_t start,TrKey click){
  (void)start;return 0;
 }
 int bsp_target_service(void){
- if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio)){if(ready){bsp_cmx868_stop(&ais_modem);tx.stop(tx.ctx);}return -1;}
+ if(!ready||rf_gates()||bsp_watchdog_reload(&bsp_target_mmio)){if(ready){tx.stop(tx.ctx);bsp_cmx868_stop(&ais_modem);}return -1;}
  uint32_t start=update_time();tr_loop_clock(&loop,start);
  /* Cooperative panel input; raw PTT sampled independently every iteration. */
  uint16_t m=0;int e=bsp_panel_key_step(cycle_total,&m);
