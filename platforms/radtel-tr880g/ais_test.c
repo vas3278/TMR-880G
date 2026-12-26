@@ -55,7 +55,59 @@ static void extended_types(void){
  assert(rt_ais_decode(p,96,100,&m)==1&&!m.fix.valid&&!m.sog_valid&&!m.cog_valid);
  puts("PASS extended AIS types 4/11/21/27: positions, names, lengths, invalid fields");
 }
-int main(void){position_jump();extended_types();
+static void static_data(void){
+ uint8_t p[53];RtAisMessage m;RtAisStore s={0};
+ packet(p,5,273001234);put(p,112,6,1);put(p,232,8,70);
+ put(p,240,9,100);put(p,249,9,20);put(p,258,6,8);put(p,264,6,10);
+ assert(rt_ais_decode(p,424,100,&m)==1&&m.named&&m.ship_type==70&&m.length_m==120&&m.beam_m==18);
+ assert(rt_ais_ingest(&s,&m,100)&&s.records[0].length_m==120&&s.records[0].beam_m==18);
+ assert(!s.records[0].fix.valid);
+ packet(p,1,273001234);put(p,61,28,1200000);put(p,89,27,36000000);
+ assert(rt_ais_decode(p,168,200,&m)==1&&rt_ais_ingest(&s,&m,200));
+ assert(s.records[0].ship_type==70&&s.records[0].fix.ms==200);
+ /* Class B parts may arrive in reverse order. */
+ packet(p,24,273001235);put(p,38,2,1);put(p,40,8,36);put(p,132,9,8);put(p,141,9,2);put(p,150,6,2);put(p,156,6,1);
+ assert(rt_ais_decode(p,160,300,&m)<0);
+ assert(rt_ais_decode(p,168,300,&m)==1&&!m.named&&!m.position&&m.ship_type==36&&m.length_m==10&&m.beam_m==3);
+ assert(rt_ais_ingest(&s,&m,300)&&!s.records[1].fix.valid);
+ packet(p,24,273001235);put(p,40,6,2);
+ assert(rt_ais_decode(p,160,400,&m)==1&&m.named&&rt_ais_ingest(&s,&m,400));
+ assert(!strcmp(s.records[1].name,"B")&&s.records[1].ship_type==36&&s.records[1].length_m==10);
+ /* Extended class B position report also carries dimensions and type. */
+ packet(p,19,273001235);put(p,46+11,28,1200000);put(p,46+39,27,36000000);
+ put(p,263,8,37);put(p,271,9,511);put(p,280,9,511);put(p,289,6,63);put(p,295,6,63);
+ assert(rt_ais_decode(p,312,500,&m)==1&&m.position&&m.ship_type==37&&m.length_m==(0x8000u|1022u)&&m.beam_m==(0x80u|126u));
+ assert(rt_ais_ingest(&s,&m,500)&&s.records[1].ship_type==37);
+ packet(p,24,273001235);put(p,38,2,1);assert(rt_ais_decode(p,168,600,&m)==1);
+ (void)rt_ais_ingest(&s,&m,600);assert(s.records[1].ship_type==37&&s.records[1].fix.ms==500&&s.records[1].beam_m==(0x80u|126u));
+ packet(p,24,982730001);put(p,38,2,1);put(p,40,8,37);put(p,132,30,273001234);
+ assert(rt_ais_decode(p,168,700,&m)==1&&m.ship_type==37&&!m.length_m&&!m.beam_m);
+ printf("PASS AIS static 5/19/24A/24B, merge, unknown/saturated dimensions and auxiliary craft; record %zu bytes\n",sizeof(RtAisRecord));
+}
+static void fixed_objects(void){
+ uint8_t p[53];RtAisMessage m;RtAisStore s={0};
+ packet(p,4,2730001);put(p,79,28,1200000);put(p,107,27,36000000);
+ assert(rt_ais_decode(p,168,100,&m)==1&&rt_ais_ingest(&s,&m,100));
+ assert(s.records[0].base&&s.records[0].stationary&&!s.records[0].aton&&!s.records[0].emergency);
+ packet(p,11,273001234);put(p,79,28,1200000);put(p,107,27,36000000);
+ assert(rt_ais_decode(p,168,200,&m)==1&&rt_ais_ingest(&s,&m,200));
+ assert(!s.records[1].base&&!s.records[1].stationary);
+ packet(p,5,273001234);put(p,232,8,70);
+ assert(rt_ais_decode(p,424,300,&m)==1&&rt_ais_ingest(&s,&m,300));
+ assert(s.records[1].ship_type==70&&!s.records[1].stationary);
+ for(unsigned t=0;t<32;t++){
+  packet(p,21,992730001);put(p,38,5,t);put(p,164,28,1200000);put(p,192,27,36000000);
+  put(p,219,9,10);put(p,228,9,2);put(p,237,6,3);put(p,243,6,5);
+  assert(rt_ais_decode(p,272,400+t,&m)==1&&m.aton_type==t&&!m.virtual_aid&&m.length_m==12&&m.beam_m==8);
+  assert(rt_ais_ingest(&s,&m,400+t)&&s.records[2].aton&&s.records[2].stationary&&!s.records[2].base&&s.records[2].aton_type==t);
+ }
+ put(p,269,1,1);
+ assert(rt_ais_decode(p,272,500,&m)==1&&m.virtual_aid&&!m.length_m&&!m.beam_m);
+ assert(rt_ais_ingest(&s,&m,500)&&s.records[2].virtual_aid&&!s.records[2].length_m&&!s.records[2].beam_m);
+ assert(sizeof(RtAisRecord)==60); /* reuse static type byte, no added record RAM */
+ puts("PASS base, mobile UTC response, all 32 AtoN codes, physical/virtual dimensions and packed storage");
+}
+int main(void){position_jump();extended_types();static_data();fixed_objects();
  uint8_t p[53];RtAisMessage m;packet(p,1,972123456);put(p,50,10,128);put(p,61,28,(uint32_t)-600000);put(p,89,27,36000000);put(p,116,12,900);
  assert(rt_ais_decode(p,168,100,&m)==1&&m.fix.lon_e7==-10000000&&m.fix.lat_e7==600000000&&m.fix.sog_ckn==1280&&m.fix.cog_cdeg==9000);
  char a[169],ln[90];armorize(p,168,a);snprintf(ln,sizeof ln,"!AIVDM,1,1,,A,%.28s,0",a);RtAisNmea nm={0};assert(feed(&nm,ln,&m)==1);

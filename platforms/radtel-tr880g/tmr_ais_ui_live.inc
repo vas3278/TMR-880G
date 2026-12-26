@@ -6,6 +6,52 @@ static void distance(char *s,size_t n,uint32_t m){
  if(m<1000)snprintf(s,n,"%lum",(unsigned long)m);
  else{unsigned q=m/185u+(m%185u>=93u);if(q>9990u)snprintf(s,n,">999NM");else if(q>=1000u)snprintf(s,n,"%uNM",q/10);else snprintf(s,n,"%u.%uNM",q/10,q%10);}
 }
+/* AIS type code categories, compact enough for the native 10-glyph value. */
+static const char *ship_type_name(unsigned t){
+ switch(t){
+  case 30:return "FISHING";case 31:case 32:return "TOWING";
+  case 33:return "DREDGING";case 34:return "DIVING";case 35:return "MILITARY";
+  case 36:return "SAILING";case 37:return "PLEASURE";case 50:return "PILOT";
+  case 51:return "SAR";case 52:return "TUG";case 53:return "PORT";
+  case 54:return "POLLUTION";case 55:return "LAW ENF";case 58:return "MEDICAL";case 59:return "NONCOMBAT";
+ }
+ if(t>=20&&t<30)return "WIG";
+ if(t>=40&&t<50)return "HSC";
+ if(t>=60&&t<70)return "PASSENGER";
+ if(t>=70&&t<80)return "CARGO";
+ if(t>=80&&t<90)return "TANKER";
+ if(t>=90&&t<100)return "OTHER";
+ return 0;
+}
+static const char *aton_name(unsigned t){
+ static const char *const names[32]={
+  0,"REF POINT","RACON","OFFSHORE",0,"LIGHT","SECT LIGHT","LEAD FRONT",
+  "LEAD REAR","N CARD B","E CARD B","S CARD B","W CARD B","PORT B","STBD B",
+  "PREF PRT B","PREF STB B","ISOL DNG B","SAFE WTR B","SPECIAL B",
+  "N CARD F","E CARD F","S CARD F","W CARD F","PORT F","STBD F",
+  "PREF PRT F","PREF STB F","ISOL DNG F","SAFE WTR F","SPECIAL F","LIGHT VSL"
+ };
+ return t<32?names[t]:0;
+}
+static const char *object_type(const RtAisRecord*r){
+ if(r->emergency){unsigned p=r->mmsi/1000000u;if(p==970)return "SART";if(p==972)return "MOB";if(p==974)return "EPIRB";}
+ if(r->aton)return r->virtual_aid?"VIRT ATON":"ATON";
+ if(r->base)return "BASE";
+ return ship_type_name(r->ship_type);
+}
+static void ship_dimensions(char*s,size_t n,const RtAisRecord*r){
+ unsigned l=r->length_m&0x7fffu,b=r->beam_m&0x7fu;
+ const char *ls=r->length_m&0x8000u?"+":"",*bs=r->beam_m&0x80u?"+":"";
+ if(l&&b)snprintf(s,n,"%u%sx%u%s",l,ls,b,bs);
+ else if(l)snprintf(s,n,"L %u%s",l,ls);
+ else if(b)snprintf(s,n,"B %u%s",b,bs);
+}
+#ifdef RT_AIS_UNIFIED
+static void closing_speed(char*s,size_t n,int cms){
+ int mmin=(cms*3+(cms>=0?2:-2))/5;
+ snprintf(s,n,"%+dm/min",mmin);
+}
+#endif
 static const char *category(const RtAisRecord*r,const RtAisRow*a){
  if(a->flags&1){unsigned p=r->mmsi/1000000;return p==970?"SART":p==972?"MOB":"EPIRB";}
  return a->flags&2?"XING":a->flags&4?"CPA":a->flags&8?"NEAR":"";
@@ -260,7 +306,7 @@ int rt_tmr_ui_ais(RtTmrUi*u,RtTmrAis*a,unsigned first){
    if(ok&&z.distance_m)snprintf(m.line2,24,"%03u° N",z.bearing_cdeg/100u);
    if(submit(11,(lcdq_rect){0,246,RT_UI_W,19},&m))return -1;
    copy(m.line1,"CLOSE");copy(m.line2,"--");
-   if(z.radial_valid)snprintf(m.line2,24,"%+dcm/s",(int)z.closing_cms);
+   if(z.radial_valid)closing_speed(m.line2,sizeof m.line2,z.closing_cms);
    if(submit(12,(lcdq_rect){0,265,RT_UI_W,19},&m))return -1;
    m.fg=AIS_MUTED;
    /* Compact footer is a single ordinary status line. */
@@ -273,32 +319,45 @@ int rt_tmr_ui_ais(RtTmrUi*u,RtTmrAis*a,unsigned first){
   for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->detail_mmsi&&a->store.records[i].mmsi==a->detail_mmsi){r=&a->store.records[i];break;}
   for(unsigned i=0;i<v->count;i++)if(v->rows[i].mmsi==a->detail_mmsi){row=&v->rows[i];break;}
   memset(&m,0,sizeof m);m.kind=UI_AIS_ROW;m.bg=AIS_BG;m.fg=WHITE;m.cursor=255;
-  if(r){if(r->name[0])snprintf(m.line1,24,"%.20s",r->name);else snprintf(m.line1,24,"%09lu",(unsigned long)r->mmsi);
-   snprintf(m.line2,sizeof m.line2,"MMSI %09lu",(unsigned long)r->mmsi);}
+  if(r){if(r->name[0]){snprintf(m.line1,24,"%.20s",r->name);snprintf(m.line2,sizeof m.line2,"MMSI %09lu",(unsigned long)r->mmsi);}
+   else snprintf(m.line1,24,"MMSI %09lu",(unsigned long)r->mmsi);}
   else copy(m.line1,"TARGET UNAVAILABLE");
-  if(submit(8,(lcdq_rect){0,32,RT_UI_W,RT_UI_LIST_H},&m))return -1;
-  memset(&m,0,sizeof m);m.kind=UI_STATUS_ROW;m.bg=AIS_BG;m.fg=WHITE;
+  if(submit(8,(lcdq_rect){0,32,RT_UI_W,40},&m))return -1;
 #ifdef RT_AIS_UNIFIED
   RtSolution z;rt_nav_fix_solution(&a->store.own,r?&r->fix:0,false,u->now,&z);
 #endif
-  for(unsigned i=0;i<10;i++){
-   static const char *const labels[]={"AGE","POSITION","SOG","COG","DIST","BRG","CPA","TCPA","REL","CLOSE"};
-   copy(m.line1,labels[i]);copy(m.line2,"--");
+  unsigned used=0;
+  /* Fixed semantic order. Pack only known values; clear the unused rows
+     with the same rectangles so navigating to a sparse contact leaves no ghosts. */
+  for(unsigned i=0;i<13;i++){
+   static const char *const labels[]={"TYPE","AID","SIZE m","AGE","POSITION","SOG","COG","DIST","BRG","CPA","TCPA","REL","CLOSE"};
+   memset(&m,0,sizeof m);m.kind=UI_STATUS_ROW;m.bg=AIS_BG;m.fg=WHITE;
+   copy(m.line1,labels[i]);
    switch(i){
-    case 0:if(r&&rt_fix_valid(&r->fix))snprintf(m.line2,24,"%lu s",(unsigned long)((u->now-r->fix.ms)/1000));break;
-    case 1:copy(m.line2,r&&rt_fix_valid(&r->fix)?row&&!row->stale?"OK":"OLD":"NO POS");break;
-    case 2:if(row&&row->sog_valid)snprintf(m.line2,24,"%u.%u kn",row->sog_ckn/100,(row->sog_ckn%100)/10);break;
-    case 3:if(row&&!row->stale&&r&&r->cog_valid)snprintf(m.line2,24,"%u",r->fix.cog_cdeg/100);break;
-    case 4:distance(m.line2,sizeof m.line2,row?row->distance_m:UINT32_MAX);break;
-    case 5:if(row&&row->bearing_valid)snprintf(m.line2,24,"%u N",row->bearing_cdeg/100);break;
-    case 6:if(row&&isfinite(row->cpa_m))distance(m.line2,sizeof m.line2,(uint32_t)row->cpa_m);break;
-    case 7:if(row&&isfinite(row->tcpa_min))snprintf(m.line2,24,"%u min",(unsigned)row->tcpa_min);break;
+    case 0:if(r){const char *name=object_type(r);if(name)copy(m.line2,name);else if(!r->stationary&&r->ship_type)snprintf(m.line2,sizeof m.line2,"AIS %u",r->ship_type);}break;
+    case 1:if(r&&r->aton){const char *name=aton_name(r->aton_type);if(name)copy(m.line2,name);}break;
+    case 2:if(r)ship_dimensions(m.line2,sizeof m.line2,r);break;
+    case 3:if(r&&rt_fix_valid(&r->fix))snprintf(m.line2,24,"%lu s",(unsigned long)((u->now-r->fix.ms)/1000));break;
+    case 4:if(r)copy(m.line2,rt_fix_valid(&r->fix)?row&&!row->stale?"OK":"OLD":"NO POS");break;
+    case 5:if(r&&!r->stationary&&row&&row->sog_valid)snprintf(m.line2,24,"%u.%u kn",row->sog_ckn/100,(row->sog_ckn%100)/10);break;
+    case 6:if(row&&!row->stale&&r&&!r->stationary&&r->cog_valid)snprintf(m.line2,24,"%u",r->fix.cog_cdeg/100);break;
+    case 7:if(row&&row->distance_m!=UINT32_MAX)distance(m.line2,sizeof m.line2,row->distance_m);break;
+    case 8:if(row&&row->bearing_valid)snprintf(m.line2,24,"%u N",row->bearing_cdeg/100);break;
+    case 9:if(r&&!r->stationary&&row&&isfinite(row->cpa_m))distance(m.line2,sizeof m.line2,(uint32_t)row->cpa_m);break;
+    case 10:if(r&&!r->stationary&&row&&isfinite(row->tcpa_min))snprintf(m.line2,24,"%u min",(unsigned)row->tcpa_min);break;
 #ifdef RT_AIS_UNIFIED
-    case 8:if(z.relative_valid)snprintf(m.line2,24,"%+d",(int)z.relative_cdeg/100);break;
-    case 9:if(z.radial_valid)snprintf(m.line2,24,"%+dcm/s",(int)z.closing_cms);break;
+    case 11:if(z.relative_valid)snprintf(m.line2,24,"%+d",(int)z.relative_cdeg/100);break;
+    case 12:if(z.radial_valid)closing_speed(m.line2,sizeof m.line2,z.closing_cms);break;
 #endif
    }
-   if(submit(9+i,(lcdq_rect){0,(uint16_t)(74+i*18u),RT_UI_W,18},&m))return -1;
+   if(!m.line2[0])continue;
+   if(submit(9+used,(lcdq_rect){0,(uint16_t)(72+used*16u),RT_UI_W,16},&m))return -1;
+   used++;
+  }
+  memset(&m,0,sizeof m);m.kind=UI_STATUS_ROW;m.bg=AIS_BG;m.fg=WHITE;
+  while(used<12){
+   if(submit(9+used,(lcdq_rect){0,(uint16_t)(72+used*16u),RT_UI_W,16},&m))return -1;
+   used++;
   }
   m.kind=7;m.cursor=0;copy(m.line1,"");copy(m.line2,!u->radio_view||u->radio_view->language?"BACK":"НАЗАД");int e=submit(24,(lcdq_rect){0,264,RT_UI_W,40},&m);if(!e)u->ais_drawn=true;return e;
  }

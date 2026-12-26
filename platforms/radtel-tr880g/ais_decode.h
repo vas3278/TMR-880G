@@ -2,7 +2,9 @@
 #define RT_AIS_DECODE_H
 #include "navigation.h"
 #include <stddef.h>
-typedef struct {uint32_t mmsi;RtFix fix;char name[21];uint8_t type;bool position,named,sog_valid,cog_valid;} RtAisMessage;
+typedef struct {uint32_t mmsi;RtFix fix;char name[21];uint8_t type;bool position,named,sog_valid,cog_valid;
+ /* Zero = unavailable. High bit marks a saturated AIS dimension (at least). */
+ uint16_t length_m;uint8_t beam_m,ship_type,aton_type;bool virtual_aid;} RtAisMessage;
 typedef struct {char data[169];uint32_t ms;uint8_t total,next,len;char seq,talker[2];} RtAisPart;
 typedef struct {char line[83];uint8_t len;RtAisPart part[2];uint32_t ok,bad;} RtAisNmea;
 int rt_ais_decode(const uint8_t *,size_t,uint32_t,RtAisMessage *);

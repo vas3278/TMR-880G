@@ -286,6 +286,46 @@ int main(int argc,char **argv){
  u.ais_rx_off=false;assert(!rt_tmr_ui_update(&u,&v,false,true));drain();assert(!model_has(5,"AIS RX OFF"));
  snapshot(dir,"mode1-shared");puts("PASS: modes 1/2/3 UI flags, exclusive RX OFF labels");
  #endif
+ /* Fully populated card: static and dynamic data in fixed order; last
+    row fits without colliding with the soft-key footer. */
+ memset(&a.store,0,sizeof a.store);
+ u.now=500000;
+ a.store.own=(RtFix){599500000,300000000,u.now,9000,1200,true,true};
+ a.store.records[0]=(RtAisRecord){.mmsi=273210920,.first_ms=u.now,.last_rx_ms=u.now,
+  .fix={599500000,301000000,u.now,27000,1200,true,true},.sog_valid=true,.cog_valid=true,
+  .ship_type=70,.length_m=120,.beam_m=18,.name="TEST CARGO"};
+ u.ais_selection_mmsi=a.store.records[0].mmsi;
+ page(&u,2,false);check_palette();
+ static const char *const detail_order[]={"TYPE","SIZE m","AGE","POSITION","SOG","COG","DIST","BRG","CPA","TCPA","REL","CLOSE"};
+ for(unsigned i=0;i<12;i++)assert(model_has(9+i,detail_order[i]));
+ assert(model_has(9,"CARGO")&&model_has(10,"120x18")&&model_has(20,"+741m/min"));
+ snapshot(dir,"detail-full");
+ a.store.records[0].length_m=0x8000u|1022u;a.store.records[0].beam_m=0x80u|126u;
+ page(&u,2,false);assert(model_has(10,"1022+x126+"));snapshot(dir,"detail-max-size");
+ a.store.records[0].fix.cog_cdeg=9000;a.store.records[0].fix.sog_ckn=2400;
+ page(&u,2,false);assert(model_has(18,"CLOSE")&&model_has(18,"-370m/min"));snapshot(dir,"detail-receding");
+ a.store.records[0]=(RtAisRecord){.mmsi=273210920,.first_ms=u.now,.last_rx_ms=u.now,.ship_type=36};
+ page(&u,2,false);assert(model_has(9,"SAILING")&&model_has(10,"NO POS"));
+ for(unsigned i=11;i<=20;i++)for(unsigned j=0;j<52;j++)assert(!q.zone[i].model[j]);
+ snapshot(dir,"detail-static-only");
+ /* AtoN subtype is inserted only for aids and cannot displace ship data. */
+ a.store.records[0]=(RtAisRecord){.mmsi=992730001,.first_ms=u.now,.last_rx_ms=u.now,
+  .fix={599500000,301000000,u.now,0,0,true,false},.aton=true,.stationary=true,
+  .aton_type=20,.length_m=12,.beam_m=8,.name="NORTH MARK"};
+ u.ais_selection_mmsi=a.store.records[0].mmsi;page(&u,2,false);
+ assert(model_has(9,"ATON")&&model_has(10,"N CARD F")&&model_has(11,"12x8"));snapshot(dir,"detail-aton");
+ a.store.records[0].virtual_aid=true;a.store.records[0].aton_type=13;a.store.records[0].length_m=0;a.store.records[0].beam_m=0;
+ page(&u,2,false);assert(model_has(9,"VIRT ATON")&&model_has(10,"PORT B")&&model_has(11,"AGE"));snapshot(dir,"detail-virtual-aton");
+ a.store.records[0]=(RtAisRecord){.mmsi=2730001,.first_ms=u.now,.last_rx_ms=u.now,.base=true,.stationary=true};
+ u.ais_selection_mmsi=a.store.records[0].mmsi;page(&u,2,false);
+ assert(model_has(9,"BASE")&&model_has(10,"NO POS"));snapshot(dir,"detail-base");
+ static const unsigned emergency_ids[]={970000001,972000001,974000001};
+ static const char *const emergency_types[]={"SART","MOB","EPIRB"};
+ for(unsigned i=0;i<3;i++){
+  a.store.records[0]=(RtAisRecord){.mmsi=emergency_ids[i],.first_ms=u.now,.last_rx_ms=u.now,.emergency=true,.ship_type=70};
+  u.ais_selection_mmsi=a.store.records[0].mmsi;page(&u,2,false);
+  assert(model_has(9,emergency_types[i])&&!model_has(9,"CARGO"));
+ }
  /* Contact time and navigational fix age must never alias. */
  memset(&a.store,0,sizeof a.store);
  RtAisMessage contact={.mmsi=273210920,.position=true};
@@ -298,7 +338,7 @@ int main(int argc,char **argv){
   assert(a.analysis.count==1&&model_has(5,"273210920 NO POS")&&!model_has(5,"OLD"));
   assert(!a.analysis.rows[0].position&&!a.analysis.rows[0].motion);
   page(&u,1,false);assert(model_has(8,"NO POSITION")&&!model_has(8,"OLD"));
-  page(&u,2,false);assert(model_has(10,"NO POS")&&!model_has(10,"OLD"));
+  page(&u,2,false);assert(model_has(9,"NO POS")&&!model_has(9,"OLD")&&!model_has(10,"--"));
  }
  /* Static name arriving before coordinates, including maximum-length name. */
  contact.position=false;contact.named=true;memcpy(contact.name,"ABCDEFGHIJKLMNOPQRST",21);
@@ -308,7 +348,7 @@ int main(int argc,char **argv){
   assert(model_has(5,"ABCDEFGHIJKLM NO POS")&&!model_has(5,"OLD"));
   page(&u,1,false);
   assert(model_has(8,"ABCDEFGHIJKLMNOPQRST")&&model_has(8,"273210920  NO POS"));
-  page(&u,2,false);assert(model_has(10,"NO POS"));
+  page(&u,2,false);assert(model_has(9,"NO POS"));
  }
  contact.named=false;contact.position=true;contact.fix=(RtFix){599500000,300000000,u.now,0,0,true,false};
  assert(rt_ais_ingest(&a.store,&contact,u.now));

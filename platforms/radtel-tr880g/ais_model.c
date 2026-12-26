@@ -21,9 +21,25 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
  RtAisRecord*a=&s->records[k];if(a->mmsi!=m->mmsi){memset(a,0,sizeof *a);a->mmsi=m->mmsi;a->emergency=alarm(m->mmsi);a->first_ms=now;}
  /* A new radio contact does not refresh its last geographical fix. */
  a->last_rx_ms=now;
- if(m->type==4||m->type==11||m->type==21)a->stationary=true;
+ /* Message 11 is also used by mobile stations; it is not evidence that
+    an ordinary vessel is fixed. Limited base stations retain the 00 prefix. */
+ if(m->type==21){
+  if(!a->aton){a->length_m=0;a->beam_m=0;a->aton_type=0;}
+  a->aton=a->stationary=true;a->base=false;a->virtual_aid=m->virtual_aid;
+  if(m->aton_type)a->aton_type=m->aton_type;
+  if(a->virtual_aid){a->length_m=0;a->beam_m=0;}
+ }else if(m->type==4||(m->type==11&&m->mmsi<10000000u)){
+  if(!a->aton){a->base=a->stationary=true;a->ship_type=0;a->length_m=0;a->beam_m=0;}
+ }
  if(m->named&&m->name[0]){memcpy(a->name,m->name,20);a->name[20]=0;}
- if(!m->position||!rt_fix_valid(&m->fix))return m->named||a->emergency;
+ /* Static parts may arrive in either order. Never refresh the fix or
+    erase previously supplied data on an absent/zero field. */
+ if(!a->stationary&&m->ship_type)a->ship_type=m->ship_type;
+ if((!a->stationary||m->type==21)&&!a->virtual_aid){
+  if(m->length_m)a->length_m=m->length_m;
+  if(m->beam_m)a->beam_m=m->beam_m;
+ }
+ if(!m->position||!rt_fix_valid(&m->fix))return m->named||m->ship_type||m->length_m||m->beam_m||a->emergency||a->base||a->aton;
  if(!fresh(&m->fix,now,RT_TARGET_AGE_MS)||(a->fix.valid&&(int32_t)(m->fix.ms-a->fix.ms)<0))return false;
  /* CRC protects the message, not the transmitting GNSS. Reject extreme
     jumps against a recent fix, including a temporarily stale display fix.
