@@ -1,0 +1,45 @@
+#ifndef RT_RX_UNIFIED_H
+#define RT_RX_UNIFIED_H
+#include <stdbool.h>
+#include <stdint.h>
+/* RF owner is independent of the displayed page. All times are wrapping us. */
+#define RT_RX_TARGET_US 300000u /* design target / telemetry, not a shutdown */
+#define RT_RX_AIS_SLOT_US 26667u /* nominal AIS slot */
+#define RT_RX_TMR_TUNE_BUDGET_US 5000u /* warm RF programming estimate */
+#define RT_RX_TMR_FRAME_US(settle_ms,window_ms) (RT_RX_TMR_TUNE_BUDGET_US+1000u*((settle_ms)+(window_ms)))
+#define RT_RX_FRESH_MS 5000u
+#define RT_RX_MIN_AIS_US 60000u /* streamed single-slot candidate; rescue best effort */
+#define RT_RX_MAX_AIS_US 180000u /* side PTT must get another ADC visit */
+#define RT_RX_EXPLORE_US 1000000u
+#define RT_RX_RESTORE_US 8000u /* reserve inside 180 ms total RF/ADC cap; verify on hardware */
+#define RT_RX_ALIGN_MARGIN_US 500u /* cooperative launch allowance */
+
+typedef enum {RT_RX_MODE_SHARED=1,RT_RX_MODE_AIS=2,RT_RX_MODE_TMR=3} RtRxMode;
+typedef struct {
+ uint32_t last[3],since,until,finish,explored[2],started,voice_visit_us,ready_us;
+ uint32_t grants,deadline_misses,preemptions,max_age_us;
+ uint32_t pred_ok,pred_empty,pred_abort,soft_grants,cool_decisions;
+ uint8_t enabled,seen,missed,served,explored_mask,mode,channel;
+ bool ais,exclusive;
+} RtRxUnified;
+static inline void rt_rx_count(uint32_t*p){if(*p!=UINT32_MAX)++*p;}
+/* Only measured appointments; an unobserved slot is not a failed prediction. */
+static inline void rt_rx_prediction(RtRxUnified*r,bool hit,bool observed){
+ rt_rx_count(hit?&r->pred_ok:observed?&r->pred_empty:&r->pred_abort);
+}
+void rt_rx_unified_init(RtRxUnified*,uint32_t);
+bool rt_rx_unified_set_mode(RtRxUnified*,RtRxMode,uint32_t);
+void rt_rx_unified_observe(RtRxUnified*,uint32_t,uint8_t,uint8_t,const uint32_t[3],bool);
+uint32_t rt_rx_unified_budget(const RtRxUnified*,uint32_t,uint32_t);
+bool rt_rx_unified_start(RtRxUnified*,uint32_t,uint32_t,unsigned);
+typedef enum {RT_RX_WAIT_RF,RT_RX_WAIT_SLOT,RT_RX_CAPTURE,RT_RX_MISSED_SLOT} RtRxCaptureGate;
+RtRxCaptureGate rt_rx_unified_capture_gate(uint32_t now,uint32_t ready_at,uint32_t started,uint32_t slot_in_us,uint32_t phase_error_us);
+void rt_rx_unified_captured(RtRxUnified*,uint32_t);
+void rt_rx_unified_visit(RtRxUnified*,uint32_t);
+void rt_rx_unified_finish(RtRxUnified*,uint32_t,uint32_t);
+bool rt_rx_unified_done(const RtRxUnified*,uint32_t,bool busy,bool accepted);
+bool rt_rx_unified_stop_due(const RtRxUnified*,uint32_t,bool);
+void rt_rx_unified_end(RtRxUnified*,bool);
+unsigned rt_rx_unified_explore(const RtRxUnified*,uint32_t);
+unsigned rt_rx_unified_oldest(const RtRxUnified*,uint32_t);
+#endif

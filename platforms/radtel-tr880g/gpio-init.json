@@ -1,0 +1,337 @@
+{
+  "source": "G V1.12",
+  "status": "static reconstruction; not board verified",
+  "allow_active_gpio": false,
+  "helper": "0x08024320",
+  "mux_helper": "0x080243AC",
+  "pins": {
+    "A0": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801119E",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "A1": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801119E",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "A9": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801119E",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "B7": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080111D2",
+      "verified": false,
+      "observed_init_write": 1
+    },
+    "B9": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080111D2",
+      "verified": false
+    },
+    "B11": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080111D2",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C4": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011214",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C5": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011214",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C15": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011214",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "F0": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801124C",
+      "verified": false
+    },
+    "F1": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801124C",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "F8": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801124C",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "A2": {
+      "mode": "input",
+      "pull": "up",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011274",
+      "verified": false
+    },
+    "A10": {
+      "mode": "input",
+      "pull": "up",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011274",
+      "verified": false
+    },
+    "B6": {
+      "mode": "input",
+      "pull": "up",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801128C",
+      "verified": false
+    },
+    "B4": {
+      "mode": "input",
+      "pull": "down",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080112A4",
+      "verified": false
+    },
+    "A8": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080112C8",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C3": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080112EE",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C6": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080112EE",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C7": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080112EE",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C8": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080112EE",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "C9": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080112EE",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "F6": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "0801131A",
+      "verified": false,
+      "observed_init_write": 0
+    },
+    "B0": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011364",
+      "verified": false,
+      "observed_init_write": 1
+    },
+    "B1": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011364",
+      "verified": false,
+      "observed_init_write": 1
+    },
+    "B2": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011364",
+      "verified": false,
+      "observed_init_write": 1
+    },
+    "B10": {
+      "mode": "output",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011364",
+      "verified": false,
+      "observed_init_write": 1
+    },
+    "C10": {
+      "mode": "input",
+      "pull": "up",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011394",
+      "verified": false
+    },
+    "C11": {
+      "mode": "input",
+      "pull": "up",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011394",
+      "verified": false
+    },
+    "C12": {
+      "mode": "input",
+      "pull": "up",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "08011394",
+      "verified": false
+    },
+    "D2": {
+      "mode": "input",
+      "pull": "up",
+      "output_type": "push-pull",
+      "drive": 2,
+      "pc": "080113AC",
+      "verified": false
+    },
+    "A3": {
+      "mode": "mux",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 1,
+      "pc": "080113D2",
+      "verified": false,
+      "af": 7
+    },
+    "A11": {
+      "mode": "mux",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 1,
+      "pc": "080113D2",
+      "verified": false,
+      "af": 8
+    },
+    "A12": {
+      "mode": "mux",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 1,
+      "pc": "080113D2",
+      "verified": false,
+      "af": 8
+    },
+    "A7": {
+      "mode": "analog",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 1,
+      "pc": "08011402",
+      "verified": false
+    },
+    "C2": {
+      "mode": "analog",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 1,
+      "pc": "08011414",
+      "verified": false
+    },
+    "A4": {
+      "mode": "analog",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 1,
+      "pc": "08011436",
+      "verified": false
+    },
+    "A5": {
+      "mode": "analog",
+      "pull": "none",
+      "output_type": "push-pull",
+      "drive": 1,
+      "pc": "08011436",
+      "verified": false
+    }
+  }
+}

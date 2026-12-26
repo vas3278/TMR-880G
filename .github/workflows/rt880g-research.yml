@@ -1,0 +1,79 @@
+name: RT-880G historical and laboratory regressions
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore pinned compiler archive
+        id: arm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz
+          key: arm-gnu-14.2.rel1-linux-x64-62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823
+      - name: Install pinned compiler
+        run: |
+          set -eu
+          f=arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz
+          cd "$RUNNER_TEMP"
+          if [ ! -f "$f" ]; then
+            curl --fail --location --retry 3 -o "$f" "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$f"
+          fi
+          echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  $f" | sha256sum -c -
+          tar -xJf "$f" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${f%.tar.xz}/bin" >> "$GITHUB_PATH"
+      - name: Save pinned compiler archive
+        if: steps.arm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz
+          key: ${{ steps.arm-cache.outputs.cache-primary-key }}
+      - name: CMX868 laboratory regression
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/{bsp_cmx868,test_bsp_cmx868}.c -o /tmp/test_cmx868
+          /tmp/test_cmx868
+      - name: RT880G candidate TFT geometry tests
+        run: python3 platforms/radtel-tr880g/ui-layout.py
+      - name: RF arbitration, AIS scheduling and discriminator prototype tests
+        run: |
+          cd platforms/radtel-tr880g
+          cc -std=c11 -O2 -Wall -Wextra -Werror rf_manager.c ais_scheduler.c ais_demod.c ais_bits.c ais_decode.c rf_plan_test.c -o /tmp/rt880-rf-plan
+          /tmp/rt880-rf-plan
+          for f in rf_manager ais_scheduler ais_demod; do
+            arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -Wall -Wextra -Werror -c "$f.c" -o "/tmp/$f-arm.o"
+            arm-none-eabi-size "/tmp/$f-arm.o"
+          done
+      - name: Offline AIS discriminator replay experiments
+        run: |
+          cd platforms/radtel-tr880g
+          cc -std=c11 -O2 -Wall -Wextra -Werror ais_replay.c ais_demod.c ais_bits.c ais_decode.c -lm -o /tmp/ais_replay
+          python3 ais_replay_test.py /tmp/ais_replay
+          python3 ais_adaptive_test.py /tmp/ais_replay --benchmark
+          python3 ais_dynamic_test.py /tmp/ais_replay
+          python3 ais_short_test.py /tmp/ais_replay
+          python3 ais_pluto_test.py /tmp/ais_replay
+          cc -std=c11 -O2 -Wall -Wextra -Werror ais_cal.c ais_cal_test.c ais_bits.c ais_decode.c -o /tmp/ais_cal_test
+          python3 ais_cal_test.py /tmp/ais_cal_test
+          python3 ais_cal_read_test.py
+          cc -std=c11 -O2 -Wall -Wextra -Werror ais_record.c ais_record_test.c -o /tmp/ais_record_test
+          python3 ais_record_test.py /tmp/ais_record_test
+      - name: Compile core and link inert Cortex-M4 integration harness
+        run: python3 platforms/radtel-tr880g/build.py
+      - name: TMR integrated keyboard and PTT admission regression
+        run: cc -std=c11 -O2 -Wall -Wextra -Werror -DTR_USER_NAME_MAX=6u -DTR_FEATURE_AIS=1 triple/{triple,controls,plans,ptt,ptt_input,scheduler,detector,environment,window,squelch,display,runtime,probe,tx_fsm,storage,telemetry,loop}.c platforms/radtel-tr880g/tmr_input_test.c -lm -o /tmp/tmr_input_test && /tmp/tmr_input_test
+      - name: Common production AIS settings controls
+        run: cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_AIS_LIVE=1 -DTR_USER_NAME_MAX=6u platforms/radtel-tr880g/ais_settings_test.c triple/{triple,controls,plans}.c dcs.c -lm -o /tmp/ais_settings_test && /tmp/ais_settings_test
+      - name: Primary AIS executor regression
+        run: cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/{tmr_ais,tmr_ais_test,ais_trace,ais_cal,ais_scheduler,ais_demod,ais_modem,ais_bits,ais_decode,ais_model,navigation}.c -lm -o /tmp/tmr_ais_test && python3 platforms/radtel-tr880g/tmr_ais_adc_test.py /tmp/tmr_ais_test
+      - name: AIS event trace and host extractor regression
+        run: |
+          cd platforms/radtel-tr880g
+          cc -std=c11 -O2 -Wall -Wextra -Werror ais_trace.c ais_trace_test.c -o /tmp/ais_trace_test
+          /tmp/ais_trace_test /tmp/ais-trace-test.bin
+          python3 ais_capture.py /tmp/ais-trace-test.bin --file --out /tmp/ais-trace-output
+          python3 -c "from pathlib import Path; from ais_capture import frames; b=Path('/tmp/ais-trace-test.bin').read_bytes(); assert len(list(frames(bytearray(b[:100]+b))))==1; c=bytearray(b); c[150]^=1; assert not list(frames(c))"
+      - name: Legacy V1/V3 LCD audit only
+        run: TR_LEGACY_LCD_AUDIT_ONLY=1 make host-test

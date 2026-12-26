@@ -1,0 +1,3 @@
+# LCD audit
+
+Host-only instrumentation of the actual text renderer, V3 and V1 production profiles. Checks text-cell intersections, clipping and missing glyphs after explicit replacement. Reports readable diagnostics and LCD_AUDIT JSON with source lines, rectangles [x,y,w,h], state, conflict region and repair suggestion. Known exact defects are XFAIL; new defects fail the suite. Set TR_DISPLAY_AUDIT_STRICT=1 to fail on known defects as well. IDs are bit flags 1=input clipping, 2=OFF overlap, 4=MHz glyph, 8=percent glyph. Synthetic self-tests check overlap, clipping, missing glyph and erasure. This first integration does not yet detect graphics/ink collisions or semantic truncation. Firmware has no audit hooks unless explicitly enabled.

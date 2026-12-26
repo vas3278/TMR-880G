@@ -1,0 +1,29 @@
+name: V3 manual
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manual:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install -r manual-generator/uvk6-v3/requirements.txt
+      - run: |
+          python3 manual-generator/uvk6-v3/generate.py --output /tmp/manual-a
+          python3 manual-generator/uvk6-v3/generate.py --output /tmp/manual-b
+          diff /tmp/manual-a/frames.json /tmp/manual-b/frames.json
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
+          python3 -m pip install WeasyPrint==65.1
+          python3 manual-generator/uvk6-v3/build_manual.py --frames /tmp/manual-a --output /tmp/manual-release --pdf
+          test -s /tmp/manual-release/TMRadio-V3-1.089-RU.pdf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TMRadio-V3-manual-release
+          path: /tmp/manual-release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TMRadio-V3-manual
+          path: /tmp/manual-a/

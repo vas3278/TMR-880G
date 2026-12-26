@@ -1,0 +1,85 @@
+#include "rx_unified.h"
+#include <string.h>
+static void inc(uint32_t *p){if(*p!=UINT32_MAX)++*p;}
+static bool reached(uint32_t now,uint32_t t){return (int32_t)(now-t)>=0;}
+static void measure(RtRxUnified*r,unsigned i,uint32_t now){
+ unsigned b=1u<<i;uint32_t age=now-((r->seen&b)?r->last[i]:r->since);
+ if(age>r->max_age_us)r->max_age_us=age;
+ if(age>RT_RX_TARGET_US&&!(r->missed&b)){inc(&r->deadline_misses);r->missed|=(uint8_t)b;}
+}
+void rt_rx_unified_init(RtRxUnified*r,uint32_t now){memset(r,0,sizeof *r);r->since=now;r->mode=RT_RX_MODE_SHARED;}
+bool rt_rx_unified_set_mode(RtRxUnified*r,RtRxMode mode,uint32_t now){
+ if(r->ais||mode<RT_RX_MODE_SHARED||mode>RT_RX_MODE_TMR)return false;
+ if(r->mode!=mode){r->mode=(uint8_t)mode;r->seen=r->missed=r->served=0;r->since=now;r->exclusive=true;}
+ return true;
+}
+void rt_rx_unified_observe(RtRxUnified*r,uint32_t now,uint8_t enabled,uint8_t valid,const uint32_t last[3],bool exclusive){
+ enabled&=7u;valid&=enabled;exclusive=exclusive||r->mode!=RT_RX_MODE_SHARED;
+ /* Record the last searching interval BEFORE entering speech/TX. Do not
+    charge the intentionally exclusive interval to other VRS. */
+ if(exclusive&&!r->exclusive&&r->mode==RT_RX_MODE_SHARED)for(unsigned i=0;i<3;i++)if(r->enabled&(1u<<i))measure(r,i,now);
+ if(r->enabled!=enabled||exclusive||r->exclusive){r->seen=r->missed=r->served=0;r->since=now;r->enabled=enabled;}
+ r->exclusive=exclusive;if(exclusive)return;
+ /* Invalidated voice history (e.g. channel change) must be reacquired. */
+ r->seen&=valid;r->served&=valid;
+ for(unsigned i=0;i<3;i++){
+  unsigned b=1u<<i;if(!(enabled&b))continue;
+  if((valid&b)&&reached(now,last[i])&&((r->seen&b)?(int32_t)(last[i]-r->last[i])>0:(uint32_t)(now-last[i])<=(uint32_t)(now-r->since))){
+   if(r->seen&b)measure(r,i,last[i]);
+   r->last[i]=last[i];r->seen|=(uint8_t)b;r->served|=(uint8_t)b;r->missed&=(uint8_t)~b;
+  }
+  measure(r,i,now);
+ }
+ /* Rebase the acquisition epoch while all enabled VRS are known; the
+    epoch is only needed to admit previously unseen observations. */
+ if(r->seen==r->enabled)r->since=now;
+}
+uint32_t rt_rx_unified_budget(const RtRxUnified*r,uint32_t now,uint32_t voice_reserve){
+ if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(r->enabled&&!r->served))return 0;
+ uint32_t free=RT_RX_MAX_AIS_US;
+ for(unsigned i=0;i<3;i++)if(r->enabled&(1u<<i)){
+  uint32_t age=now-r->last[i];
+  uint32_t v=age>=RT_RX_TARGET_US||voice_reserve>=RT_RX_TARGET_US-age?0:RT_RX_TARGET_US-voice_reserve-age;
+  if(v<free)free=v;
+ }
+ /* A target miss does not ban AIS for five seconds. Finish a fresh voice
+    sweep if tight, then grant at least one bounded acquisition. */
+ if(free<RT_RX_MIN_AIS_US)return r->served==r->enabled?RT_RX_MIN_AIS_US:0;
+ return free;
+}
+bool rt_rx_unified_start(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel){
+ if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(r->enabled&&!r->served)||channel>1||budget<RT_RX_MIN_AIS_US||budget>RT_RX_MAX_AIS_US)return false;
+ r->ais=true;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
+}
+RtRxCaptureGate rt_rx_unified_capture_gate(uint32_t now,uint32_t ready_at,uint32_t started,uint32_t slot_in_us,uint32_t error){
+ if(!reached(now,ready_at))return RT_RX_WAIT_RF;
+ if(!slot_in_us)return RT_RX_CAPTURE; /* unqualified: immediately after SETTLE */
+ uint32_t elapsed=now-started,earliest=slot_in_us>error?slot_in_us-error:0;
+ if(elapsed>earliest)return RT_RX_MISSED_SLOT;
+ if(earliest-elapsed>RT_RX_ALIGN_MARGIN_US)return RT_RX_WAIT_SLOT;
+ return RT_RX_CAPTURE;
+}
+void rt_rx_unified_captured(RtRxUnified*r,uint32_t now){
+ if(!r->ais)return;
+ uint32_t elapsed=now-r->started;
+ /* Update upward immediately; decay a prior cold/slow handover over
+    subsequent successful warm captures. Planner adds an independent guard. */
+ if(elapsed>r->ready_us)r->ready_us=elapsed;
+ else r->ready_us=(7u*r->ready_us+elapsed+7u)/8u;
+}
+/* Count exploration only after actual listening, not a failed/aborted tune. */
+void rt_rx_unified_visit(RtRxUnified*r,uint32_t now){if(r->ais){r->explored[r->channel]=now;r->explored_mask|=(uint8_t)(1u<<r->channel);}}
+void rt_rx_unified_finish(RtRxUnified*r,uint32_t now,uint32_t normal){
+ if(r->ais&&normal<=r->until-now)r->finish=now+normal;
+}
+bool rt_rx_unified_done(const RtRxUnified*r,uint32_t now,bool busy,bool accepted){return r->ais&&!busy&&(accepted||reached(now,r->finish));}
+bool rt_rx_unified_stop_due(const RtRxUnified*r,uint32_t now,bool urgent){return r->ais&&(urgent||reached(now,r->until));}
+void rt_rx_unified_end(RtRxUnified*r,bool urgent){if(r->ais){r->ais=false;r->served=0;if(urgent)inc(&r->preemptions);}}
+unsigned rt_rx_unified_explore(const RtRxUnified*r,uint32_t now){
+ unsigned mask=0;for(unsigned i=0;i<2;i++)if(!(r->explored_mask&(1u<<i))||now-r->explored[i]>=RT_RX_EXPLORE_US)mask|=1u<<i;return mask;
+}
+unsigned rt_rx_unified_oldest(const RtRxUnified*r,uint32_t now){
+ if(!(r->explored_mask&1u))return 0;
+ if(!(r->explored_mask&2u))return 1;
+ return now-r->explored[0]>=now-r->explored[1]?0u:1u;
+}

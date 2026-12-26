@@ -1,0 +1,50 @@
+name: AIS Pluto Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop, ui-preview, unified-rx]
+    paths:
+      - 'platforms/radtel-tr880g/ais_pluto*.py'
+      - 'platforms/radtel-tr880g/AIS-Pluto.cmd'
+      - '.github/workflows/rt880g-pluto.yml'
+permissions:
+  contents: read
+jobs:
+  ais-pluto-windows:
+    name: AIS Pluto Windows control panel
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Controller and native Tk window regression
+        run: python platforms/radtel-tr880g/ais_pluto_gui_test.py --window
+      - name: Real Windows libiio DLL import (no radio)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install numpy pyadi-iio pylibiio==0.25
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = Join-Path $env:RUNNER_TEMP 'libiio-windows.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'libiio-windows'
+          Invoke-WebRequest 'https://github.com/analogdevicesinc/libiio/releases/download/v0.26/Windows.zip' -OutFile $zip
+          Expand-Archive $zip $dir
+          $dll = Get-ChildItem $dir -Recurse -Filter libiio.dll | Where-Object { $_.DirectoryName -match 'Windows-VS-2022-x64' } | Select-Object -First 1
+          if (-not $dll) { throw 'Expected VS2022 x64 libiio.dll not found' }
+          $env:AIS_LIBIIO_DIR = $dll.DirectoryName
+          python -c "import sys; sys.path.insert(0, 'platforms/radtel-tr880g'); import ais_pluto; print(ais_pluto.import_adi().__name__)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIS-Pluto-Windows
+          path: |
+            platforms/radtel-tr880g/AIS-Pluto.cmd
+            platforms/radtel-tr880g/ais_pluto.py
+            platforms/radtel-tr880g/ais_pluto_gui.py
+            platforms/radtel-tr880g/ais_cal_read.py
+            platforms/radtel-tr880g/AIS-Cal-CRC.cmd
+            platforms/radtel-tr880g/ais_record_read.py
+            platforms/radtel-tr880g/AIS-Record-PA5.cmd
+            platforms/radtel-tr880g/AIS-PLUTO-BENCH-RU.md
+          if-no-files-found: error

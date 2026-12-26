@@ -1,0 +1,478 @@
+{
+  "schema": 2,
+  "board": "RT-880G revision unknown",
+  "source": {
+    "blob": "c0b43a3599bfde271420ee005abbb55812588759",
+    "version": "G V1.12"
+  },
+  "flash": {
+    "application_origin": "0x08002800",
+    "safe_span": null
+  },
+  "verified_on_board": false,
+  "allow_active_gpio": false,
+  "signals": {
+    "serial_data_out": {
+      "pin": "PA0",
+      "confidence": "instruction",
+      "role": "candidate"
+    },
+    "serial_clock": {
+      "pin": "PA1",
+      "confidence": "instruction",
+      "role": "candidate"
+    },
+    "serial_data_in": {
+      "pin": "PA2",
+      "confidence": "hypothesis"
+    },
+    "serial_select": {
+      "pin": "PF1",
+      "active_low": true,
+      "confidence": "instruction",
+      "device": null
+    },
+    "power_latch": null,
+    "pa_enable": null,
+    "rf_switch": {
+      "pin": "PF0",
+      "confidence": "A",
+      "high": "HF",
+      "low": "VU",
+      "note": "prototype mapping; no active switching yet"
+    },
+    "audio_mute": {
+      "pin": "PF8",
+      "confidence": "A",
+      "active_level": null,
+      "note": "polarity to cross-check"
+    },
+    "ptt": {
+      "pin": "PB6",
+      "active_low": true,
+      "pull": "up",
+      "confidence": "A",
+      "evidence": "stock GPIO init and PB6 reads; both prototype pin maps",
+      "board_verified": false
+    },
+    "keyboard": {
+      "confidence": "static scan and prototype algorithm match",
+      "scan": "0x0801EF1C",
+      "advance": "0x0801F01C",
+      "decode": "0x080126A4",
+      "inputs": [
+        "PC10",
+        "PC11",
+        "PC12",
+        "PD2"
+      ],
+      "outputs": [
+        "PB10",
+        "PB2",
+        "PB1",
+        "PB0"
+      ],
+      "active_low": true,
+      "board_verified": false,
+      "scan_mask_to_code": {
+        "1000": 10,
+        "2000": 11,
+        "4000": 12,
+        "8000": 13,
+        "0001": 1,
+        "0002": 4,
+        "0004": 7,
+        "0008": 14,
+        "0010": 2,
+        "0020": 5,
+        "0040": 8,
+        "0080": 0,
+        "0100": 3,
+        "0200": 6,
+        "0400": 9,
+        "0800": 15
+      },
+      "note": "Stock decoder and fagci matrix names agree; physical labels unverified on own board; special masks unresolved.",
+      "keys": [
+        {
+          "mask": "0001",
+          "code": 1,
+          "key": "1",
+          "output": "PB10",
+          "input": "PC10"
+        },
+        {
+          "mask": "0002",
+          "code": 4,
+          "key": "4",
+          "output": "PB10",
+          "input": "PC11"
+        },
+        {
+          "mask": "0004",
+          "code": 7,
+          "key": "7",
+          "output": "PB10",
+          "input": "PC12"
+        },
+        {
+          "mask": "0008",
+          "code": 14,
+          "key": "STAR",
+          "output": "PB10",
+          "input": "PD2"
+        },
+        {
+          "mask": "0010",
+          "code": 2,
+          "key": "2",
+          "output": "PB2",
+          "input": "PC10"
+        },
+        {
+          "mask": "0020",
+          "code": 5,
+          "key": "5",
+          "output": "PB2",
+          "input": "PC11"
+        },
+        {
+          "mask": "0040",
+          "code": 8,
+          "key": "8",
+          "output": "PB2",
+          "input": "PC12"
+        },
+        {
+          "mask": "0080",
+          "code": 0,
+          "key": "0",
+          "output": "PB2",
+          "input": "PD2"
+        },
+        {
+          "mask": "0100",
+          "code": 3,
+          "key": "3",
+          "output": "PB1",
+          "input": "PC10"
+        },
+        {
+          "mask": "0200",
+          "code": 6,
+          "key": "6",
+          "output": "PB1",
+          "input": "PC11"
+        },
+        {
+          "mask": "0400",
+          "code": 9,
+          "key": "9",
+          "output": "PB1",
+          "input": "PC12"
+        },
+        {
+          "mask": "0800",
+          "code": 15,
+          "key": "HASH",
+          "output": "PB1",
+          "input": "PD2"
+        },
+        {
+          "mask": "1000",
+          "code": 10,
+          "key": "MENU",
+          "output": "PB0",
+          "input": "PC10"
+        },
+        {
+          "mask": "2000",
+          "code": 11,
+          "key": "UP",
+          "output": "PB0",
+          "input": "PC11"
+        },
+        {
+          "mask": "4000",
+          "code": 12,
+          "key": "DOWN",
+          "output": "PB0",
+          "input": "PC12"
+        },
+        {
+          "mask": "8000",
+          "code": 13,
+          "key": "EXIT",
+          "output": "PB0",
+          "input": "PD2"
+        }
+      ],
+      "special_masks": {
+        "1111": 14,
+        "8888": 15
+      },
+      "none_code": 255
+    },
+    "tft": {
+      "peripheral": "SPI3",
+      "base": "0x40003C00",
+      "clock": "PB3",
+      "mosi": "PB5",
+      "cs": "PA15",
+      "dc": "PC13",
+      "reset": "PC14",
+      "controller_candidate": "ST7789",
+      "width": 240,
+      "height": 320,
+      "geometry_confidence": "portrait UI policy; stock address axes swapped by MADCTL MV; panel offsets unverified",
+      "confidence": "A",
+      "board_verified": false,
+      "orientation": "portrait",
+      "stock_address_window": {
+        "x": 320,
+        "y": 240,
+        "madctl": "0xA8"
+      },
+      "reset_sequence": [
+        "HIGH",
+        "LOW",
+        "HIGH"
+      ],
+      "reset_evidence": "0x08017436..0x08017462",
+      "cs_mode": "verify hardware NSS vs software CS before init"
+    },
+    "gps": {
+      "peripheral": "USART2",
+      "base": "0x40004400",
+      "parser": "0x080233A0",
+      "protocol": "NMEA RMC/GGA/TXT",
+      "rx_pin": "PA3",
+      "tx_pin": null,
+      "power_pin": "PB9",
+      "confidence": "B",
+      "board_verified": false,
+      "power_active_high": true,
+      "rx_af": 7,
+      "tx_note": "Optional, not routed or unconfirmed. RX-only diagnostics; do not send commands without physical verification.",
+      "tx_required": false
+    },
+    "nor": {
+      "peripheral_candidate": "SPI2",
+      "clock": "PB13",
+      "miso": "PB14",
+      "mosi": "PB15",
+      "confidence": "A",
+      "board_verified": false,
+      "peripheral": "SPI2",
+      "cs": "PB12",
+      "chip_candidate": "W25Q32",
+      "capacity_candidate": 4194304
+    },
+    "rf1": null,
+    "rf2": null,
+    "hf_receiver": {
+      "peripheral": "I2C1",
+      "base": "0x40005400",
+      "scl": "PC0",
+      "sda": "PC1",
+      "address_argument": "0x23",
+      "chip_candidate": "Si4732/Si47xx",
+      "confidence": "A",
+      "board_verified": false,
+      "address_7bit_candidate": 17
+    },
+    "additional_inputs": {
+      "PA10": {
+        "pull": "up",
+        "role": null
+      },
+      "PB4": {
+        "pull": "down",
+        "role": "modem selector candidate",
+        "confidence": "C"
+      }
+    },
+    "side_adc": {
+      "pin": "PC2",
+      "channel": 12,
+      "resolution_bits": 12,
+      "confidence": "A",
+      "ranges": [
+        {
+          "key": "SIDE2",
+          "min": 1300,
+          "max": 1999
+        },
+        {
+          "key": "SIDE1",
+          "min": 2000,
+          "max": 2849
+        },
+        {
+          "key": "ALARM",
+          "min": 2850,
+          "max": 3100
+        }
+      ],
+      "threshold_policy": "provisional nonoverlapping partition of fagci ranges; log raw ADC, learn actual idle and pressed distributions"
+    },
+    "battery_adc": {
+      "pin": "PA7",
+      "channel": 7,
+      "confidence": "A",
+      "divider_candidate": {
+        "upper_kohm": 300,
+        "lower_kohm": 47
+      },
+      "calibration_candidate": 2184
+    },
+    "cable_uart": {
+      "tx": "PA11",
+      "rx": "PA12",
+      "peripheral": "USART6",
+      "af": 8,
+      "confidence": "A",
+      "baud_candidate": 115200
+    },
+    "indicators": {
+      "lcd_backlight": {
+        "pin": "PA4",
+        "active_high": true,
+        "confidence": "B",
+        "note": "stock initial analog mode; later mode needs verification"
+      },
+      "key_backlight": {
+        "pin": "PA9",
+        "active_high": true,
+        "confidence": "A"
+      },
+      "green": {
+        "pin": "PA13",
+        "active_high": true,
+        "confidence": "B",
+        "note": "SWDIO conflict"
+      },
+      "red": {
+        "pin": "PA14",
+        "active_high": true,
+        "confidence": "B",
+        "note": "SWCLK conflict"
+      }
+    },
+    "controls": {
+      "hf_tx_power": {
+        "pin": "PC15",
+        "active_high": true,
+        "confidence": "A"
+      },
+      "tx29_50m_switch": {
+        "pin": "PB11",
+        "active_high": true,
+        "confidence": "A"
+      },
+      "rx_audio_select": {
+        "pin": "PC4",
+        "confidence": "B"
+      },
+      "si47_power": {
+        "pin": "PC5",
+        "confidence": "B",
+        "active_high": true
+      },
+      "mic_mux": {
+        "pin": "PC3",
+        "confidence": "B",
+        "note": "prototype descriptions differ; exact audio routing unresolved"
+      },
+      "rx_audio_analog": {
+        "pin": "PA5",
+        "confidence": "B",
+        "note": "ADC1_IN5/DAC2; fagci uses tone output"
+      },
+      "modem_selector": {
+        "pin": "PB4",
+        "confidence": "C"
+      },
+      "modem_audio_gate": {
+        "pin": "PB7",
+        "confidence": "B"
+      }
+    }
+  },
+  "gpio_init_file": "gpio-init.json",
+  "bk4819": {
+    "confidence": "A",
+    "board_verified": false,
+    "buses": {
+      "A": {
+        "scn": "PA8",
+        "scl": "PF6",
+        "sda": "PC9",
+        "read": "0x0801DADC",
+        "write": "0x0801DB1C",
+        "role": null,
+        "role_candidate": "primary"
+      },
+      "B": {
+        "scn": "PC7",
+        "scl": "PC8",
+        "sda": "PC6",
+        "read": "0x0801DB54",
+        "write": "0x0801DB90",
+        "role": null,
+        "role_candidate": "secondary"
+      }
+    },
+    "format": {
+      "command_bits": 8,
+      "data_bits": 16,
+      "msb_first": true,
+      "read_flag": 128
+    },
+    "active_driver_allowed": false
+  },
+  "stock_compare": {
+    "non_g_blob": "6ee519b438947f78885b7ae41f903ada6b951368",
+    "g_blob": "c0b43a3599bfde271420ee005abbb55812588759",
+    "bytes": 175384,
+    "differences": [
+      "0x0802AF3A",
+      "0x0802D479"
+    ]
+  },
+  "modem_candidate": {
+    "chip_family": "CMX867-compatible C-BUS",
+    "confidence": "C: C-BUS pin map agrees with Rust; silicon identity unresolved",
+    "pins": {
+      "clock": "PA1",
+      "command": "PA0",
+      "reply": "PA2",
+      "cs": "PF1"
+    },
+    "board_verified": false,
+    "active_driver_allowed": false
+  },
+  "prototype_sources": {
+    "YaziAranea/RT880-UV98-Rust-Firmware": "fae6f409ce8e24b45174a539117de2bc383a5c5d",
+    "fagci/rt880-fw": "1ad12daf838c6e57f9a829d47be1c066324e9fec"
+  },
+  "unresolved": [
+    "complete PA inhibit including BK4819 internal state and inherited bootloader state",
+    "PA10 role",
+    "PF8 mute polarity",
+    "PC3 audio routing",
+    "modem silicon identity and PB4/PB7 polarity",
+    "TFT orientation and CS mode",
+    "board revision and calibration",
+    "safe flash span and recovery"
+  ],
+  "power_policy": {
+    "main_power": "external/manual; no firmware power hold required by project",
+    "power_hold_required": false,
+    "board_circuit_verified": false
+  },
+  "optional_unknowns": [
+    "Main power circuit topology (no power hold required by project)",
+    "GPS TX physical connection and silicon identity (passive identification only until confirmed)"
+  ]
+}

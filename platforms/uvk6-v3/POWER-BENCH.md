@@ -1,0 +1,5 @@
+# V3 VHF PA bench experiment
+Measured on the same V3 at 145.625 MHz: Triple 2.2/5.2/5.8 W, F4HWN L5/MID/HIGH 0.9/3.0/6.4 W. At 156.300 MHz: Triple 4.1/7.1/8.6 W, F4HWN 1.2/5.6/10.0 W. At 300.050 MHz: Triple 0/0.1/0.1 W, F4HWN HIGH 0.2 W.
+Use factory PA table at 0x0100D0 unchanged. Reconstruct reference VHF bias anchors (L5*2/3, MID*3/4, HIGH+24 with saturation). Keep reference frequency interpolation for this experiment, then interpolate measured power against PA bias to target 1/3/6 W at 145.625 MHz and 1/3/10 W at 156.300 MHz; this is only an approximation and requires measurement. Outside the measured frequency interval use nearest reference curve within VHF only. Other bands retain old bias calculation, no increase. Do not edit factory calibration.
+Test into rated 50-ohm dummy load with short PTT. Stop on abnormal current, heating, reflected power or instability. Record all three levels and battery voltage; do not assume RF output equals target.
+UART unchanged: menu TM, legacy TDR4 at matching baud, 260 bytes, 20 frames/s nominal, CRC32; enable manually. No PA fields added to protocol. V1/V2 behavior unchanged.
