@@ -1,7 +1,55 @@
-#include "ais_smart.h"
+#include "ais_smart_exec.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+static void capacity_test(void){
+ static RtAisStore store;RtAisSmart s={.store=&store};
+ uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
+ for(unsigned i=0;i<RT_NAV_CAP;i++){
+  store.records[i].mmsi=100000000u+i;
+  for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)
+   rt_ais_smart_reserve(&s,store.records[i].mmsi,j&1u,100u+i*RT_AIS_TARGET_RES+j,3,0);
+ }
+ for(unsigned i=0;i<RT_NAV_CAP;i++){
+  unsigned occupied=0;for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)occupied+=store.records[i].reservations[j]!=0;
+  assert(occupied==RT_AIS_TARGET_RES);
+ }
+ for(unsigned i=0;i<RT_NAV_CAP;i++){
+  unsigned slot=2350u+i*RT_AIS_TARGET_RES;
+  rt_ais_smart_project(&s,slot,owner);
+  for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)assert(owner[j&1u][j]==i+1u);
+ }
+ puts("PASS 48 individual targets x 6 distinct reservations (288)");
+}
+static void lease_test(void){
+ static RtTmrAis a;static RtTimeSync ts;
+ rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ rt_time_update(&ts,60000000u);ts.phase_last=ts.raw;ts.phase3=0;ts.hits=8;
+ ts.locked=ts.phase_rate=true;ts.uncertainty_ppm=250;
+ a.smart.phase_epoch=ts.epoch;
+ unsigned current=(unsigned)rt_ais_smart_slot(&a.smart,ts.mono,NULL);
+ a.store.records[0].mmsi=1234567;
+ a.store.records[0].fix=(RtFix){.valid=true,.ms=59000};
+ a.store.records[1].mmsi=7654321;
+ a.store.records[1].fix=(RtFix){.valid=true,.ms=30000};
+ rt_ais_smart_reserve(&a.smart,1234567,0,current-10,0,11);
+ rt_ais_smart_reserve(&a.smart,7654321,1,current-10,0,11);
+ RtAisLease lease;
+ assert(rt_ais_smart_lease(&a,60000,60000000,170000,14000,25000,0,0,&lease));
+ assert(lease.predicted&&lease.channel==1&&lease.slot==current+1u);
+ assert(lease.normal_us<=lease.hard_us&&lease.hard_us<=170000u);
+ /* No reserve on either band: use the spare window but not beyond budget. */
+ memset(a.store.records,0,sizeof a.store.records);
+ assert(rt_ais_smart_lease(&a,60000,60000000,170000,14000,25000,0,0,&lease));
+ assert(!lease.predicted&&lease.continuous&&lease.normal_us<=170000u);
+ assert(!rt_ais_smart_lease(&a,60000,60000000,60000,14000,25000,0,0,&lease));
+ /* A forecast just beyond the next voice quantum must not be sacrificed. */
+ a.store.records[0].mmsi=1234567;
+ rt_ais_smart_reserve(&a.smart,1234567,0,current-10,0,12);
+ assert(!rt_ais_smart_lease(&a,60000,60000000,170000,14000,25000,0,0,&lease));
+ puts("PASS individual lease freshness, whole-slot discovery and bounded voice protection");
+}
 int main(void){
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
@@ -26,4 +74,5 @@ int main(void){
  rt_ais_smart_project(&s,7016,owner);assert(!owner[0][0]);
  rt_ais_smart_reset(&s);assert(s.store==&store&&!s.cursor_valid);
  puts("PASS individual SOTDMA occurrences, expiry, new slot, record eviction and reset");
+ capacity_test();lease_test();
 }

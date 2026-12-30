@@ -145,11 +145,13 @@ void rt_ais_smart_reserve(RtAisSmart*s,uint32_t m,unsigned q,uint32_t slot,unsig
  unsigned d=next-s->cursor;
  if(d>=4500u)return;
  uint16_t val=(uint16_t)((next%2250u)|(q?RF_CHANNEL:0u)|(n<<12)|(d>=2250u?RF_DEFER:0u));
- unsigned origin=s->cursor%2250u,idx=0;
+ unsigned origin=s->cursor%2250u,idx=0,empty=RT_AIS_TARGET_RES;
  for(unsigned i=0;i<RT_AIS_TARGET_RES;i++){
-  if(!r[i]||(r[i]&(RF_SLOT|RF_CHANNEL))==(val&(RF_SLOT|RF_CHANNEL))){idx=i;goto save;}
+  if(!r[i]){if(empty==RT_AIS_TARGET_RES)empty=i;continue;}
+  if((r[i]&(RF_SLOT|RF_CHANNEL))==(val&(RF_SLOT|RF_CHANNEL))){idx=i;goto save;}
   if(distance(r[i],origin)>distance(r[idx],origin))idx=i;
  }
+ if(empty<RT_AIS_TARGET_RES){idx=empty;goto save;}
  /* Fast ships may have >6 reservations: preserve the nearer appointments. */
  if(distance(r[idx],origin)<=d)return;
 save:r[idx]=val;s->generation++;
