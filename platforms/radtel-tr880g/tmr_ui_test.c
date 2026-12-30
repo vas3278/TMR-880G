@@ -385,7 +385,7 @@ int main(int argc,char **argv){
  memcpy(before,pixels,sizeof pixels);
  uint32_t voltage_bytes=q.bytes,voltage_strips=q.strips;
  u.battery_dv=81;transition(&u,&v);
- assert(q.bytes==voltage_bytes+1920u&&q.strips==voltage_strips+1u&&seen(132,0,"8.1V"));
+ assert(q.bytes==voltage_bytes+1920u&&q.strips==voltage_strips+(16u+lcdq_strip_rows(60u)-1u)/lcdq_strip_rows(60u)&&seen(132,0,"8.1V"));
  for(unsigned y=0;y<304;y++)for(unsigned x=0;x<224;x++)
   if(y>=16u||x<132u||x>=192u)assert(B(y,x)==P(y,x));
  case_name="STATUS-BATTERY-VOLTAGE";snapshot();case_name=0;
