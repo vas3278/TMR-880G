@@ -1022,8 +1022,9 @@ static void status_count(char *b,size_t n,uint64_t v){
  else snprintf(b,n,"%uG",(unsigned)(v/1000000000u));
 }
 static void status_signed(char*b,size_t n,int32_t value){
- char mag[12];status_count(mag,sizeof mag,(uint32_t)(value<0?-(int64_t)value:value));
- snprintf(b,n,"%s%s",value<0?"-":"",mag);
+ if(!n)return;
+ if(value<0){if(n==1){*b=0;return;}*b++='-';--n;}
+ status_count(b,n,(uint32_t)(value<0?-(int64_t)value:value));
 }
 static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
  if(u->scene!=16){int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
