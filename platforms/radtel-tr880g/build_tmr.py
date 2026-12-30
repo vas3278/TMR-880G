@@ -23,16 +23,17 @@ sources += [diag/(n+".c") for n in ("diag_core","diag_events","diag_stream","bsp
 sources += [src/(n+".c") for n in ("tmr_target","tmr_store","tmr_radio","tmr_ui","tmr_telemetry","tmr_tx","tmr_ais_live","air_record","ais_fast","ais_mlse","ais_mlse_packet","ais_preamble","ais_preamble_block","ais_payload_stream","ais_dma_stream","time_sync","ais_smart","ais_smart_exec","rx_unified","ais_dp","ais_plan_exec","ais_scheduler","ais_decode","ais_model","navigation","survival")]
 sources += [root/"dcs.c"]
 objs=[]
-# LTO only for user-facing, storage-format and geographic/diagnostic code.
-# RF/ADC, dispatcher, target, TX state machine, and PHY retain their exact flags.
+# LTO for user-facing, storage/geographic/diagnostic code and AIS planning.
+# RF/ADC, target, TX state machine and PHY retain their exact flags.
 size_lto={"tmr_ui","navigation","controls","survival","ais_model","ais_decode",
           "triple","plans","storage","display","telemetry","tmr_telemetry",
-          "tmr_store","diag_core","diag_events","diag_stream","air_record","bsp_gps","bsp_nor_id"}
+          "tmr_store","diag_core","diag_events","diag_stream","air_record","bsp_gps","bsp_nor_id",
+          "rx_unified","ais_smart","ais_smart_exec","ais_plan_exec","ais_dp","ais_scheduler"}
 for i,s in enumerate(sources):
     o=out/(str(i)+"-"+s.stem+".o")
     # Speed over size for the bounded AIS computation; leave other modules -Os.
     speed=["-O3"] if s.stem in ("ais_mlse","ais_mlse_packet","ais_preamble","ais_fast","ais_preamble_block","ais_payload_stream","ais_dma_stream") else []
-    # UI/Nav/control code is size-optimized; keep all RF, ADC and DSP flags as before.
+    # UI/Nav/control/planning code is size-optimized; keep RF, ADC and DSP flags.
     if s.stem in size_lto:
         speed=["-Oz","-flto"]
     speed+=["-fstack-usage"]

@@ -41,7 +41,7 @@ enum { UI_ALL=12,UI_LEFT,UI_HEAD,UI_DBM,UI_FREQ,UI_META,UI_MENU_LEFT,UI_MENU_VAL
 #define RSSI_ALL_W 24u /* four 4px columns, 1px gaps, frame */
 _Static_assert(CONTENT_Y+3u*CARD_H==AIS_Y && MENU_Y+MENU_ROWS*MENU_H==RT_UI_MENU_FOOT_Y,"fixed footer geometry");
 _Static_assert(RT_UI_W+2u*RT_UI_INSET==LCDQ_W && RT_UI_H+2u*RT_UI_INSET==LCDQ_H,"physical safe-area geometry");
-_Static_assert(STATUS_ROW_H<=LCDQ_ROWS && 60u*STATUS_ROW_H*2u<=LCDQ_BYTES,"independent TX, battery and voltage fit one DMA stripe");
+_Static_assert(STATUS_ROW_H<=LCDQ_ROWS && 36u*STATUS_ROW_H*2u<=LCDQ_BYTES,"independent TX and battery fit one DMA stripe");
 _Static_assert(RSSI_H<=LCDQ_ROWS && RSSI_ALL_W*RSSI_H*2u<=LCDQ_BYTES,"RSSI must fit one DMA stripe");
 
 typedef struct {
