@@ -2,15 +2,39 @@
 #include <string.h>
 static void inc(uint32_t *p){if(*p!=UINT32_MAX)++*p;}
 static bool reached(uint32_t now,uint32_t t){return (int32_t)(now-t)>=0;}
+static void stats_reset(RtRxUnified*r,uint32_t now){
+ memset(r->stat_sum_ms,0,sizeof r->stat_sum_ms);
+ memset(r->stat_max_ms,0,sizeof r->stat_max_ms);
+ memset(r->stat_count,0,sizeof r->stat_count);
+ r->stat_index=0;r->stat_at=now;
+}
+static void stats_roll(RtRxUnified*r,uint32_t now){
+ uint32_t steps=(now-r->stat_at)/RT_RX_STATS_BIN_US;
+ if(!steps)return;
+ uint32_t at=r->stat_at+steps*RT_RX_STATS_BIN_US;
+ if(steps>=RT_RX_STATS_BINS){stats_reset(r,at);return;}
+ while(steps--){
+  unsigned i=(r->stat_index+1u)%RT_RX_STATS_BINS;r->stat_index=(uint8_t)i;
+  r->stat_sum_ms[i]=r->stat_max_ms[i]=r->stat_count[i]=0;
+ }
+ r->stat_at=at;
+}
+static void stats_sample(RtRxUnified*r,uint32_t age){
+ unsigned i=r->stat_index;uint32_t ms=age/1000u+(age%1000u>=500u);
+ if(ms>r->stat_max_ms[i])r->stat_max_ms[i]=ms;
+ if(r->stat_count[i]!=UINT16_MAX&&UINT32_MAX-r->stat_sum_ms[i]>=ms){
+  r->stat_sum_ms[i]+=ms;++r->stat_count[i];
+ }
+}
 static void measure(RtRxUnified*r,unsigned i,uint32_t now){
  unsigned b=1u<<i;uint32_t age=now-((r->seen&b)?r->last[i]:r->since);
  if(age>r->max_age_us)r->max_age_us=age;
  if(age>RT_RX_TARGET_US&&!(r->missed&b)){inc(&r->deadline_misses);r->missed|=(uint8_t)b;}
 }
-void rt_rx_unified_init(RtRxUnified*r,uint32_t now){memset(r,0,sizeof *r);r->since=now;r->mode=RT_RX_MODE_SHARED;}
+void rt_rx_unified_init(RtRxUnified*r,uint32_t now){memset(r,0,sizeof *r);r->since=r->stat_at=now;r->mode=RT_RX_MODE_SHARED;}
 bool rt_rx_unified_set_mode(RtRxUnified*r,RtRxMode mode,uint32_t now){
  if(r->ais||mode<RT_RX_MODE_SHARED||mode>RT_RX_MODE_TMR)return false;
- if(r->mode!=mode){r->mode=(uint8_t)mode;r->seen=r->missed=r->served=0;r->since=now;r->exclusive=true;}
+ if(r->mode!=mode){r->mode=(uint8_t)mode;r->seen=r->missed=r->served=0;r->since=now;r->exclusive=true;stats_reset(r,now);}
  return true;
 }
 void rt_rx_unified_observe(RtRxUnified*r,uint32_t now,uint8_t enabled,uint8_t valid,const uint32_t last[3],bool exclusive){
@@ -18,6 +42,7 @@ void rt_rx_unified_observe(RtRxUnified*r,uint32_t now,uint8_t enabled,uint8_t va
  /* Record the last searching interval BEFORE entering speech/TX. Do not
     charge the intentionally exclusive interval to other VRS. */
  if(exclusive&&!r->exclusive&&r->mode==RT_RX_MODE_SHARED)for(unsigned i=0;i<3;i++)if(r->enabled&(1u<<i))measure(r,i,now);
+ if(r->enabled!=enabled)stats_reset(r,now);else stats_roll(r,now);
  if(r->enabled!=enabled||exclusive||r->exclusive){r->seen=r->missed=r->served=0;r->since=now;r->enabled=enabled;}
  r->exclusive=exclusive;if(exclusive)return;
  /* Invalidated voice history (e.g. channel change) must be reacquired. */
@@ -25,7 +50,7 @@ void rt_rx_unified_observe(RtRxUnified*r,uint32_t now,uint8_t enabled,uint8_t va
  for(unsigned i=0;i<3;i++){
   unsigned b=1u<<i;if(!(enabled&b))continue;
   if((valid&b)&&reached(now,last[i])&&((r->seen&b)?(int32_t)(last[i]-r->last[i])>0:(uint32_t)(now-last[i])<=(uint32_t)(now-r->since))){
-   if(r->seen&b)measure(r,i,last[i]);
+   if(r->seen&b){measure(r,i,last[i]);stats_sample(r,last[i]-r->last[i]);}
    r->last[i]=last[i];r->seen|=(uint8_t)b;r->served|=(uint8_t)b;r->missed&=(uint8_t)~b;
   }
   measure(r,i,now);

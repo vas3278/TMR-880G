@@ -12,6 +12,8 @@
 #define RT_RX_MAX_AIS_US 180000u /* side PTT must get another ADC visit */
 #define RT_RX_EXPLORE_US 1000000u
 #define RT_RX_RESTORE_US 8000u /* reserve inside 180 ms total RF/ADC cap; verify on hardware */
+#define RT_RX_STATS_BINS 12u
+#define RT_RX_STATS_BIN_US 5000000u
 #define RT_RX_ALIGN_MARGIN_US 500u /* cooperative launch allowance */
 
 typedef enum {RT_RX_MODE_SHARED=1,RT_RX_MODE_AIS=2,RT_RX_MODE_TMR=3} RtRxMode;
@@ -19,9 +21,22 @@ typedef struct {
  uint32_t last[3],since,until,finish,explored[2],started,voice_visit_us,ready_us;
  uint32_t grants,deadline_misses,preemptions,max_age_us;
  uint32_t pred_ok,pred_empty,pred_abort,soft_grants,cool_decisions;
+ /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
+ uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];
+ uint16_t stat_count[RT_RX_STATS_BINS];
+ uint8_t stat_index;
  uint8_t enabled,seen,missed,served,explored_mask,mode,channel;
  bool ais,exclusive;
 } RtRxUnified;
+static inline bool rt_rx_unified_stats(const RtRxUnified*r,uint32_t*avg,uint32_t*max){
+ uint64_t sum=0;uint32_t count=0;*avg=*max=0;
+ for(unsigned i=0;i<RT_RX_STATS_BINS;i++){
+  sum+=r->stat_sum_ms[i];count+=r->stat_count[i];
+  if(r->stat_max_ms[i]>*max)*max=r->stat_max_ms[i];
+ }
+ if(!count)return false;
+ *avg=(uint32_t)((sum+count/2u)/count);return true;
+}
 static inline void rt_rx_count(uint32_t*p){if(*p!=UINT32_MAX)++*p;}
 /* Only measured appointments; an unobserved slot is not a failed prediction. */
 static inline void rt_rx_prediction(RtRxUnified*r,bool hit,bool observed){

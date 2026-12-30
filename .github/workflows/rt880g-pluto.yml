@@ -2,7 +2,7 @@ name: AIS Pluto Windows
 on:
   workflow_dispatch:
   push:
-    branches: [develop, ui-preview, unified-rx]
+    branches: [main]
     paths:
       - 'platforms/radtel-tr880g/ais_pluto*.py'
       - 'platforms/radtel-tr880g/AIS-Pluto.cmd'

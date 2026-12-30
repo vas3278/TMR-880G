@@ -140,4 +140,30 @@ static void prediction_stats(void){
  r.pred_abort=UINT32_MAX;rt_rx_prediction(&r,false,false);assert(r.pred_abort==UINT32_MAX);
  puts("PASS measured, empty, aborted SMART slots; counters survive mode changes");
 }
-int main(void){prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+static void rolling_stats(void){
+ RtRxUnified r;uint32_t t=UINT32_MAX-2000000u,last[3]={t,t,t},avg,max;
+ rt_rx_unified_init(&r,t);rt_rx_unified_observe(&r,t,7,7,last,false);
+ assert(!rt_rx_unified_stats(&r,&avg,&max));
+ for(unsigned i=0;i<3;i++){t+=100000;last[i]=t;rt_rx_unified_observe(&r,t,7,7,last,false);}
+ assert(rt_rx_unified_stats(&r,&avg,&max)&&avg==200&&max==300&&!r.deadline_misses);
+ t+=1000;rt_rx_unified_observe(&r,t,1,1,last,false);
+ assert(!rt_rx_unified_stats(&r,&avg,&max));
+ for(unsigned i=0;i<2;i++){t+=25000;last[0]=t;rt_rx_unified_observe(&r,t,1,1,last,false);}
+ assert(rt_rx_unified_stats(&r,&avg,&max)&&avg==25&&max==25);
+ t+=310000;last[0]=t;rt_rx_unified_observe(&r,t,1,1,last,false);
+ assert(rt_rx_unified_stats(&r,&avg,&max)&&avg==168&&max==310&&r.deadline_misses==1);
+ for(unsigned i=0;i<2400;i++){t+=25000;last[0]=t;rt_rx_unified_observe(&r,t,1,1,last,false);}
+ assert(rt_rx_unified_stats(&r,&avg,&max)&&avg==25&&max==25&&r.deadline_misses==1);
+ rt_rx_unified_observe(&r,t,1,1,last,true);
+ t+=60000000;rt_rx_unified_observe(&r,t,1,1,last,true);
+ assert(!rt_rx_unified_stats(&r,&avg,&max)&&r.deadline_misses==1);
+ ++t;rt_rx_unified_observe(&r,t,1,1,last,false);
+ t+=25000;last[0]=t;rt_rx_unified_observe(&r,t,1,1,last,false);
+ assert(!rt_rx_unified_stats(&r,&avg,&max));
+ t+=25000;last[0]=t;rt_rx_unified_observe(&r,t,1,1,last,false);
+ assert(rt_rx_unified_stats(&r,&avg,&max)&&avg==25&&max==25);
+ assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,t));
+ assert(!rt_rx_unified_stats(&r,&avg,&max)&&r.deadline_misses==1);
+ puts("PASS rolling VRS gaps, expiry, wrap, VRS/mode reset, exclusive exclusion");
+}
+int main(void){rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}

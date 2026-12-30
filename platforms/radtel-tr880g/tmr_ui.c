@@ -1057,8 +1057,8 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
   else if(page==1){
    static const char *const en[]={"RADIO RX","RADIO TX","AIS A","AIS B","SWITCH","IDLE"},*const ru[]={"РАДИО RX","РАДИО TX","AIS A","AIS B","ПЕРЕСТР.","ПРОСТОЙ"};
    if(i<=RT_STATUS_N){m.kind=UI_STATUS_BAR;m.cursor=(uint8_t)(i-1);m.strength=pc[i-1];copy(m.line1,lang(v,en[i-1],ru[i-1]));if(duration)snprintf(m.line2,sizeof m.line2,"%u%%",pc[i-1]);else copy(m.line2,"--");}
-   else{copy(m.line1,"ms/>300");if(u->rx_shared&&u->rx_shared->mode==RT_RX_MODE_SHARED&&u->rx_shared->enabled)
-     {char x[12],y[12];status_count(x,sizeof x,u->rx_shared->max_age_us/1000u);status_count(y,sizeof y,u->rx_shared->deadline_misses);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}else copy(m.line2,"--");}
+   else{copy(m.line1,"AVG/MAX");uint32_t avg,max;if(u->rx_shared&&u->rx_shared->mode==RT_RX_MODE_SHARED&&u->rx_shared->enabled&&rt_rx_unified_stats(u->rx_shared,&avg,&max))
+     {char x[12],y[12];status_count(x,sizeof x,avg);status_count(y,sizeof y,max);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}else copy(m.line2,"--");}
   }else if(page==2){
    uint64_t fast=a?a->fast_ok:0,rescue=a?a->fast_rescued:0,ok=fast+rescue;
    switch(i){
@@ -1093,12 +1093,12 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
   }
   if(page==6&&i){
    const uint32_t values[]={u->gps_cap_max_us,u->gps_parse_max_us,u->gps_fifo_peak,u->gps_uart_errors,u->settle_max_us,u->switch_max_us};
-   static const char *const labels[]={"GPS CAP","GPS PARSE","GPS FIFO","GPS ERR","SETTLE","SWITCH","ms/>300"};
+   static const char *const labels[]={"GPS CAP","GPS PARSE","GPS FIFO","GPS ERR","SETTLE","SWITCH","MAX/>300"};
    copy(m.line1,labels[i-1]);
    if(i==3)snprintf(m.line2,sizeof m.line2,"%u/24",u->gps_fifo_peak);
    else if(i==4)status_count(m.line2,sizeof m.line2,values[i-1]);
    else if(i==7){if(u->rx_shared&&u->rx_shared->mode==RT_RX_MODE_SHARED&&u->rx_shared->enabled){
-     char x[12],y[12];status_count(x,sizeof x,u->rx_shared->max_age_us/1000u);status_count(y,sizeof y,u->rx_shared->deadline_misses);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);
+     char x[12],y[12];uint32_t avg,max;if(rt_rx_unified_stats(u->rx_shared,&avg,&max))status_count(x,sizeof x,max);else snprintf(x,sizeof x,"--");status_count(y,sizeof y,u->rx_shared->deadline_misses);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);
     }else copy(m.line2,"--");}
    else if(u->timing_valid&&values[i-1]){if(values[i-1]<10000000u)snprintf(m.line2,sizeof m.line2,"%lu us",(unsigned long)values[i-1]);else snprintf(m.line2,sizeof m.line2,"%lu ms",(unsigned long)(values[i-1]/1000u));}
    else copy(m.line2,"--");

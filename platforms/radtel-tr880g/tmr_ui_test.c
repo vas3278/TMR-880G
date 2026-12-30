@@ -529,7 +529,7 @@ int main(int argc,char **argv){
  v.channel_list=v.channel_delete=false;v.menu=v.submenu=0;transition(&u,&v);
  v.diagnostic=false;transition(&u,&v);
 #ifdef RT_AIS_UNIFIED
- static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
+ static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.stat_sum_ms={300},.stat_max_ms={184},.stat_count={2},.deadline_misses=2,.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
  rt_status_mark(&info,0,RT_STATUS_RX);rt_status_mark(&info,420000,RT_STATUS_TX);
  rt_status_mark(&info,450000,RT_STATUS_A);rt_status_mark(&info,700000,RT_STATUS_B);
  rt_status_mark(&info,940000,RT_STATUS_SWITCH);rt_status_mark(&info,1000000,RT_STATUS_IDLE);
@@ -554,12 +554,12 @@ int main(int argc,char **argv){
    unsigned n=0;for(const unsigned char *p=(const unsigned char*)t->text;*p;p++)if((*p&0xc0)!=0x80)n++;
    assert(t->x==4u? n<=9u : n<=10u&&t->x+n*11u==221u);
   }
-  if(pg==1)assert(occurrences("42%")==1&&occurrences("184/0")==1);
+  if(pg==1)assert(occurrences("42%")==1&&occurrences("150/184")==1);
   if(pg==2)assert(occurrences("94%/100")==1&&occurrences("59/41")==1);
   if(pg==3)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1);
   if(pg==4)assert(occurrences("7.6 V")==2);
   if(pg==5)assert(occurrences("75%")==1&&occurrences("CRC OK")==1);
-  if(pg==6)assert(occurrences("35 us")==1&&occurrences("210 us")==1&&occurrences("15/24")==1&&occurrences("10250 us")==1);
+  if(pg==6)assert(occurrences("35 us")==1&&occurrences("210 us")==1&&occurrences("15/24")==1&&occurrences("10250 us")==1&&occurrences("184/2")==1);
   char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
   cases++;
  }

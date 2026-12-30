@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [develop, ui-preview, unified-rx, ais-integrated-block4]
+    branches: [main]
     paths:
       - 'platforms/radtel-tr880g/**'
       - 'triple/**'
