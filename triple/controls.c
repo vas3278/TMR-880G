@@ -86,7 +86,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
    if(k==KEXIT&&!longpress){c->menu=0;c->submenu=0;c->menu_edit=false;}
    else if(k==KM&&!longpress){if(!c->submenu){c->submenu=1;c->menu_value=0;}else if(c->submenu==1)c->menu_value=!c->menu_value;}
    else if(k==KUP||k==KDOWN){int d=k==KUP?-1:1;
-    if(c->submenu)c->submenu=(uint8_t)((c->submenu-1u+6u+d)%6u+1u);
+    if(c->submenu)c->submenu=(uint8_t)((c->submenu-1u+7u+d)%7u+1u);
     else c->menu=tr_menu_move(c->menu,d,0);}
    return EV_NONE;
   }

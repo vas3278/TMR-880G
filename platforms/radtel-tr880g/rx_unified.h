@@ -24,7 +24,11 @@ typedef struct {
  /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
  uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];
  uint16_t stat_count[RT_RX_STATS_BINS];
- uint8_t stat_index;
+ /* A full round needs a new valid visit to every enabled VRS and AIS A/B. */
+ uint32_t scan_at,scan_sum_ms[RT_RX_STATS_BINS],scan_max_ms[RT_RX_STATS_BINS];
+ uint16_t scan_count[RT_RX_STATS_BINS];
+ uint8_t scan_seen,stat_index;
+ bool scan_active;
  uint8_t enabled,seen,missed,served,explored_mask,mode,channel;
  bool ais,exclusive;
 } RtRxUnified;
@@ -36,6 +40,15 @@ static inline bool rt_rx_unified_stats(const RtRxUnified*r,uint32_t*avg,uint32_t
  }
  if(!count)return false;
  *avg=(uint32_t)((sum+count/2u)/count);return true;
+}
+static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg,uint32_t*max){
+ uint64_t sum=0;uint32_t count=0;*avg=*max=0;
+ for(unsigned i=0;i<RT_RX_STATS_BINS;i++){
+  sum+=r->scan_sum_ms[i];count+=r->scan_count[i];
+  if(r->scan_max_ms[i]>*max)*max=r->scan_max_ms[i];
+ }
+ if(count)*avg=(uint32_t)((sum+count/2u)/count);
+ return count;
 }
 static inline void rt_rx_count(uint32_t*p){if(*p!=UINT32_MAX)++*p;}
 /* Only measured appointments; an unobserved slot is not a failed prediction. */
