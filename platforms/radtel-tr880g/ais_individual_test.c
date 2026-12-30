@@ -53,7 +53,7 @@ static void lease_test(void){
 static void discovery_batch(void){
  static RtTmrAis a;rt_tmr_ais_enter(&a);a.settings.rx_mode=TR_AIS_RX_SMART;
  RtAisLease lease;assert(rt_ais_smart_lease_with_restore(&a,1000,1000000,172000,18000,26000,13000,3,0,&lease));
- assert(lease.continuous&&!lease.predicted&&lease.normal_us>=107333u&&lease.hard_us<=167000u);
+ assert(lease.continuous&&!lease.predicted&&lease.normal_us==160667u&&lease.hard_us<=167000u);
  assert(rt_ais_smart_lease_with_restore(&a,1000,1000000,60000,18000,26000,13000,3,0,&lease));
  assert(!lease.continuous&&lease.normal_us==60000u&&lease.hard_us==60000u);
 }

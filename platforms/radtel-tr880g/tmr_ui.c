@@ -1148,7 +1148,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    }
   }
   if(page==9&&i&&i<=7){
-   static const char *const labels[]={"ACQ","PPM/UNC","ERR/RES","AGE S","HITS/MISS","GPS RATE","LOCK"};
+   static const char *const labels[]={"ACQ","PPM/UNC","ERR/RES","AGE S","HITS/MISS","GPS PPM","LOCK"};
    const RtTimeSync*ts=a?a->smart.time:0;copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(ts){
     if(i==1)snprintf(m.line2,sizeof m.line2,"%u/6",ts->phase_rate?6u:(unsigned)ts->acquire_count);
@@ -1156,7 +1156,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
     else if(i==3){char x[12]="--",y[12]="--";uint32_t e=rt_time_error(ts);if(ts->phase_rate&&e!=UINT32_MAX)status_count(x,sizeof x,e);if(ts->residual_valid)status_signed(y,sizeof y,ts->residual_us);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
     else if(i==4&&ts->hits&&ts->raw>=ts->phase_last)status_count(m.line2,sizeof m.line2,(ts->raw-ts->phase_last)/1000000u);
     else if(i==5)snprintf(m.line2,sizeof m.line2,"%u/%u",(unsigned)ts->hits,(unsigned)ts->misses);
-    else if(i==6)copy(m.line2,ts->gps_rate?"OK":"--");
+    else if(i==6){if(ts->gps_rate){char x[12],y[12];status_signed(x,sizeof x,ts->gps_ppm);status_count(y,sizeof y,ts->gps_uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}else copy(m.line2,"--");}
     else if(i==7)copy(m.line2,rt_time_qualified(ts)?"OK":ts->locked?"HOLD":"ACQ");
    }
   }

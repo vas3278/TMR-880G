@@ -28,6 +28,7 @@ int bsp_rf_ais_begin(bsp_rf *,bsp_rf_ais_state *);
 #define BSP_RF_AIS_BW_WIDE 0x7e28u
 int bsp_rf_ais_config(bsp_rf *,const bsp_rf_ais_state *,unsigned profile,bool wide);
 /* 0/6/12/18/24 dB additional discriminator output gain; ALC disabled. */
+int bsp_rf_ais_config_gain(bsp_rf *,const bsp_rf_ais_state *,unsigned profile,bool wide,unsigned db);
 int bsp_rf_ais_gain(bsp_rf *,const bsp_rf_ais_state *,unsigned db);
 int bsp_rf_ais_end(bsp_rf *,bsp_rf_ais_state *);
 #include "../../../triple/air_settings.h"

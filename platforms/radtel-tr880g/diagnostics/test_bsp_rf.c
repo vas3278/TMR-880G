@@ -49,6 +49,10 @@ int main(void){fixture f={0};bsp_mmio m={&f,rd,wr};bsp_rf r;assert(bsp_rf_prepar
   assert(f.regs[0x36]==0x007f&&!(f.g[2][5]&0x8030)&&!(f.g[1][5]&0x800));
  }
  assert(bsp_rf_ais_gain(&r,&saved,7)<0);
+ f.regs[0x30]=0xbff1;assert(bsp_rf_ais_config_gain(&r,&saved,2,true,7)<0&&f.regs[0x30]==0xbff1);
+ unsigned before=f.delays;assert(!bsp_rf_ais_config_gain(&r,&saved,2,true,18));unsigned combined=f.delays-before;
+ f.regs[0x30]=0xbff1;before=f.delays;assert(!bsp_rf_ais_config(&r,&saved,2,true)&&!bsp_rf_ais_gain(&r,&saved,18));assert(f.delays-before>combined);
+ f.regs[0x30]=0xbff1;f.ignore_reg=0x48;assert(bsp_rf_ais_config_gain(&r,&saved,2,true,12)<0);f.ignore_reg=0;
  for(unsigned db=0;db<=24;db+=6){
   assert(!bsp_rf_ais_gain(&r,&saved,db));
   assert(f.regs[0x48]==0xb0a8u+32u*db&&f.regs[0x4b]==0x7120);

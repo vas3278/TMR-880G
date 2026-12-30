@@ -696,8 +696,7 @@ static bool ais_tune(void *ctx,uint32_t hz){
  rt_tmr_radio_off(&radio);
  #endif
  #ifdef RT_AIS_LIVE
- if(radio.fault||!rx.tune(rx.ctx,hz,TR_FMW)||bsp_rf_ais_config(&rf_bus,&ais_rf,RT_AIS_DISC,true)||
-    bsp_rf_ais_gain(&rf_bus,&ais_rf,6u*ais.settings.gain))return false;
+ if(radio.fault||!rx.tune(rx.ctx,hz,TR_FMW)||bsp_rf_ais_config_gain(&rf_bus,&ais_rf,RT_AIS_DISC,true,6u*ais.settings.gain))return false;
  radio.muted=true;
  #ifdef RT_AIS_UNIFIED
  ais_settle_at=update_time();ais_rf_ready_at=ais_settle_at+1000u*gTriple.settle_ms;

@@ -75,21 +75,39 @@ static void adaptive(void){
  /* A contradictory timestamp may not leave old confidence qualified. */
  k+=450u;uint64_t bad=stamp(k,3000);
  rt_time_update(&s,(uint32_t)(bad+18000));assert(!rt_time_phase(&s,bad));
- assert(!rt_time_qualified(&s)&&s.misses==1&&s.uncertainty_ppm>=250&&s.residual_valid);
+ assert(!rt_time_qualified(&s)&&s.misses==1&&s.phase_uncertainty_ppm>=250&&s.uncertainty_ppm==unc&&s.rate_count==3&&s.residual_valid);
  assert(s.residual_us>1500);
  /* A new coherent observation still recovers without inventing phase. */
  k+=111u;raw=stamp(k,0);rt_time_update(&s,(uint32_t)(raw+18000));
- assert(rt_time_phase(&s,raw)&&s.misses==0&&s.uncertainty_ppm>=250);
+ assert(rt_time_phase(&s,raw)&&s.misses==0&&s.rate_count==3);
  /* A coarse GPS observation in HOLD cannot wipe AIS slope/epoch. */
- rt_time_update(&s,(uint32_t)(raw+8000000u));assert(!rt_time_qualified(&s));
+ rt_time_update(&s,(uint32_t)(raw+40000000u));assert(!rt_time_qualified(&s));
  s.gps_anchor=true;s.gps_raw=(uint32_t)s.raw-60000000u;s.gps_utc=0;
  uint32_t epoch=s.epoch;int32_t ppm=s.ppm;rt_time_gps(&s,(uint32_t)s.raw,60100u);
  assert(s.epoch==epoch&&s.ppm==ppm&&s.phase_rate);
  rt_time_update(&s,s.counter+91000000u);assert(!rt_time_qualified(&s));
+ uint8_t n=s.rate_count;ppm=s.ppm;assert(!rt_time_phase(&s,s.raw-18000u));
+ assert(s.rate_count==n&&s.ppm==ppm&&!s.phase_rate&&!rt_time_qualified(&s));
+}
+static void gps_continuous(void){
+ RtTimeSync s;rt_time_init(&s,0);
+ for(unsigned i=0;i<8;i++){
+  uint32_t raw=i*60218820u+(i%3)*1000u;
+  rt_time_update(&s,raw);rt_time_gps(&s,raw,(86300000u+i*60000u)%86400000u);
+ }
+ assert(s.gps_trained&&s.gps_rate&&s.gps_ppm< -3500&&s.gps_ppm> -3800&&s.gps_uncertainty_ppm<150);
+ assert(!rt_time_qualified(&s));
+ uint32_t old_fit=(uint32_t)s.gps_fit_at;
+ for(unsigned i=8;i<12;i++){
+  uint32_t raw=i*60218820u+(i%3)*1000u;
+  rt_time_update(&s,raw);rt_time_gps(&s,raw,(86300000u+i*60000u)%86400000u);
+ }
+ assert((uint32_t)s.gps_fit_at>old_fit&&!rt_time_qualified(&s));
+ printf("PASS continuous GPS rate %+d ppm, uncertainty %u ppm; no synthetic AIS lock\n",s.gps_ppm,s.gps_uncertainty_ppm);
 }
 int main(void){
  RtTimeSync u;uint32_t utc;rt_time_init(&u,0);rt_time_gps(&u,0,86399500u);rt_time_update(&u,1000000);assert(rt_time_utc_ms(&u,&utc)&&utc==500u);
  assert(rt_time_sample_raw(0,0,0)==21);
  assert(rt_time_sample_raw(0,48000,0)==1000341);
- run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();
+ run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();gps_continuous();
 }

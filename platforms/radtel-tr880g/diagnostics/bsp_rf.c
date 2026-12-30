@@ -229,18 +229,28 @@ int bsp_rf_ais_config(bsp_rf *r,const bsp_rf_ais_state *s,unsigned profile,bool 
  return bsp_rf_rx_audio(r,true);
 #endif
 }
-int bsp_rf_ais_gain(bsp_rf *r,const bsp_rf_ais_state *s,unsigned db){
- if(!s||!s->saved||db>24u||db%6u||bsp_rf_rx_guard(r))return -1;
- uint16_t pa,link,gate,gain,alc,read_gain,read_alc;
- if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||read_word(r,0,0x33,&gate)||
-    pa!=0x007f||(link!=0xbef1u&&link!=0xbff1u)||gate!=0x10u)return -1;
+static int ais_gain_apply(bsp_rf *r,const bsp_rf_ais_state *s,unsigned db){
  /* REG48 voice baseline B0A8, AF gain field in 0.5 dB steps.
     +18 exactly matches the measured PA5 corpus B2E8. */
- gain=(uint16_t)(0xb0a8u+db*32u);
- alc=(uint16_t)(s->alc|0x20u);
+ uint16_t gain=(uint16_t)(0xb0a8u+db*32u);
+ uint16_t alc=(uint16_t)(s->alc|0x20u);
  write_a(r,0x48,gain);write_a(r,0x4b,alc);
+ uint16_t read_gain,read_alc;
  if(read_word(r,0,0x48,&read_gain)||read_word(r,0,0x4b,&read_alc)||read_gain!=gain||read_alc!=alc)return -1;
  return 0;
+}
+int bsp_rf_ais_gain(bsp_rf *r,const bsp_rf_ais_state *s,unsigned db){
+ if(!s||!s->saved||db>24u||db%6u||bsp_rf_rx_guard(r))return -1;
+ uint16_t pa,link,gate;
+ if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||read_word(r,0,0x33,&gate)||
+    pa!=0x007f||(link!=0xbef1u&&link!=0xbff1u)||gate!=0x10u)return -1;
+ return ais_gain_apply(r,s,db);
+}
+int bsp_rf_ais_config_gain(bsp_rf *r,const bsp_rf_ais_state *s,unsigned profile,bool wide,unsigned db){
+ /* One RX-only transaction: config verified PA/link/gate and link readback.
+    Keep the GPIO guard and gain/ALC readback; no second RF gate probe. */
+ if(db>24u||db%6u||bsp_rf_ais_config(r,s,profile,wide)||bsp_rf_rx_guard(r))return -1;
+ return ais_gain_apply(r,s,db);
 }
 int bsp_rf_ais_end(bsp_rf *r,bsp_rf_ais_state *s){
  if(!s||!s->saved)return 0;

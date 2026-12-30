@@ -43,11 +43,11 @@ static bool discovery(RtAisLease*out,unsigned q,RtAisSmart*s,uint64_t time,uint3
  }
  uint32_t normal=(delta?delta:lead)+LEASE_TAIL_US;
 #ifdef RT_AIS_UNIFIED
- /* Explore up to three consecutive slots without paying another RF/ADC
+ /* Explore up to five consecutive slots without paying another RF/ADC
     handover. Never extend beyond the actual grant or restoration cap. */
  uint32_t cap=budget<RT_RX_MAX_AIS_US-restore?budget:RT_RX_MAX_AIS_US-restore;
  uint32_t base=normal;if(base<RT_RX_MIN_AIS_US)base=RT_RX_MIN_AIS_US;
- for(unsigned k=1;k<3;k++){
+ for(unsigned k=1;k<5;k++){
   uint32_t end=normal+(k*80000u+2u)/3u;if(end>cap)break;
   if(end>base)base=end;
  }
@@ -144,8 +144,8 @@ bool rt_ais_smart_lease_with_restore(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t
  if(normal>cap)return false;
  q=preferred;
  if(owner[q][first]&&!owner[q^1u][first])q^=1u;
- /* Use spare time to examine up to three complete unknown slots. */
- for(unsigned k=1;k<3;k++){
+ /* Use spare time to examine up to five complete unknown slots. */
+ for(unsigned k=1;k<5;k++){
   uint32_t end=delta+LEASE_TAIL_US+(k*80000u+2u)/3u;
   if(end>cap)break;
   normal=end;

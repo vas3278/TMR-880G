@@ -10,7 +10,10 @@
  * This is an engineering margin, not a measured temperature specification. */
 #define RATE_DRIFT_MARGIN 10u
 #define RATE_TRAINING_FLOOR 100u
-_Static_assert(sizeof(RtTimeSync)<=136,"time service RAM");
+#define GPS_RATE_POINTS 6u
+#define GPS_MIN_PAIR_US 120000000u
+#define GPS_JITTER_FLOOR_US 3000u /* engineering allowance, not a PPS bound */
+_Static_assert(sizeof(RtTimeSync)<=224,"time service RAM");
 static int32_t abs32(int32_t x){return x<0?-x:x;}
 static void rate(RtTimeSync*s,int32_t ppm){
  if(ppm>30000)ppm=30000;
@@ -21,7 +24,7 @@ static uint64_t scale(const RtTimeSync*s,uint64_t delta){
  return (delta*(uint32_t)(Q24+s->q24))>>24;
 }
 void rt_time_init(RtTimeSync*s,uint32_t counter){
- memset(s,0,sizeof *s);s->counter=counter;s->uncertainty_ppm=30000;
+ memset(s,0,sizeof *s);s->counter=counter;s->uncertainty_ppm=s->ais_uncertainty_ppm=s->gps_uncertainty_ppm=30000;
 }
 uint32_t rt_time_update(RtTimeSync*s,uint32_t counter){
  uint32_t d=counter-s->counter;s->counter=counter;s->raw+=d;
@@ -31,8 +34,8 @@ uint32_t rt_time_update(RtTimeSync*s,uint32_t counter){
 }
 static void phase_reset(RtTimeSync*s){
  s->locked=s->phase_rate=false;s->hits=s->misses=s->acquire_count=0;
- s->rate_count=s->rate_next=0;s->residual_valid=false;
- s->epoch++;s->uncertainty_ppm=s->gps_rate?2000:30000;
+ s->residual_valid=false;s->phase_uncertainty_ppm=0;
+ s->epoch++; /* rate models belong to the oscillator, not the slot epoch */
 }
 /* Endpoint error propagates into the fitted slope. Round up; preserve
  * the worst disagreement of the last three disjoint intervals with the
@@ -42,48 +45,102 @@ static uint16_t ppm_bound(uint32_t error_us,uint64_t span){
  uint64_t q=((uint64_t)error_us*1000000u+span-1u)/span;
  return (uint16_t)(q>30000u?30000u:q);
 }
+static uint16_t clamp_ppm(uint32_t v){return (uint16_t)(v>30000u?30000u:v);}
+static uint16_t phase_uncertainty(const RtTimeSync*s){return s->phase_uncertainty_ppm?s->phase_uncertainty_ppm:s->uncertainty_ppm;}
+/* A coarse serial estimate only bootstraps the oscillator. A trained
+ * independent GPS slope and AIS slope compete by their measured envelopes.
+ * If disagreeing, retain AIS and widen rather than invent precision. */
+static void choose_frequency(RtTimeSync*s){
+ int32_t target=0;uint32_t unc=30000,old_unc=phase_uncertainty(s);
+ if(s->rate_count){target=s->ais_ppm;unc=s->ais_uncertainty_ppm;
+  if(s->gps_trained&&s->raw-s->gps_fit_at<=900000000u){
+   uint32_t diff=(uint32_t)abs32(s->gps_ppm-s->ais_ppm);
+   if(diff>(uint32_t)s->ais_uncertainty_ppm+s->gps_uncertainty_ppm){
+    uint32_t conflict=diff+s->gps_uncertainty_ppm;if(conflict>unc)unc=conflict;
+   }else if(s->gps_uncertainty_ppm<unc){target=s->gps_ppm;unc=s->gps_uncertainty_ppm;}
+  }
+ }else if(s->gps_rate){target=s->gps_ppm;unc=s->gps_trained&&s->raw-s->gps_fit_at<=900000000u?s->gps_uncertainty_ppm:2000u;}
+ uint32_t swing=(uint32_t)abs32(target-s->ppm);
+ /* Never shrink past phase uncertainty retroactively after a rate update. */
+ if(s->phase_rate&&s->hits){
+  uint32_t held=unc+swing;if(held<old_unc)held=old_unc;
+  s->phase_uncertainty_ppm=clamp_ppm(held);
+ }
+ rate(s,target);s->uncertainty_ppm=clamp_ppm(unc);
+}
 static void rate_sample(RtTimeSync*s,int32_t measured,uint16_t bound){
+ if(!s->rate_count){s->ais_ppm=measured;s->ais_uncertainty_ppm=0;}
+ else s->ais_ppm=(3*s->ais_ppm+measured)/4;
  unsigned i=s->rate_next;s->rate_samples[i]=(int16_t)measured;s->rate_bounds[i]=bound;
  s->rate_next=(uint8_t)((i+1u)%3u);if(s->rate_count<3)s->rate_count++;
  uint32_t envelope=0;
  for(unsigned j=0;j<s->rate_count;j++){
-  uint32_t e=(uint32_t)abs32((int32_t)s->rate_samples[j]-s->ppm)+s->rate_bounds[j];
+  uint32_t e=(uint32_t)abs32((int32_t)s->rate_samples[j]-s->ais_ppm)+s->rate_bounds[j];
   if(e>envelope)envelope=e;
  }
  if(s->rate_count<3){
   envelope*=2u;if(envelope<RATE_TRAINING_FLOOR)envelope=RATE_TRAINING_FLOOR;
  }
  envelope+=RATE_DRIFT_MARGIN;
- if(s->rate_count<3&&envelope<s->uncertainty_ppm)envelope=s->uncertainty_ppm;
- if(envelope>30000u)envelope=30000u;
- s->uncertainty_ppm=(uint16_t)envelope;
+ if(s->rate_count<3&&envelope<s->ais_uncertainty_ppm)envelope=s->ais_uncertainty_ppm;
+ s->ais_uncertainty_ppm=clamp_ppm(envelope);choose_frequency(s);
 }
 static void rate_invalidate(RtTimeSync*s,uint32_t minimum){
- s->rate_count=s->rate_next=0;
+ /* A questionable phase measurement does not erase the rate history. */
  if(minimum<250u)minimum=250u;
- if(minimum>30000u)minimum=30000u;
- if(minimum>s->uncertainty_ppm)s->uncertainty_ppm=(uint16_t)minimum;
+ if(minimum>phase_uncertainty(s))s->phase_uncertainty_ppm=clamp_ppm(minimum);
 }
 void rt_time_rebase(RtTimeSync*s,uint32_t counter,bool same_source){
- s->counter=counter;s->gps_anchor=false;s->utc_valid=false;phase_reset(s);
- if(!same_source){s->gps_rate=false;rate(s,0);s->uncertainty_ppm=30000;}
+ s->counter=counter;s->gps_anchor=false;s->gps_count=0;s->utc_valid=false;phase_reset(s);
+ if(!same_source){
+  s->gps_rate=s->gps_trained=false;s->rate_count=s->rate_next=0;
+  s->ais_ppm=s->gps_ppm=0;s->ais_uncertainty_ppm=s->gps_uncertainty_ppm=30000;
+  rate(s,0);s->uncertainty_ppm=30000;
+ }
+}
+static void gps_push(RtTimeSync*s,uint32_t raw,uint32_t utc){
+ if(s->gps_count==GPS_RATE_POINTS){
+  memmove(s->gps_rate_raw,s->gps_rate_raw+1,(GPS_RATE_POINTS-1u)*sizeof(uint32_t));
+  memmove(s->gps_rate_utc,s->gps_rate_utc+1,(GPS_RATE_POINTS-1u)*sizeof(uint32_t));
+  s->gps_count--;
+ }
+ s->gps_rate_raw[s->gps_count]=raw;s->gps_rate_utc[s->gps_count++]=utc;
+}
+static void gps_fit(RtTimeSync*s){
+ if(s->gps_count<GPS_RATE_POINTS)return;
+ int32_t slopes[15];unsigned n=0;uint32_t shortest=UINT32_MAX;
+ for(unsigned i=0;i<s->gps_count;i++)for(unsigned j=i+1;j<s->gps_count;j++){
+  uint32_t dt=s->gps_rate_raw[j]-s->gps_rate_raw[i];
+  if(dt<GPS_MIN_PAIR_US)continue;
+  uint32_t du=(s->gps_rate_utc[j]+DAY_MS-s->gps_rate_utc[i])%DAY_MS;
+  int64_t p=((int64_t)du*1000-dt)*1000000/dt;
+  if(p< -30000||p>30000){s->gps_trained=false;s->gps_uncertainty_ppm=2000;return;}
+  unsigned k=n++;while(k&&slopes[k-1]>p){slopes[k]=slopes[k-1];k--;}slopes[k]=(int32_t)p;
+  if(dt<shortest)shortest=dt;
+ }
+ if(n<3)return;
+ int32_t median=slopes[n/2];uint32_t spread=(uint32_t)abs32(slopes[0]-median);
+ uint32_t high=(uint32_t)abs32(slopes[n-1]-median);if(high>spread)spread=high;
+ s->gps_ppm=median;s->gps_uncertainty_ppm=clamp_ppm(spread+ppm_bound(2u*GPS_JITTER_FLOOR_US,shortest)+RATE_DRIFT_MARGIN);
+ s->gps_trained=true;s->gps_fit_at=s->raw;
 }
 void rt_time_gps(RtTimeSync*s,uint32_t raw,uint32_t utc){
  if(utc>=DAY_MS)return;
  s->utc_ms=utc;s->utc_raw=raw;s->utc_valid=true;
- if(!s->gps_anchor){s->gps_raw=raw;s->gps_utc=utc;s->gps_anchor=true;return;}
+ if(!s->gps_anchor){s->gps_raw=raw;s->gps_utc=utc;s->gps_anchor=true;gps_push(s,raw,utc);return;}
  uint32_t dt=raw-s->gps_raw,du=(utc+DAY_MS-s->gps_utc)%DAY_MS;
  if(dt<60000000u)return;
  s->gps_raw=raw;s->gps_utc=utc;
- if(dt>180000000u||du<57000u||du>185000u)return;
  int64_t p=((int64_t)du*1000-dt)*1000000/dt;
- if(p< -30000||p>30000)return;
- /* Coarse serial GPS must not replace a fitted AIS rate merely in HOLD. */
- if(!s->phase_rate){
-  int32_t proposed=s->gps_rate?(3*s->ppm+(int32_t)p)/4:(int32_t)p;
-  if(abs32(proposed-s->ppm)>100){phase_reset(s);rate(s,proposed);}
-  s->gps_rate=true;s->uncertainty_ppm=2000;
+ if(dt>180000000u||du<57000u||du>185000u||p< -30000||p>30000){
+  s->gps_count=0;gps_push(s,raw,utc);s->gps_trained=false;s->gps_uncertainty_ppm=2000;
+  choose_frequency(s);return;
  }
+ if(!s->gps_trained){
+  s->gps_ppm=s->gps_rate?(3*s->gps_ppm+(int32_t)p)/4:(int32_t)p;
+  s->gps_uncertainty_ppm=2000;
+ }
+ s->gps_rate=true;gps_push(s,raw,utc);gps_fit(s);choose_frequency(s);
 }
 bool rt_time_utc_ms(const RtTimeSync*s,uint32_t*out){
  uint32_t age=(uint32_t)s->raw-s->utc_raw;
@@ -116,7 +173,7 @@ uint32_t rt_time_error(const RtTimeSync*s){
  if(!s->hits||s->raw<s->phase_last)return UINT32_MAX;
  uint64_t age=s->raw-s->phase_last;
  if(age>90000000u)return UINT32_MAX;
- return s->phase_error_us+(uint32_t)(age*s->uncertainty_ppm/1000000u);
+ return s->phase_error_us+(uint32_t)(age*phase_uncertainty(s)/1000000u);
 }
 bool rt_time_qualified(const RtTimeSync*s){return s->locked&&s->phase_rate&&rt_time_error(s)<=1500u;}
 /* A sparse AIS stream cannot assume the integer number of elapsed slots
@@ -145,7 +202,7 @@ static bool acquire_phase(RtTimeSync*s,uint64_t raw){
  unsigned matches=0;int32_t ppm=0,err=0;
  for(unsigned k=lo;k<=hi;k++){
   int32_t p=(int32_t)(((int64_t)k*SLOT3-(int64_t)span3)*1000000/(int64_t)span3);
-  if(s->gps_rate&&abs32(p-s->ppm)>3000)continue;
+  if(s->gps_rate&&abs32(p-s->gps_ppm)>3000)continue;
   int32_t worst=0;
   for(unsigned j=1;j<5;j++){
    int64_t d=(uint32_t)(s->acquire[j]-s->acquire[0]);
@@ -158,11 +215,13 @@ static bool acquire_phase(RtTimeSync*s,uint64_t raw){
   ppm=p;err=worst;
  }
  if(matches!=1)return false;
- rate(s,ppm);s->phase3=(int32_t)((rt_time_at(s,raw)*3u+SLOT3-6000u)%SLOT3);
- s->phase_last=s->phase_ref=raw;s->phase_ref_slot=rt_time_packet_slot(s,rt_time_at(s,raw));
  s->phase_error_us=(uint16_t)(500+err/3);s->ref_error_us=s->phase_error_us;
- s->rate_count=s->rate_next=0;s->residual_valid=false;s->uncertainty_ppm=0;
+ s->residual_valid=false;
+ if(s->rate_count)s->ais_ppm=ppm; /* new phase fit, retain prior bounds */
  rate_sample(s,ppm,ppm_bound(2u*s->phase_error_us,span));
+ s->phase3=(int32_t)((rt_time_at(s,raw)*3u+SLOT3-6000u)%SLOT3);
+ s->phase_last=s->phase_ref=raw;s->phase_ref_slot=rt_time_packet_slot(s,rt_time_at(s,raw));
+ s->phase_uncertainty_ppm=s->uncertainty_ppm;
  s->hits=6;s->misses=s->acquire_count=0;s->locked=s->phase_rate=true;s->epoch++;
  return true;
 }
@@ -171,7 +230,7 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
  if(!s->phase_rate)return acquire_phase(s,raw);
  /* The integer slot count becomes ambiguous after a large predicted drift.
     Reacquire from new timestamps, retaining the numerical rate as a seed. */
- if(s->hits&&(raw-s->phase_last>RATE_MAX_US||(raw-s->phase_last)*s->uncertainty_ppm/1000000u>10000u)){phase_reset(s);return acquire_phase(s,raw);}
+ if(s->hits&&(raw-s->phase_last>RATE_MAX_US||(raw-s->phase_last)*phase_uncertainty(s)/1000000u>10000u)){phase_reset(s);return acquire_phase(s,raw);}
  uint64_t mono=rt_time_at(s,raw);
  uint64_t t3=mono*3u;
  int32_t observed=(int32_t)((t3+SLOT3-6000u)%SLOT3);
@@ -182,16 +241,18 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
  int32_t e=wrap(observed-s->phase3);uint32_t residual=(uint32_t)abs32(e)/3u;
  s->residual_us=(int16_t)(e/3);s->residual_valid=true;
  uint64_t gap=raw-s->phase_last;
- uint64_t predicted=(uint64_t)s->phase_error_us+gap*s->uncertainty_ppm/1000000u;
+ uint64_t predicted=(uint64_t)s->phase_error_us+gap*phase_uncertainty(s)/1000000u;
  /* A residual outside the old envelope invalidates its confidence even
     if it is still within the admission gate. Rejects never yield OK. */
- if(residual>predicted)rate_invalidate(s,ppm_bound(residual-s->phase_error_us,gap)+RATE_DRIFT_MARGIN);
+ bool exceeded=residual>predicted;
+ if(exceeded)rate_invalidate(s,ppm_bound(residual-s->phase_error_us,gap)+RATE_DRIFT_MARGIN);
  if(abs32(e)>(s->locked?4500:24000)){
   s->phase_error_us=(uint16_t)(500u+residual);rate_invalidate(s,250u);
   if(++s->misses>=3){phase_reset(s);return acquire_phase(s,raw);}
   return false;
  }
  s->misses=0;s->phase_last=raw;
+ if(!exceeded)s->phase_uncertainty_ppm=s->uncertainty_ppm;
  /* Slew phase continuously; do not jump the slot number by wrapping phase3. */
  s->phase3+=e/(s->hits<4?s->hits+1:4);
  s->phase_error_us=(uint16_t)(500+abs32(e)/3);
@@ -203,9 +264,10 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
    int64_t expect=(int64_t)(ds*80000u/3u);
    int64_t measured=(expect-(int64_t)span)*1000000/(int64_t)span;
    if(measured>=-30000&&measured<=30000&&abs32((int32_t)measured-s->ppm)<=3000){
-    rate(s,s->phase_rate?(3*s->ppm+(int32_t)measured)/4:(int32_t)measured);
     s->phase_rate=true;
     rate_sample(s,(int32_t)measured,ppm_bound((uint32_t)s->ref_error_us+s->phase_error_us,span));
+    /* This is a new, accepted phase reference, not a retroactive shrink. */
+    if(!exceeded)s->phase_uncertainty_ppm=s->uncertainty_ppm;
    }else rate_invalidate(s,250u);
   }else rate_invalidate(s,250u);
   s->phase_ref=raw;s->phase_ref_slot=slot;s->ref_error_us=s->phase_error_us;
