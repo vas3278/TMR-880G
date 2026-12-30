@@ -17,9 +17,9 @@ cc "${flags[@]}" -DBSP_PANEL_HOST_TEST -Dbsp_panel_scene=unused_bsp_panel_scene 
   -Dbsp_panel_zone=unused_bsp_panel_zone -Dbsp_panel_priority=unused_bsp_panel_priority \
   -Dbsp_panel_metrics=unused_bsp_panel_metrics \
   -c "$p/diagnostics/bsp_panel.c" -o "$tmp/font.o"
-cc "${flags[@]}" -DTMR_UI_VISUAL_TEST -Wl,--gc-sections "$p"/{tmr_ui,tmr_ui_test,tmr_ais_live,ais_fast,ais_dma_stream,ais_payload_stream,ais_preamble_block,ais_preamble,ais_mlse,ais_mlse_packet,ais_smart,ais_model,ais_decode,navigation}.c \
+cc "${flags[@]}" -DTMR_UI_VISUAL_TEST -Wl,--gc-sections "$p"/{tmr_ui,tmr_ui_test,tmr_ais_live,ais_fast,ais_dma_stream,ais_payload_stream,ais_preamble_block,ais_preamble,ais_mlse,ais_mlse_packet,ais_smart,ais_model,ais_decode,navigation,time_sync}.c \
   "$p/diagnostics/lcd_queue.c" dcs.c "$tmp/font.o" -lm -o "$tmp/ui-test"
-cc "${flags[@]}" -Wl,--gc-sections "$p"/{tmr_ui,tmr_ais_ui_live_test,tmr_ais_live,ais_fast,ais_dma_stream,ais_payload_stream,ais_preamble_block,ais_preamble,ais_mlse,ais_mlse_packet,ais_smart,ais_model,ais_decode,navigation}.c \
+cc "${flags[@]}" -Wl,--gc-sections "$p"/{tmr_ui,tmr_ais_ui_live_test,tmr_ais_live,ais_fast,ais_dma_stream,ais_payload_stream,ais_preamble_block,ais_preamble,ais_mlse,ais_mlse_packet,ais_smart,ais_model,ais_decode,navigation,time_sync}.c \
   "$p/diagnostics/lcd_queue.c" dcs.c "$tmp/font.o" -lm -o "$tmp/live-ui-test"
 if [[ "${1:-}" == "--check-only" ]]; then
   "$tmp/ui-test"

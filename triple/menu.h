@@ -25,6 +25,7 @@ TR_MENU_AIS,
 #endif
 #endif
 };
+#define TR_STATUS_PAGES 9u
 #define TR_MENU_ROOT_COUNT (sizeof tr_menu_root/sizeof tr_menu_root[0])
 static const uint8_t tr_menu_engineering[]={
 #ifdef RT_AIS_UNIFIED
@@ -97,7 +98,7 @@ static inline unsigned tr_menu_children(unsigned m){
 }
 static inline unsigned tr_menu_children_context(unsigned m,unsigned engineering){
 #ifdef RT_AIS_UNIFIED
- if(m==TR_MENU_STATUS)return 6;
+ if(m==TR_MENU_STATUS)return TR_STATUS_PAGES;
  if(m==TR_MENU_AIS)return 2;
  if(m==TR_MENU_AUTO||m==TR_MENU_SYL)return 4;
  if(m==TR_MENU_UART&&engineering)return 3;

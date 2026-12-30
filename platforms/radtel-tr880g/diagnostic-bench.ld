@@ -7,7 +7,9 @@ MEMORY {
 }
 _nv_start = ORIGIN(NV);
 _nv_end = ORIGIN(NV)+LENGTH(NV);
-_stack_top = 0x200099C8;
+_boot_stack_top = 0x200099C8;
+/* Only explicit production link opts into the confirmed 48 KiB bank. */
+_stack_top = DEFINED(rt_full_sram) ? ORIGIN(RAM)+LENGTH(RAM) : _boot_stack_top;
 _stack_limit = _stack_top - 4096;
 SECTIONS {
  .vectors : { KEEP(*(.vectors)) } > FLASH
@@ -19,6 +21,8 @@ SECTIONS {
  .bss (NOLOAD) : { . = ALIGN(4); _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM
  .noinit (NOLOAD) : { *(.noinit*) . = ALIGN(8); _end = .; } > RAM
  PROVIDE(end = _end);
+ ASSERT(_stack_top <= ORIGIN(RAM)+LENGTH(RAM) && (_stack_top & 7) == 0, "Stack outside SRAM or misaligned")
+ ASSERT(_boot_stack_top == 0x200099C8, "Unexpected loader MSP")
  ASSERT(_end <= _stack_limit, "RT880G RAM/stack budget exceeded")
  ASSERT(ADDR(.vectors) == 0x08002800, "Unexpected vector origin")
  ASSERT((Reset_Handler & ~1) == 0x08002AC0, "Stock-compatible reset entry mismatch")

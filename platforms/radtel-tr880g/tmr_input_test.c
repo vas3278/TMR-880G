@@ -360,9 +360,9 @@ static void unified_key_events(void){
  assert(tr_controls_tick(&c,&s,KNONE,t+=10)==EV_NONE&&c.ais_view);
  assert(ui_click(&c,&s,K6,&t)==EV_NONE&&s.power==power&&c.menu==TR_MENU_STATUS&&c.submenu==2);
  assert(ui_click(&c,&s,KUP,&t)==EV_NONE&&c.submenu==1);
+ assert(ui_click(&c,&s,KUP,&t)==EV_NONE&&c.submenu==9);
  assert(ui_click(&c,&s,KUP,&t)==EV_NONE&&c.submenu==8);
- assert(ui_click(&c,&s,KUP,&t)==EV_NONE&&c.submenu==7);
- assert(ui_click(&c,&s,KDOWN,&t)==EV_NONE&&c.submenu==8);
+ assert(ui_click(&c,&s,KDOWN,&t)==EV_NONE&&c.submenu==9);
  assert(ui_click(&c,&s,KDOWN,&t)==EV_NONE&&c.submenu==1);
  assert(ui_click(&c,&s,KEXIT,&t)==EV_NONE&&!c.menu);
  /* One common RF SET, independent AUTO/SYL windows. */

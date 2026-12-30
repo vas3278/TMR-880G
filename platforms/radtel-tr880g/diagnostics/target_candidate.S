@@ -164,7 +164,11 @@
 
 .section .vectors,"a",%progbits
 .balign 512
+#ifdef RT_PRODUCTION_FPU
+.word _boot_stack_top
+#else
 .word _stack_top
+#endif
 .word Reset_Handler
 .rept 126
 .word Fault_Handler
@@ -180,7 +184,11 @@ Reset_Handler:
  mrs r0, control
  tst r0, #3
  bne .Lterminal
+#ifdef RT_PRODUCTION_FPU
+ ldr r0, =_boot_stack_top
+#else
  ldr r0, =_stack_top
+#endif
  msr msp, r0
  ldr r0, =0xe000ed08
  ldr r1, =0x08002800
@@ -273,6 +281,56 @@ Reset_Handler:
  bne Fault_Handler
  mov.w r12,#52
  bl Early_Fault_UART
+#ifdef RT_PRODUCTION_FPU
+ /* Loader still sees its stock MSP. Identity, DMA stop and RF containment
+    have succeeded. Stackless address-pattern readback of free upper SRAM
+    before using it as MSP; do not touch future .noinit or static objects. */
+ early_wd
+ ldr r0, =_boot_stack_top
+ ldr r1, =_end
+ cmp r0,r1
+ it lo
+ movlo r0,r1
+ ldr r2, =_stack_top
+ ldr r4, =0x5a39c671
+ mov r3,r0
+.Lram_fill:
+ cmp r3,r2
+ bhs .Lram_check_start
+ eor r5,r3,r4
+ str r5,[r3],#4
+ b .Lram_fill
+.Lram_check_start:
+ dsb
+ mov r3,r0
+.Lram_check:
+ cmp r3,r2
+ bhs .Lram_invert_start
+ eor r5,r3,r4
+ ldr r6,[r3]
+ cmp r5,r6
+ bne Fault_Handler
+ mvn r5,r5
+ str r5,[r3],#4
+ b .Lram_check
+.Lram_invert_start:
+ dsb
+ mov r3,r0
+.Lram_invert_check:
+ cmp r3,r2
+ bhs .Lram_msp
+ eor r5,r3,r4
+ mvn r5,r5
+ ldr r6,[r3],#4
+ cmp r5,r6
+ bne Fault_Handler
+ b .Lram_invert_check
+.Lram_msp:
+ msr msp,r2
+ dsb
+ isb
+ early_wd
+#endif
  /* RAM initialization. */
  ldr r0, =_sidata
  ldr r1, =_sdata
