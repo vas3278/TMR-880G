@@ -1021,6 +1021,10 @@ static void status_count(char *b,size_t n,uint64_t v){
  else if(v<1000000000u)snprintf(b,n,"%uM",(unsigned)(v/1000000u));
  else snprintf(b,n,"%uG",(unsigned)(v/1000000000u));
 }
+static void status_signed(char*b,size_t n,int32_t value){
+ char mag[12];status_count(mag,sizeof mag,(uint32_t)(value<0?-(int64_t)value:value));
+ snprintf(b,n,"%s%s",value<0?"-":"",mag);
+}
 static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
  if(u->scene!=16){int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
   bool first=!u->scene;u->scene=16;u->tx_known=false;
@@ -1143,12 +1147,12 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    }
   }
   if(page==9&&i&&i<=7){
-   static const char *const labels[]={"ACQ","PPM","ERR US","AGE S","HITS/MISS","GPS RATE","LOCK"};
+   static const char *const labels[]={"ACQ","PPM/UNC","ERR/RES","AGE S","HITS/MISS","GPS RATE","LOCK"};
    const RtTimeSync*ts=a?a->smart.time:0;copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(ts){
     if(i==1)snprintf(m.line2,sizeof m.line2,"%u/6",ts->phase_rate?6u:(unsigned)ts->acquire_count);
-    else if(i==2)snprintf(m.line2,sizeof m.line2,"%ld",(long)ts->ppm);
-    else if(i==3&&ts->phase_rate){uint32_t e=rt_time_error(ts);if(e!=UINT32_MAX)status_count(m.line2,sizeof m.line2,e);}
+    else if(i==2){char x[12],y[12];status_signed(x,sizeof x,ts->ppm);status_count(y,sizeof y,ts->uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
+    else if(i==3){char x[12]="--",y[12]="--";uint32_t e=rt_time_error(ts);if(ts->phase_rate&&e!=UINT32_MAX)status_count(x,sizeof x,e);if(ts->residual_valid)status_signed(y,sizeof y,ts->residual_us);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
     else if(i==4&&ts->hits&&ts->raw>=ts->phase_last)status_count(m.line2,sizeof m.line2,(ts->raw-ts->phase_last)/1000000u);
     else if(i==5)snprintf(m.line2,sizeof m.line2,"%u/%u",(unsigned)ts->hits,(unsigned)ts->misses);
     else if(i==6)copy(m.line2,ts->gps_rate?"OK":"--");

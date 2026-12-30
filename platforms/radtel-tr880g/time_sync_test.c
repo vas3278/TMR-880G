@@ -28,7 +28,7 @@ static void run(int32_t drift){
   }
  }
  assert(qualified>80000u);
- rt_time_update(&s,s.counter+20000000u);assert(!rt_time_qualified(&s));
+ rt_time_update(&s,s.counter+91000000u);assert(!rt_time_qualified(&s));
  uint64_t mono=s.mono;int32_t ppm=s.ppm;
  rt_time_rebase(&s,1234,true);assert(s.mono==mono&&s.ppm==ppm&&!s.locked);
  rt_time_update(&s,2234);assert(s.mono>mono);
@@ -55,9 +55,41 @@ static void ambiguous(void){
     slot counts over the initial +/-3% clock uncertainty. */
  for(unsigned i=1;i<20;i++){uint32_t t=i*4000000u+2000;rt_time_update(&s,t+10000);rt_time_phase(&s,t);assert(!rt_time_qualified(&s));}
 }
+static uint64_t stamp(uint64_t slot,int32_t jitter){
+ return (uint64_t)((int64_t)(slot*80000u/3u+2000u)*1003647/1000000+jitter);
+}
+static void adaptive(void){
+ RtTimeSync s;rt_time_init(&s,0);uint64_t k=10,raw=0;unsigned quality=0;
+ for(unsigned i=0;i<120;i++){
+  k+=53u+(i*79u)%163u;raw=stamp(k,(int32_t)(i%7u)*17-51);
+  rt_time_update(&s,(uint32_t)(raw+18000));rt_time_phase(&s,raw);
+  if(rt_time_qualified(&s))quality++;
+ }
+ assert(quality>80&&s.rate_count==3&&s.uncertainty_ppm>=10&&s.uncertainty_ppm<100);
+ assert(s.residual_valid&&s.residual_us<250&&s.residual_us> -250);
+ /* Sparse gap previously fell into HOLD after <=4s at 250 ppm. */
+ uint16_t unc=s.uncertainty_ppm;uint32_t before=rt_time_error(&s);
+ rt_time_update(&s,(uint32_t)(raw+10000000u));
+ assert(rt_time_qualified(&s)&&rt_time_error(&s)>before);
+ printf("PASS adaptive sparse rate %+d ppm, uncertainty %u ppm, 10s hold %u us\n",s.ppm,(unsigned)unc,rt_time_error(&s));
+ /* A contradictory timestamp may not leave old confidence qualified. */
+ k+=450u;uint64_t bad=stamp(k,3000);
+ rt_time_update(&s,(uint32_t)(bad+18000));assert(!rt_time_phase(&s,bad));
+ assert(!rt_time_qualified(&s)&&s.misses==1&&s.uncertainty_ppm>=250&&s.residual_valid);
+ assert(s.residual_us>1500);
+ /* A new coherent observation still recovers without inventing phase. */
+ k+=111u;raw=stamp(k,0);rt_time_update(&s,(uint32_t)(raw+18000));
+ assert(rt_time_phase(&s,raw)&&s.misses==0&&s.uncertainty_ppm>=250);
+ /* A coarse GPS observation in HOLD cannot wipe AIS slope/epoch. */
+ rt_time_update(&s,(uint32_t)(raw+8000000u));assert(!rt_time_qualified(&s));
+ s.gps_anchor=true;s.gps_raw=(uint32_t)s.raw-60000000u;s.gps_utc=0;
+ uint32_t epoch=s.epoch;int32_t ppm=s.ppm;rt_time_gps(&s,(uint32_t)s.raw,60100u);
+ assert(s.epoch==epoch&&s.ppm==ppm&&s.phase_rate);
+ rt_time_update(&s,s.counter+91000000u);assert(!rt_time_qualified(&s));
+}
 int main(void){
  RtTimeSync u;uint32_t utc;rt_time_init(&u,0);rt_time_gps(&u,0,86399500u);rt_time_update(&u,1000000);assert(rt_time_utc_ms(&u,&utc)&&utc==500u);
  assert(rt_time_sample_raw(0,0,0)==21);
  assert(rt_time_sample_raw(0,48000,0)==1000341);
- run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();
+ run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();
 }

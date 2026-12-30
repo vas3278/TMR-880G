@@ -534,7 +534,7 @@ int main(int argc,char **argv){
  rt_status_mark(&info,450000,RT_STATUS_A);rt_status_mark(&info,700000,RT_STATUS_B);
  rt_status_mark(&info,940000,RT_STATUS_SWITCH);rt_status_mark(&info,1000000,RT_STATUS_IDLE);
  info.total[RT_STATUS_IDLE]+=5024000000ull; /* 01:23:45 session, rolling percentages unchanged */
- static RtTimeSync phase={.raw=20000000u,.phase_last=19000000u,.phase_rate=true,.locked=true,.hits=6,.ppm=-125,.uncertainty_ppm=250,.phase_error_us=500,.gps_rate=true};
+ static RtTimeSync phase={.raw=20000000u,.phase_last=19000000u,.phase_rate=true,.locked=true,.hits=6,.ppm=-125,.uncertainty_ppm=250,.phase_error_us=500,.gps_rate=true,.residual_valid=true,.residual_us=-35};
  ais_sample.smart.time=&phase;
  info.gga_ok=true;info.hdop100=90;info.sats=12;info.gps_at=1000;
  info.gst_ok=true;info.lat_sd_cm=300;info.lon_sd_cm=400;info.gst_at=1000;
@@ -566,7 +566,7 @@ int main(int argc,char **argv){
   if(pg==2)assert(occurrences("94%/100")==1&&occurrences("59/41")==1);
   if(pg==3)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1);
   if(pg==4)assert(occurrences("7.6 V")==2&&occurrences("01:23:45")==1);
-  if(pg==9)assert(occurrences("6/6")==1&&occurrences("-125")==1&&occurrences("750")==1&&occurrences("6/0")==1&&occurrences("LOCK")==1);
+  if(pg==9)assert(occurrences("6/6")==1&&occurrences("-125/250")==1&&occurrences("750/-35")==1&&occurrences("6/0")==1&&occurrences("LOCK")==1);
   if(pg==5)assert(occurrences("75%")==1&&occurrences("CRC OK")==1);
   if(pg==6)assert(occurrences("35 us")==1&&occurrences("210 us")==1&&occurrences("15/24")==1&&occurrences("10250 us")==1&&occurrences("184/2")==1);
   if(pg==8)assert(occurrences("4.0/5.0")==1&&occurrences("18.0/18.0")==1&&occurrences("21.0/21.0")==1&&occurrences("6.0/6.0")==1);

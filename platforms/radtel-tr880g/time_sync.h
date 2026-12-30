@@ -9,9 +9,12 @@ typedef struct {
  uint32_t counter,fraction,gps_raw,gps_utc,utc_raw,utc_ms,epoch;
  int32_t ppm,q24,phase3;
  uint32_t acquire[6]; /* raw-us low words, bounded 90 s span */
+ /* Independent raw-time rate fits; signed correction is within +/-30000. */
+ int16_t rate_samples[3],residual_us;
+ uint16_t rate_bounds[3],ref_error_us;
  uint16_t uncertainty_ppm,phase_error_us;
- uint8_t hits,misses,acquire_count;
- bool gps_anchor,gps_rate,utc_valid,phase_rate,locked;
+ uint8_t hits,misses,acquire_count,rate_count,rate_next;
+ bool gps_anchor,gps_rate,utc_valid,phase_rate,locked,residual_valid;
 } RtTimeSync;
 void rt_time_init(RtTimeSync*,uint32_t);
 uint32_t rt_time_update(RtTimeSync*,uint32_t);
