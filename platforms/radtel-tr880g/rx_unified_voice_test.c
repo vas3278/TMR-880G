@@ -17,20 +17,20 @@ static unsigned run(unsigned count,unsigned channel,unsigned onset,bool combined
  RtRxUnified d;rt_rx_unified_init(&d,0);unsigned mask=(1u<<count)-1;
  for(unsigned t=0;t<onset+1000;t++){
   m.ms=t;TrRxPhase phase=r.phase;tr_sched_tick(&r,&s,q,&io,t*1000,t,-1,false);
-  if(r.phase==TR_SETTLE&&phase!=TR_SETTLE){t+=4;r.since=t*1000;}
+  if(r.phase==TR_SETTLE&&phase!=TR_SETTLE){t+=4;r.since=t*1000;rt_rx_unified_switch_sample(&d,RT_RX_SW_WARM,4000u);}
   unsigned valid=0;for(unsigned j=0;j<count;j++)if(r.window_valid[j])valid|=1u<<j;
   bool exclusive=r.phase==TR_ACTIVE||r.phase==TR_MONITOR||r.phase==TR_ZERO||r.tone_wait;
   rt_rx_unified_observe(&d,t*1000,mask,valid,r.window_last,exclusive);
   if(r.phase==TR_ACTIVE){assert(!m.muted&&r.slot==(int)channel&&s.syl==combined);return t-onset;}
   if(!combined||r.slot>=0||exclusive)continue;
-  uint32_t budget=rt_rx_unified_budget(&d,t*1000,20000u+RT_RX_TMR_FRAME_US(s.settle_ms,s.window_ms)*count);
-  if(budget){unsigned grant=budget/1000u;if(grant>cap_ms)grant=cap_ms;assert(rt_rx_unified_start(&d,t*1000,grant*1000u,0));t+=grant;rt_rx_unified_end(&d,false);t+=RT_RX_RESTORE_US/1000u;}
+  uint32_t budget=rt_rx_unified_budget(&d,t*1000,rt_rx_unified_restore_cost(&d)+rt_rx_unified_voice_cost(&d,s.settle_ms,s.window_ms)*count);
+  if(budget){unsigned grant=budget/1000u;if(grant>cap_ms)grant=cap_ms;if(grant>172u)grant=172u;assert(rt_rx_unified_start(&d,t*1000,grant*1000u,0));t+=grant;rt_rx_unified_end(&d,false);t+=RT_RX_RESTORE_US/1000u;rt_rx_unified_switch_sample(&d,RT_RX_SW_AIS_BACK,RT_RX_RESTORE_US);}
  }
  assert(!"weak AUTO signal failed to open");return 9999;
 }
 /* An ordinary idle-channel visit uses the common defaults irrespective
- * of AUTO/SYL selection or unified receive mode. Model the whole 5 ms
- * warm-retune budget, not the faster 4 ms phase-sweep model. */
+ * of AUTO/SYL selection or unified receive mode. Model an explicit 5 ms
+ * measured warm retune, not a production constant. */
 static unsigned base_frame(bool shared,bool syl){
  TrState s;tr_init(&s);s.syl=syl;tr_select(&s,0);assert(tr_direct_commit(&s,145000000));
  for(unsigned i=1;i<3;i++)s.slot[i].rx_enabled=false;
@@ -39,7 +39,7 @@ static unsigned base_frame(bool shared,bool syl){
  TrScheduler r;tr_sched_init(&r);r.shared_auto=shared;TrSquelch q[3]={0};
  Mock m={.onset=UINT32_MAX,.muted=true};TrRxIO io={mute,tune,sample,&m,carrier};
  tr_sched_tick(&r,&s,q,&io,0,0,-1,false);assert(r.phase==TR_SETTLE);
- uint32_t tune_ms=RT_RX_TMR_TUNE_BUDGET_US/1000u;r.since=tune_ms*1000u;
+ uint32_t tune_ms=5u;r.since=tune_ms*1000u;
  for(unsigned t=tune_ms;t<100;t++){
   m.ms=t;tr_sched_tick(&r,&s,q,&io,t*1000u,t,-1,false);
   if(r.slot<0){assert(r.window_valid[0]&&m.muted);return t;}
@@ -49,7 +49,8 @@ static unsigned base_frame(bool shared,bool syl){
 int main(void){
  unsigned frame=base_frame(true,false);
  assert(frame==base_frame(true,true)&&frame==base_frame(false,false)&&frame==base_frame(false,true));
- assert(frame*1000u==RT_RX_TMR_FRAME_US(TR_RX_DEFAULT_SETTLE_MS,TR_RX_DEFAULT_WINDOW_MS));
+ RtRxUnified r;rt_rx_unified_init(&r,0);rt_rx_unified_switch_sample(&r,RT_RX_SW_WARM,5000u);
+ assert(frame*1000u==rt_rx_unified_voice_cost(&r,TR_RX_DEFAULT_SETTLE_MS,TR_RX_DEFAULT_WINDOW_MS));
  assert(frame*1000u<RT_RX_AIS_SLOT_US);
  printf("Common TMR base frame: %u ms (all four mode/detector combinations) < AIS slot\n",frame);
  for(unsigned n=1;n<=3;n++){

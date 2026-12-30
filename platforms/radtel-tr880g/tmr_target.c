@@ -109,8 +109,13 @@ static void status_mark(uint32_t now,unsigned next){
 }
 static bool status_tune(void*ctx,uint32_t hz,TrMod mod){
  uint32_t t=update_time();status_mark(t,RT_STATUS_SWITCH);
+ uint32_t old=radio.tunes;
  bool ok=status_original_tune(ctx,hz,mod);uint32_t d=update_time()-t;
- if(ok&&d>ui.switch_max_us)ui.switch_max_us=d;
+ if(ok&&radio.tunes!=old){
+  if(d>ui.switch_max_us)ui.switch_max_us=d;
+  if(radio.last_tune_cold)rt_rx_unified_switch_sample(&unified,RT_RX_SW_COLD,d);
+  else if(!unified.ais&&!ais_mode)rt_rx_unified_switch_sample(&unified,RT_RX_SW_WARM,d);
+ }
  return ok;
 }
 static void set_rx_mode(RtRxMode mode){
@@ -1504,6 +1509,7 @@ static bool unified_release(bool urgent){
  rt_tmr_ais_leave(&ais,&ais_io);
  ais.smart.capture_valid=false;
  uint32_t restore_deadline=update_time()+RT_RX_RESTORE_US;
+ status_mark(update_time(),RT_STATUS_SWITCH);
  rt_tmr_radio_quiet(&radio);
  bool acquired=ais_adc;
  int adcerr=bsp_panel_ais_release_until(update_time,restore_deadline);
@@ -1525,6 +1531,7 @@ static bool unified_release(bool urgent){
  if(rferr||adcerr||radio.fault){
   unified_fault=true;transmitter.inhibited=true;return false;
  }
+ rt_rx_unified_switch_sample(&unified,RT_RX_SW_AIS_BACK,update_time()-at);
  if(unified_fault)ais_recovery_at=loop.ms;
  transmitter.inhibited=false;
  return true;
@@ -1551,9 +1558,13 @@ static bool unified_acquire(uint32_t now,const RtAisLease*lease){
  ais_dma_retries=0;ais_front_ready=true;unified_ready_marked=false;
  /* Start RF first, then prepare the ADC during the full post-VCO settle.
     Record the actual RF completion before the ADC transaction. */
+ /* The preceding quiet and ais_begin verified PA/link/gate off. Consume
+    this one-shot only in the first synchronous tune; never cache RF state. */
+ radio.prequiet_once=true;
  rt_tmr_ais_step(&ais,&ais_io,loop.ms);
  tr_loop_clock(&loop,update_time());
  rt_tmr_ais_step(&ais,&ais_io,loop.ms);
+ radio.prequiet_once=false;
  if(ais.fault){unified_fault=true;return unified_release(true);}
  if(bsp_panel_ais_acquire_until(core_hz,bus_hz()*2u,update_time,ais_rf_ready_at)){
   ais.fault=true;ais.fault_code=4;unified_fault=true;return unified_release(true);
@@ -1576,9 +1587,8 @@ static bool unified_operator_busy(void){
 }
 static bool unified_offer(uint32_t now,uint8_t raw){
  unsigned mask=0,valid=0,n=0;
- uint32_t reserve=20000u; /* release, scheduling and jitter allowance */
- uint32_t per=RT_RX_TMR_FRAME_US(gTriple.settle_ms,gTriple.window_ms);
- if(per<unified.voice_visit_us)per=unified.voice_visit_us;
+ uint32_t reserve=rt_rx_unified_restore_cost(&unified);
+ uint32_t per=rt_rx_unified_voice_cost(&unified,gTriple.settle_ms,gTriple.window_ms);
  for(unsigned i=0;i<TR_COUNT;i++){
   const TrSlot*s=&gTriple.slot[i];
   if(s->rx_enabled&&tr_rx_frequency_valid(s->profile[s->mode].rx_hz)){
@@ -1603,14 +1613,18 @@ static bool unified_offer(uint32_t now,uint8_t raw){
     rt_tmr_ptt(0,adc_value)!=0||!ptt_inputs.main.armed||!ptt_inputs.side.armed||
     core_hz!=150000000u||(gTriple.diag_mode!=TR_DIAG_OFF&&gTriple.diag_mode!=TR_DIAG_WINDOWS))return true;
  uint32_t budget=rt_rx_unified_budget(&unified,now,reserve);
- if(!budget)return true;
+ /* The 180 ms side-key service cap includes the completed return. Keep
+    the hardware ADC deadline reserve until measured return is larger. */
+ uint32_t back=rt_rx_unified_restore_cost(&unified);if(back<RT_RX_RESTORE_US)back=RT_RX_RESTORE_US;
+ if(back>=RT_RX_MAX_AIS_US)return true;
+ if(budget>RT_RX_MAX_AIS_US-back)budget=RT_RX_MAX_AIS_US-back;
+ if(budget<RT_RX_MIN_AIS_US)return true;
  RtAisLease lease;
  /* Common post-RF SETTLE, overlapping ADC preparation. Measurement
     excludes any intentional wait for the next AIS slot. */
- uint32_t lead=RT_RX_TMR_TUNE_BUDGET_US+1000u*gTriple.settle_ms;
- if(unified.ready_us>lead)lead=unified.ready_us;
+ uint32_t lead=rt_rx_unified_lead(&unified,gTriple.settle_ms);
  if(rt_time_qualified(&timesync))lead+=rt_time_error(&timesync)+RT_RX_ALIGN_MARGIN_US;
- if(!rt_ais_smart_lease(&ais,loop.ms,now,budget,lead,per,rt_rx_unified_explore(&unified,now),
+ if(!rt_ais_smart_lease_with_restore(&ais,loop.ms,now,budget,lead,per,back,rt_rx_unified_explore(&unified,now),
                         rt_rx_unified_oldest(&unified,now),&lease)){if(lease.cooldown)rt_rx_count(&unified.cool_decisions);return true;}
  uint32_t after=update_time();tr_loop_clock(&loop,after);
  uint32_t work=after-now;

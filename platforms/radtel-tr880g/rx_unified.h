@@ -5,8 +5,7 @@
 /* RF owner is independent of the displayed page. All times are wrapping us. */
 #define RT_RX_TARGET_US 300000u /* design target / telemetry, not a shutdown */
 #define RT_RX_AIS_SLOT_US 26667u /* nominal AIS slot */
-#define RT_RX_TMR_TUNE_BUDGET_US 5000u /* warm RF programming estimate */
-#define RT_RX_TMR_FRAME_US(settle_ms,window_ms) (RT_RX_TMR_TUNE_BUDGET_US+1000u*((settle_ms)+(window_ms)))
+#define RT_RX_TMR_FRAME_US(settle_ms,window_ms) (1000u*((settle_ms)+(window_ms)))
 #define RT_RX_FRESH_MS 5000u
 #define RT_RX_MIN_AIS_US 60000u /* streamed single-slot candidate; rescue best effort */
 #define RT_RX_MAX_AIS_US 180000u /* side PTT must get another ADC visit */
@@ -19,8 +18,12 @@
 #define RT_RX_ALIGN_MARGIN_US 500u /* cooperative launch allowance */
 
 typedef enum {RT_RX_MODE_SHARED=1,RT_RX_MODE_AIS=2,RT_RX_MODE_TMR=3} RtRxMode;
+typedef enum {RT_RX_SW_WARM,RT_RX_SW_COLD,RT_RX_SW_AIS_READY,RT_RX_SW_AIS_BACK,RT_RX_SW_COUNT} RtRxSwitchPath;
+typedef struct {uint64_t total;uint32_t count,max;} RtRxSwitchStats;
 typedef struct {
  uint32_t last[3],since,until,finish,explored[2],started,voice_visit_us,ready_us;
+ uint32_t warm_us,restore_us; /* learned planning envelopes, not delays */
+ RtRxSwitchStats switch_stats[RT_RX_SW_COUNT];
  uint32_t grants,deadline_misses,preemptions,max_age_us;
  uint32_t pred_ok,pred_empty,pred_abort,soft_grants,cool_decisions;
  /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
@@ -57,6 +60,10 @@ static inline void rt_rx_prediction(RtRxUnified*r,bool hit,bool observed){
 void rt_rx_unified_init(RtRxUnified*,uint32_t);
 bool rt_rx_unified_set_mode(RtRxUnified*,RtRxMode,uint32_t);
 void rt_rx_unified_observe(RtRxUnified*,uint32_t,uint8_t,uint8_t,const uint32_t[3],bool);
+void rt_rx_unified_switch_sample(RtRxUnified*,RtRxSwitchPath,uint32_t);
+uint32_t rt_rx_unified_voice_cost(const RtRxUnified*,unsigned settle_ms,unsigned window_ms);
+uint32_t rt_rx_unified_lead(const RtRxUnified*,unsigned settle_ms);
+uint32_t rt_rx_unified_restore_cost(const RtRxUnified*);
 uint32_t rt_rx_unified_budget(const RtRxUnified*,uint32_t,uint32_t);
 bool rt_rx_unified_start(RtRxUnified*,uint32_t,uint32_t,unsigned);
 typedef enum {RT_RX_WAIT_RF,RT_RX_WAIT_SLOT,RT_RX_CAPTURE,RT_RX_MISSED_SLOT} RtRxCaptureGate;

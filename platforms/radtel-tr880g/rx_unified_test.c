@@ -192,4 +192,22 @@ static void full_scan(void){
  assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,t)&&!r.scan_active);
  puts("PASS exact 4500 unique slots, minute wrap, phase loss/rebase, exclusive pause and config reset");
 }
-int main(void){full_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+static void measured_switch(void){
+ RtRxUnified r;rt_rx_unified_init(&r,0);
+ assert(rt_rx_unified_voice_cost(&r,10,5)==15000u);
+ assert(rt_rx_unified_lead(&r,10)==10000u);
+ assert(rt_rx_unified_restore_cost(&r)==RT_RX_RESTORE_US);
+ rt_rx_unified_switch_sample(&r,RT_RX_SW_COLD,18400u);
+ assert(!r.warm_us&&rt_rx_unified_lead(&r,10)==10000u);
+ rt_rx_unified_switch_sample(&r,RT_RX_SW_WARM,3500u);
+ assert(rt_rx_unified_voice_cost(&r,10,5)==18500u&&rt_rx_unified_lead(&r,10)==13500u);
+ rt_rx_unified_switch_sample(&r,RT_RX_SW_WARM,2500u);
+ assert(r.warm_us<3500u&&r.warm_us>2500u&&r.switch_stats[RT_RX_SW_WARM].count==2&&r.switch_stats[RT_RX_SW_WARM].total==6000u&&r.switch_stats[RT_RX_SW_WARM].max==3500u);
+ rt_rx_unified_switch_sample(&r,RT_RX_SW_AIS_BACK,4000u);assert(rt_rx_unified_restore_cost(&r)==4000u);
+ rt_rx_unified_switch_sample(&r,RT_RX_SW_AIS_BACK,10000u);assert(rt_rx_unified_restore_cost(&r)==10000u);
+ r.ais=true;r.started=10000u;rt_rx_unified_captured(&r,35000u);
+ assert(rt_rx_unified_lead(&r,10)==25000u&&r.switch_stats[RT_RX_SW_AIS_READY].max==25000u);
+ r.voice_visit_us=35000u;assert(rt_rx_unified_voice_cost(&r,10,5)==35000u);
+ puts("PASS measured warm/cold/ready/return costs, no fixed RF padding");
+}
+int main(void){measured_switch();full_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}

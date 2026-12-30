@@ -50,7 +50,14 @@ static void lease_test(void){
  assert(!rt_ais_smart_lease(&a,60000,60000000,170000,14000,25000,0,0,&lease));
  puts("PASS individual lease freshness, whole-slot discovery and bounded voice protection");
 }
-int main(void){
+static void discovery_batch(void){
+ static RtTmrAis a;rt_tmr_ais_enter(&a);a.settings.rx_mode=TR_AIS_RX_SMART;
+ RtAisLease lease;assert(rt_ais_smart_lease_with_restore(&a,1000,1000000,172000,18000,26000,13000,3,0,&lease));
+ assert(lease.continuous&&!lease.predicted&&lease.normal_us>=107333u&&lease.hard_us<=167000u);
+ assert(rt_ais_smart_lease_with_restore(&a,1000,1000000,60000,18000,26000,13000,3,0,&lease));
+ assert(!lease.continuous&&lease.normal_us==60000u&&lease.hard_us==60000u);
+}
+int main(void){discovery_batch();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

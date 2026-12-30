@@ -43,13 +43,16 @@ static void mute(void *ctx,bool on){
 }
 static bool tune(void *ctx,uint32_t hz,TrMod mod){
  RtTmrRadio *r=ctx;
+ bool prepared=r->prequiet_once;r->prequiet_once=false;
  if(r->fault)return false;
  if(hz<=64000000u||hz>600000000u||hz%10u||mod>TR_AM){if(r->tuned)rt_tmr_radio_off(r);return false;}
  if(r->tuned&&r->hz==hz&&r->mod==mod)return true;
  /* Only skip the cold pre-VCO wait when RX power is actually still on.
     Caller still observes the full post-tune settle window. */
  uint16_t power=0;bool warm=r->fast_rx&&r->tunes&&get(r,0x37,&power)&&power==0x1f0f;
- if(warm)rt_tmr_radio_quiet(r);else rt_tmr_radio_off(r);
+ r->last_tune_cold=!warm;
+ if(warm){if(!prepared||r->tuned)rt_tmr_radio_quiet(r);}
+ else rt_tmr_radio_off(r);
  if(r->fault)return false;
  static const uint16_t init[][2]={{0x13,0x03be},{0x12,0x037b},{0x11,0x027b},{0x10,0x007a},{0x14,0x0019},{0x49,0x2a38},{0x7b,0x8420}};
  if(!r->tunes)for(unsigned i=0;i<sizeof init/sizeof init[0];i++)if(!put(r,init[i][0],init[i][1]))return fail(r);

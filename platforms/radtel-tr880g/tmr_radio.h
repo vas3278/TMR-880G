@@ -2,7 +2,7 @@
 #define RT_TMR_RADIO_H
 #include "../../triple/runtime.h"
 #include "diagnostics/bsp_rf.h"
-typedef struct {bsp_rf *rf;uint32_t hz;TrMod mod;bool tuned,fault,muted,fast_rx;uint8_t rx_dac_gain;uint32_t tunes,samples,errors;} RtTmrRadio;
+typedef struct {bsp_rf *rf;uint32_t hz;TrMod mod;bool tuned,fault,muted,fast_rx,last_tune_cold,prequiet_once;uint8_t rx_dac_gain;uint32_t tunes,samples,errors;} RtTmrRadio;
 void rt_tmr_radio_init(RtTmrRadio *,bsp_rf *);
 TrRxIO rt_tmr_radio_io(RtTmrRadio *);
 void rt_tmr_radio_off(RtTmrRadio *);

@@ -110,6 +110,31 @@ void rt_rx_unified_observe(RtRxUnified*r,uint32_t now,uint8_t enabled,uint8_t va
     epoch is only needed to admit previously unseen observations. */
  if(r->seen==r->enabled)r->since=now;
 }
+static uint32_t learn(uint32_t old,uint32_t elapsed){
+ if(elapsed>=old)return elapsed;
+ return (uint32_t)(((uint64_t)old*7u+elapsed+7u)/8u);
+}
+void rt_rx_unified_switch_sample(RtRxUnified*r,RtRxSwitchPath path,uint32_t us){
+ if((unsigned)path>=RT_RX_SW_COUNT||!us)return;
+ RtRxSwitchStats*s=&r->switch_stats[path];
+ if(s->count!=UINT32_MAX){s->total+=us;++s->count;}
+ if(us>s->max)s->max=us;
+ if(path==RT_RX_SW_WARM)r->warm_us=learn(r->warm_us,us);
+ if(path==RT_RX_SW_AIS_BACK)r->restore_us=learn(r->restore_us,us);
+}
+uint32_t rt_rx_unified_voice_cost(const RtRxUnified*r,unsigned settle,unsigned window){
+ uint32_t nominal=RT_RX_TMR_FRAME_US(settle,window)+r->warm_us;
+ return r->voice_visit_us>nominal?r->voice_visit_us:nominal;
+}
+uint32_t rt_rx_unified_lead(const RtRxUnified*r,unsigned settle){
+ uint32_t nominal=1000u*settle+r->warm_us;
+ return r->ready_us>nominal?r->ready_us:nominal;
+}
+uint32_t rt_rx_unified_restore_cost(const RtRxUnified*r){
+ /* Startup admission reserve until a completed restore has been measured.
+    Hardware ADC fail-closed deadline remains independent. */
+ return r->restore_us?r->restore_us:RT_RX_RESTORE_US;
+}
 uint32_t rt_rx_unified_budget(const RtRxUnified*r,uint32_t now,uint32_t voice_reserve){
  if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(r->enabled&&!r->served))return 0;
  uint32_t free=RT_RX_MAX_AIS_US;
@@ -140,8 +165,8 @@ void rt_rx_unified_captured(RtRxUnified*r,uint32_t now){
  uint32_t elapsed=now-r->started;
  /* Update upward immediately; decay a prior cold/slow handover over
     subsequent successful warm captures. Planner adds an independent guard. */
- if(elapsed>r->ready_us)r->ready_us=elapsed;
- else r->ready_us=(7u*r->ready_us+elapsed+7u)/8u;
+ rt_rx_unified_switch_sample(r,RT_RX_SW_AIS_READY,elapsed);
+ r->ready_us=learn(r->ready_us,elapsed);
 }
 /* Count exploration only after actual listening, not a failed/aborted tune. */
 void rt_rx_unified_visit(RtRxUnified*r,uint32_t now){if(r->ais){r->explored[r->channel]=now;r->explored_mask|=(uint8_t)(1u<<r->channel);}}

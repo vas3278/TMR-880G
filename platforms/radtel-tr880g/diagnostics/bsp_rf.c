@@ -200,8 +200,8 @@ int bsp_rf_tx_shutdown(bsp_rf *r){
  * original voice and RF filter values rather than changing the voice profile. */
 int bsp_rf_ais_begin(bsp_rf *r,bsp_rf_ais_state *s){
  if(!s||bsp_rf_rx_guard(r))return -1;
- uint16_t pa,link;
- if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||pa!=0x007f||link!=0)return -1;
+ uint16_t pa,link,gate;
+ if(read_word(r,0,0x36,&pa)||read_word(r,0,0x30,&link)||read_word(r,0,0x33,&gate)||pa!=0x007f||link!=0||gate!=0)return -1;
  if(read_word(r,0,0x2b,&s->filters)||read_word(r,0,0x31,&s->compander)||read_word(r,0,0x43,&s->bandwidth)||
     read_word(r,0,0x48,&s->af_gain)||read_word(r,0,0x4b,&s->alc)||
     s->filters==0xffffu||s->compander==0xffffu||s->bandwidth==0xffffu||s->af_gain==0xffffu||s->alc==0xffffu)return -1;

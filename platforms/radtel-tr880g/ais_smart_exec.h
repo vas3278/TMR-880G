@@ -11,4 +11,6 @@ uint16_t rt_ais_info_reward(const RtAisStore*,uint32_t mmsi,uint32_t now_ms,uint
 typedef struct {uint64_t slot;uint32_t slot_in_us,normal_us,hard_us;uint8_t channel;bool predicted,soft,cooldown,continuous;} RtAisLease;
 bool rt_ais_smart_lease(RtTmrAis*,uint32_t now_ms,uint32_t now_us,uint32_t budget_us,
                         uint32_t lead_us,uint32_t voice_slot_us,unsigned explore,unsigned preferred,RtAisLease*);
+bool rt_ais_smart_lease_with_restore(RtTmrAis*,uint32_t now_ms,uint32_t now_us,uint32_t budget_us,
+ uint32_t lead_us,uint32_t voice_slot_us,uint32_t restore_us,unsigned explore,unsigned preferred,RtAisLease*);
 #endif

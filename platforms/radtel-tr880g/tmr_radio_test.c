@@ -42,9 +42,13 @@ int main(void){
  /* Warm mode keeps RX power but PA/link safely off; after a
     cold off, the stock delay is still mandatory. */
  r.fast_rx=true;rt_tmr_radio_quiet(&r);assert(!r.tuned&&!audio&&regs[0x30]==0&&regs[0x36]==0x007f&&regs[0x37]==0x1f0f);
- assert(io.tune(io.ctx,161975000,TR_FMW)&&settles==base&&r.tuned);
+ unsigned quiet_writes=writes;r.prequiet_once=true;
+ assert(io.tune(io.ctx,161975000,TR_FMW)&&settles==base&&r.tuned&&!r.prequiet_once&&!r.last_tune_cold);
+ assert(writes-quiet_writes==10); /* no repeated three quiet writes */
+ rt_tmr_radio_quiet(&r);unsigned regular=writes;
+ assert(io.tune(io.ctx,161975000,TR_FMW)&&writes-regular==13); /* normal path still checks/shuts down */
  rt_tmr_radio_off(&r);assert(regs[0x37]==0x1d0f);
- assert(io.tune(io.ctx,162025000,TR_FMW)&&settles==base+1);
+ r.prequiet_once=true;assert(io.tune(io.ctx,162025000,TR_FMW)&&settles==base+1&&r.last_tune_cold&&!r.prequiet_once);
  r.fast_rx=false;assert(io.tune(io.ctx,156800000,TR_FMW)&&settles==base+2);
  fail_reg=0x38;assert(!io.tune(io.ctx,145620000,TR_FMN)&&r.fault&&!r.tuned&&!audio&&regs[0x30]==0&&regs[0x36]==0x007f&&regs[0x33]==0);
  n=writes;assert(!io.tune(io.ctx,156800000,TR_FMW)&&writes==n);
