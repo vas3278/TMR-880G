@@ -35,6 +35,9 @@ static void discard_backlog(RtTmrAis*a){
 }
 void rt_tmr_ais_enter(RtTmrAis*a){
  /* Keep the acquired vessel store and GPS fix across mode changes. */
+#ifdef RT_AIS_UNIFIED
+ a->smart.store=&a->store;
+#endif
  a->settings=tr_ais_defaults();rt_ais_smart_reset(&a->smart);a->schedule=(RtAisSchedule){0};
  a->config=(RtAisScheduleConfig){1000,12,100,180,RT_AIS_CH1};
  a->capture=a->fault=a->tune_ok=a->tune_error=a->stats_page=false;
@@ -133,9 +136,9 @@ extern void rt_ais_replay_accepted(const uint8_t *,unsigned);
 #endif
 static void accept(RtTmrAis*a,const uint8_t*raw,unsigned bytes,uint32_t base,int32_t start,uint32_t now){
  REPLAY_ACCEPT(raw,bytes);
- rt_ais_smart_packet(&a->smart,a->schedule.channel,raw,bytes,base,start);
  inc(&a->sql_ok);inc(&a->frames[a->schedule.channel]);pulse(a,RT_AIS_LED_OK);
  RtAisMessage m;if(rt_ais_frame(raw,bytes,now,&m)>0)(void)rt_ais_ingest(&a->store,&m,now);
+ rt_ais_smart_packet(&a->smart,a->schedule.channel,raw,bytes,base,start);
 }
 #if RT_ML_SPS==5
 void rt_tmr_ais_work(RtTmrAis*a,uint32_t now){

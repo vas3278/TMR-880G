@@ -8,7 +8,7 @@ void rt_tmr_ais_smart_step(RtTmrAis*,const RtTmrAisIO*,RtAisPlanExec*,uint32_t,u
 uint16_t rt_ais_info_reward(const RtAisStore*,uint32_t mmsi,uint32_t now_ms,uint32_t ahead_ms);
 /* A causal, one-slot appointment; no heap or decoder scratch. The
  * hard RF/ADC cap is independent of the soft voice target. */
-typedef struct {uint64_t slot;uint32_t slot_in_us,normal_us,hard_us;uint8_t channel;bool predicted,soft,cooldown;} RtAisLease;
+typedef struct {uint64_t slot;uint32_t slot_in_us,normal_us,hard_us;uint8_t channel;bool predicted,soft,cooldown,continuous;} RtAisLease;
 bool rt_ais_smart_lease(RtTmrAis*,uint32_t now_ms,uint32_t now_us,uint32_t budget_us,
                         uint32_t lead_us,uint32_t voice_slot_us,unsigned explore,unsigned preferred,RtAisLease*);
 #endif

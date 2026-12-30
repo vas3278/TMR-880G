@@ -1512,7 +1512,7 @@ static bool unified_acquire(uint32_t now,const RtAisLease*lease){
  status_mark(update_time(),RT_STATUS_SWITCH);
  if(lease->soft)rt_rx_count(&unified.soft_grants);
  unified_lease=*lease;rt_rx_unified_finish(&unified,now,lease->normal_us);
- ais.fast_stop_on_valid=!lease->soft;ais.fast_stop_predicted=lease->predicted;ais.fast_stop_slot=lease->slot;
+ ais.fast_stop_on_valid=!lease->soft&&!lease->continuous;ais.fast_stop_predicted=lease->predicted;ais.fast_stop_slot=lease->slot;
  unified_capture_at=now;unified_frames_at=ais.fast_ok+ais.fast_rescued;
  transmitter.inhibited=true;rt_tmr_radio_quiet(&radio);
  if(radio.fault||bsp_rf_ais_begin(&rf_bus,&ais_rf)){
@@ -1619,7 +1619,7 @@ static int unified_ais_tick(void){
  if(ais.fast_early_done)return unified_release(false)?0:-1;
  bool busy=rt_tmr_ais_busy(&ais)||ais.scan!=ais.head;
  bool accepted=ais.fast_ok+ais.fast_rescued!=unified_frames_at;
- if(unified_lease.soft)accepted=false; /* do not close before the soft forecast */
+ if(unified_lease.soft||unified_lease.continuous)accepted=false; /* do not close before the soft forecast */
  if(accepted&&unified_lease.predicted){
   /* Never close on a frame from before the appointment. */
   accepted=ais.fast_last_valid&&ais.fast_last_stamped&&ais.smart.capture_valid&&ais.fast_last_start<=ais.scan&&
