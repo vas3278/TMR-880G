@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Permanent host preview: exact C glyphs, production render callback and queue.
+# Both CI workflows use this runner: TMR_UI_VISUAL_TEST is required for
+# text-event assertions and production defines are required for menu geometry.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 p=platforms/radtel-tr880g
