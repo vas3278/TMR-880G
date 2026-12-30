@@ -1,14 +1,23 @@
 #include "ais_model.h"
 #include <math.h>
 #include <string.h>
-#define PI 3.14159265358979323846
+#define PI 3.14159265358979323846f
 static bool alarm(uint32_t m){unsigned p=m/1000000;return p==970||p==972||p==974;}
 static bool fresh(const RtFix*f,uint32_t now,uint32_t age){return rt_fix_valid(f)&&now-f->ms<=age;}
+/* Reduce the centidegree course before converting to float: exact zero
+ * components for cardinal courses and no precision loss near 360 degrees. */
+static float course_sin(unsigned course){
+ int32_t d=(int32_t)(course%36000u);
+ if(d>18000)d-=36000;
+ if(d>9000)d=18000-d;
+ else if(d<-9000)d=-18000-d;
+ return sinf(d*(PI/18000.f));
+}
 static bool velocity(const RtFix*f,bool sv,bool cv,float*x,float*y){
  *x=*y=0;if(!sv||f->sog_ckn>10220)return false;
  if(!f->sog_ckn)return true;
  if(!cv||f->cog_cdeg>=36000)return false;
- double a=f->cog_cdeg*PI/18000;*x=(float)(sin(a)*f->sog_ckn/6000);*y=(float)(cos(a)*f->sog_ckn/6000);return true;
+ float v=f->sog_ckn/6000.f;*x=course_sin(f->cog_cdeg)*v;*y=course_sin(f->cog_cdeg+9000u)*v;return true;
 }
 static void pos(const RtFix*,const RtFix*,float*,float*);
 bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
@@ -53,8 +62,8 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
  a->fix=m->fix;a->sog_valid=m->sog_valid;a->cog_valid=m->cog_valid;return true;
 }
 static void pos(const RtFix*a,const RtFix*b,float*x,float*y){
- double d,b0;rt_nav_geometry(a,b,&d,&b0);
- *x=(float)(d*sin(b0));*y=(float)(d*cos(b0));
+ float d,b0;rt_nav_geometry(a,b,&d,&b0);
+ *x=d*sinf(b0);*y=d*cosf(b0);
 }
 static int rank(const RtAisRow*r){return r->flags&1?0:r->flags&2?1:r->flags&4?2:r->flags&8?3:4;}
 static bool before(const RtAisRow*a,const RtAisRow*b,const RtAisStore*s,uint32_t now){

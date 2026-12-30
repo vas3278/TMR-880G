@@ -137,8 +137,23 @@ jobs:
 
       - name: RT880G navigation and survival host tests
         run: |
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/navigation.c platforms/radtel-tr880g/survival.c platforms/radtel-tr880g/nav_test.c -lm -o /tmp/rt880-nav-test
+          cc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all platforms/radtel-tr880g/navigation.c platforms/radtel-tr880g/survival.c platforms/radtel-tr880g/nav_test.c -lm -o /tmp/rt880-nav-test
           /tmp/rt880-nav-test
+      - name: RT880G FPU object and startup checks (no firmware link)
+        run: |
+          cd platforms/radtel-tr880g
+          arch=(-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=softfp)
+          for f in navigation ais_model; do
+            arm-none-eabi-gcc "${arch[@]}" -std=c2x -Os -fno-math-errno -ffp-contract=off -Wall -Wextra -Werror -Wdouble-promotion -c "$f.c" -o "/tmp/$f-fpu.o"
+            arm-none-eabi-nm -u "/tmp/$f-fpu.o" > "/tmp/$f-fpu.nm"
+            if grep -Eq '__aeabi_(d(add|sub|rsub|mul|div|cmp|2|neg)|[iulf]+2d)' "/tmp/$f-fpu.nm"; then exit 1; fi
+          done
+          arm-none-eabi-objdump -d /tmp/navigation-fpu.o > /tmp/navigation-fpu.asm
+          grep -Eq 'v(add|sub|mul|div)\.f32' /tmp/navigation-fpu.asm
+          grep -Eq 'vsqrt\.f32' /tmp/navigation-fpu.asm
+          arm-none-eabi-gcc "${arch[@]}" -DRT_PRODUCTION_FAULT_LOG -DRT_PRODUCTION_FPU -c diagnostics/target_candidate.S -o /tmp/fpu-startup.o
+          arm-none-eabi-objdump -d /tmp/fpu-startup.o > /tmp/fpu-startup.asm
+          grep -Eiq 'vmsr.*fpscr' /tmp/fpu-startup.asm
       - name: AIS decoder, navigation model and native UI host tests
         run: |
           cd platforms/radtel-tr880g
@@ -186,7 +201,7 @@ jobs:
       - name: Production AIS target syntax only (no firmware build)
         run: |
           read -ra defines < platforms/radtel-tr880g/production-defines.txt
-          arm-none-eabi-gcc -std=c2x -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -fshort-enums -Wall -Wextra -Werror "${defines[@]}" -fsyntax-only platforms/radtel-tr880g/{tmr_target,tmr_ui,tmr_ais_live,air_record,ais_fast,ais_dma_stream,ais_payload_stream,ais_preamble_block,time_sync,ais_smart,ais_smart_exec,rx_unified,tmr_store,tmr_radio}.c platforms/radtel-tr880g/diagnostics/{bsp_time,bsp_gps,bsp_panel,bsp_rf}.c triple/{controls,scheduler}.c
+          arm-none-eabi-gcc -std=c2x -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=softfp -fno-math-errno -ffp-contract=off -fshort-enums -Wall -Wextra -Werror "${defines[@]}" -fsyntax-only platforms/radtel-tr880g/{tmr_target,tmr_ui,tmr_ais_live,air_record,ais_fast,ais_dma_stream,ais_payload_stream,ais_preamble_block,time_sync,ais_smart,ais_smart_exec,rx_unified,tmr_store,tmr_radio}.c platforms/radtel-tr880g/diagnostics/{bsp_time,bsp_gps,bsp_panel,bsp_rf}.c triple/{controls,scheduler}.c
       - name: TMR TX calibration and sequencing regression
         run: cc -std=c11 -O2 -Wall -Wextra -Werror -DTR_USER_NAME_MAX=6u platforms/radtel-tr880g/tmr_tx.c platforms/radtel-tr880g/tmr_tx_test.c triple/triple.c triple/plans.c dcs.c -o /tmp/tmr_tx_test && /tmp/tmr_tx_test
       - name: TMR internal journal persistence and power-loss regression

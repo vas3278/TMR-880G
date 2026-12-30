@@ -3,6 +3,9 @@
  */
 .syntax unified
 .cpu cortex-m4
+#ifdef RT_PRODUCTION_FPU
+.fpu fpv4-sp-d16
+#endif
 .thumb
 /* Stack-independent external-low requests, only for known F423.
  * This is a GPIO containment attempt, not a physical RF-off guarantee. */
@@ -290,6 +293,38 @@ Reset_Handler:
  str r3,[r1],#4
  b 4b
 5:
+#ifdef RT_PRODUCTION_FPU
+ /* FPU enabled only after identity/RF containment and RAM initialization.
+    Eager automatic exception context: reserve the extended frame in the
+    existing stack, do not inherit lazy state or rounding from the loader. */
+ ldr r0, =0xe000ed88 /* CPACR */
+ ldr r1, [r0]
+ orr r1,r1,#0x00f00000
+ str r1,[r0]
+ dsb
+ isb
+ ldr r1,[r0]
+ and r1,r1,#0x00f00000
+ cmp r1,#0x00f00000
+ bne Fault_Handler
+ ldr r0, =0xe000ef34 /* FPCCR */
+ ldr r1,[r0]
+ tst r1,#1 /* LSPACT */
+ bne Fault_Handler
+ bic r1,r1,#0x40000000 /* LSPEN = 0 */
+ orr r1,r1,#0x80000000 /* ASPEN = 1 */
+ str r1,[r0]
+ movs r1,#0
+ ldr r0, =0xe000ef3c /* FPDSCR: IEEE rounding, no flush-to-zero */
+ str r1,[r0]
+ dsb
+ isb
+ vmsr fpscr,r1
+ mrs r0,control
+ bic r0,r0,#4 /* start with no active thread FP context */
+ msr control,r0
+ isb
+#endif
  mov.w r12,#53
  bl Early_Fault_UART
  bl bsp_target_boot

@@ -107,7 +107,26 @@ static void fixed_objects(void){
  assert(sizeof(RtAisRecord)==60); /* reuse static type byte, no added record RAM */
  puts("PASS base, mobile UTC response, all 32 AtoN codes, physical/virtual dimensions and packed storage");
 }
-int main(void){position_jump();extended_types();static_data();fixed_objects();
+/* Head-on/pass scenarios at high latitude and across the dateline.
+ * Independent double reference for planar CPA derived from spherical geometry. */
+static void cpa_precision(void){
+ const double k=acos(-1.)/1800000000.;
+ RtAisStore s={0};RtAisView v;
+ for(unsigned i=0;i<4;i++){
+  s.own=(RtFix){.lat_e7=i&1?800000000:600000000,.lon_e7=i&2?1799900000:250000000,.ms=1000,.sog_ckn=1200,.cog_cdeg=9000,.valid=true,.motion_valid=true};
+  RtAisRecord *r=&s.records[0];r->mmsi=123456789;r->first_ms=r->last_rx_ms=1000;r->sog_valid=r->cog_valid=true;
+  int64_t lon=(int64_t)s.own.lon_e7+4000000;if(lon>1800000000LL)lon-=3600000000LL;
+  r->fix=(RtFix){.lat_e7=s.own.lat_e7+10000,.lon_e7=(int32_t)lon,.ms=1000,.sog_ckn=1200,.cog_cdeg=27000,.valid=true,.motion_valid=true};
+  double p=s.own.lat_e7*k,q=r->fix.lat_e7*k,l=remainder(((double)r->fix.lon_e7-s.own.lon_e7)*k,2*acos(-1.));
+  double y=sin(l)*cos(q),x=cos(p)*sin(q)-sin(p)*cos(q)*cos(l),dot=sin(p)*sin(q)+cos(p)*cos(q)*cos(l);
+  double d=6371008.8*atan2(hypot(x,y),dot),brg=atan2(y,x);
+  double cpa=fabs(d*cos(brg)),tcpa=d*sin(brg)/(24.*1852./60.);
+  rt_ais_analyze(&s,1000,(RtAisPolicy){60,2,500},&v);
+  assert(v.count==1&&(v.rows[0].flags&RT_AIS_CPA));
+  assert(fabs((double)v.rows[0].cpa_m-cpa)<.05&&fabs((double)v.rows[0].tcpa_min-tcpa)<.001);
+ }
+}
+int main(void){cpa_precision();position_jump();extended_types();static_data();fixed_objects();
  uint8_t p[53];RtAisMessage m;packet(p,1,972123456);put(p,50,10,128);put(p,61,28,(uint32_t)-600000);put(p,89,27,36000000);put(p,116,12,900);
  assert(rt_ais_decode(p,168,100,&m)==1&&m.fix.lon_e7==-10000000&&m.fix.lat_e7==600000000&&m.fix.sog_ckn==1280&&m.fix.cog_cdeg==9000);
  char a[169],ln[90];armorize(p,168,a);snprintf(ln,sizeof ln,"!AIVDM,1,1,,A,%.28s,0",a);RtAisNmea nm={0};assert(feed(&nm,ln,&m)==1);

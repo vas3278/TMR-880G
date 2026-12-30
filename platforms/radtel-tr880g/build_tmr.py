@@ -15,7 +15,8 @@ for directory in (out,package):
     if directory.exists(): shutil.rmtree(directory)
     directory.mkdir(parents=True)
 
-flags=["-mcpu=cortex-m4","-mthumb","-mfloat-abi=soft","-std=c2x","-Os","-fshort-enums","-ffunction-sections","-fdata-sections","-Wall","-Wextra","-Werror"]+shlex.split((src/"production-defines.txt").read_text())
+arch=["-mcpu=cortex-m4","-mthumb","-mfpu=fpv4-sp-d16","-mfloat-abi=softfp"]
+flags=arch+["-fno-math-errno","-ffp-contract=off","-std=c2x","-Os","-fshort-enums","-ffunction-sections","-fdata-sections","-Wall","-Wextra","-Werror"]+shlex.split((src/"production-defines.txt").read_text())
 def run(*a):
     subprocess.run(a,cwd=root,check=True)
 sources=[root/Path(x).with_suffix(".c") for x in re.findall(r"triple/[a-z_]+\.o",(root/"triple/core.mk").read_text())]
@@ -43,10 +44,10 @@ for i,s in enumerate(sources):
     if "-flto" not in speed:
         print(o.with_suffix(".su").read_text(),flush=True)
 entry=out/"entry.o"
-run("arm-none-eabi-gcc",*flags[:3],"-DRT_PRODUCTION_FAULT_LOG","-c",diag/"target_candidate.S","-o",entry)
+run("arm-none-eabi-gcc",*arch,"-DRT_PRODUCTION_FAULT_LOG","-DRT_PRODUCTION_FPU","-c",diag/"target_candidate.S","-o",entry)
 elf=out/"TMR-880G-BASE-BENCH.elf"
 try:
-    run("arm-none-eabi-gcc",*flags[:3],"-Oz","-flto","-fshort-enums","-ffunction-sections","-fdata-sections","-fstack-usage","-nostartfiles","--specs=nano.specs","--specs=nosys.specs","-T",src/"diagnostic-bench.ld","-Wl,--gc-sections,-Map="+str(out/"tmr.map"),entry,*objs,"-lm","-o",elf)
+    run("arm-none-eabi-gcc",*arch,"-fno-math-errno","-ffp-contract=off","-Oz","-flto","-fshort-enums","-ffunction-sections","-fdata-sections","-fstack-usage","-nostartfiles","--specs=nano.specs","--specs=nosys.specs","-T",src/"diagnostic-bench.ld","-Wl,--gc-sections,-Map="+str(out/"tmr.map"),entry,*objs,"-lm","-o",elf)
 except subprocess.CalledProcessError:
     if (out/"tmr.map").exists():
         for line in (out/"tmr.map").read_text().splitlines():
@@ -56,6 +57,11 @@ except subprocess.CalledProcessError:
 # primitive is inside the existing startup SRAM copy, and has no calls.
 symbol_lines=subprocess.check_output(["arm-none-eabi-nm","-S","--defined-only",elf],text=True).splitlines()
 symbols={line.split()[-1]:line.split() for line in symbol_lines if line.split()}
+# Do not silently link software double arithmetic back into production.
+assert not any(re.match(r"__aeabi_(?:d(?:add|sub|rsub|mul|div|cmp|2|neg)|[iulf]+2d)",name) for name in symbols), "software double arithmetic linked"
+fp_dis=subprocess.check_output(["arm-none-eabi-objdump","-d",elf],text=True)
+assert re.search(r"\bv(?:add|sub|mul|div)\.f32\b",fp_dis), "no hardware float arithmetic"
+assert re.search(r"\bvsqrt\.f32\b",fp_dis), "no hardware square root"
 addr=lambda name:int(symbols[name][0],16)
 ram_op=addr("nv_flash_op")
 ram_size=int(symbols["nv_flash_op"][1],16)
@@ -65,7 +71,8 @@ ram_margin=addr("_stack_limit")-addr("_end")
 stack_reserved=addr("_stack_top")-addr("_stack_limit")
 print("RAM end / stack limit:",hex(addr("_end")),hex(addr("_stack_limit")), "margin:",ram_margin)
 # Per-function stack usage is not a call-chain proof; reject an oversized
-# individual frame and retain the reports for later hardware stack testing.
+# individual frame plus a worst-case aligned FP exception frame (108 B),
+# and retain the reports for later hardware stack testing.
 max_frame=0
 lto_reports=list(out.glob("*.ltrans*.su"))
 assert lto_reports, "LTO final stack reports missing"
@@ -76,7 +83,7 @@ for report in out.glob("*.su"):
         fields=line.rsplit("\t",2)
         if len(fields)==3:
             frame=int(fields[1]);max_frame=max(max_frame,frame)
-            assert frame<=stack_reserved, f"Stack frame exceeds reservation: {line}"
+            assert frame+108<=stack_reserved, f"Stack frame exceeds reservation: {line}"
 
 assert addr("_nv_start")==0x0803C000 and addr("_nv_end")==0x08040000
 dis=subprocess.check_output(["arm-none-eabi-objdump","-D",f"--start-address={ram_op}",f"--stop-address={ram_op+ram_size}",elf],text=True)
@@ -93,7 +100,7 @@ assert all((v&1) and 0x08002a00<=(v&~1)<0x08002800+len(data) for v in struct.unp
 image=data+b"\xff"*(246*1024-len(data))
 assert image[-16384:]==b"\xff"*16384 # fresh installs have an erased journal
 (package/"TMR-880G-RX-TX.bin").write_bytes(image)
-(package/"manifest.json").write_text(json.dumps(dict(commit=commit,compiler=compiler,compile_flags=flags,fast_compile_override="-O3",ui_nav_compile_override="-Oz -flto",size_lto_modules=sorted(size_lto),ram_margin_bytes=ram_margin,stack_reserved_bytes=stack_reserved,max_static_stack_frame_bytes=max_frame,status="experimental-rx-tx-bench",hardware_verified=False,tx_enabled=True,tx_hardware_verified=False,tx_requires_factory_calibration=True,nor_writes=False,internal_settings_journal=True,settings_journal_start="0x0803C000",settings_journal_bytes=16384,settings_persistence_hardware_verified=False,ais_primary_rx_experimental=True,rx_unified_experimental=True,tmr_deadline_us=300000,ais_information_fresh_ms=5000,ais_individual_reservations_per_target=6,ais_lookahead_slots=39,ais_discovery_max_slots=3,side_ptt_poll_during_voice_only=True,ais_mlse=True,ais_shared_block_stream=True,ais_adc_samples_per_symbol=4,ais_dma_half_samples=128,ais_default_gain_db=18,ais_speaker_muted=True,ais_crc_led=True,ais_pa5_hdlc_diagnostics=False,ais_known_fixture_calibration=False,ais_hardware_verified=False,air_recorder=True,air_record_format="AIRREC3",air_archive_format="AIRREC2",uart_default=115200,external_w83_telemetry=False,air_record_default_sps=4,air_record_max_batch=1000,air_record_hardware_verified=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
+(package/"manifest.json").write_text(json.dumps(dict(commit=commit,compiler=compiler,compile_flags=flags,fpu="fpv4-sp-d16",fpu_exception_frame_budget_bytes=108,software_double_linked=False,fast_compile_override="-O3",ui_nav_compile_override="-Oz -flto",size_lto_modules=sorted(size_lto),ram_margin_bytes=ram_margin,stack_reserved_bytes=stack_reserved,max_static_stack_frame_bytes=max_frame,status="experimental-rx-tx-bench",hardware_verified=False,tx_enabled=True,tx_hardware_verified=False,tx_requires_factory_calibration=True,nor_writes=False,internal_settings_journal=True,settings_journal_start="0x0803C000",settings_journal_bytes=16384,settings_persistence_hardware_verified=False,ais_primary_rx_experimental=True,rx_unified_experimental=True,tmr_deadline_us=300000,ais_information_fresh_ms=5000,ais_individual_reservations_per_target=6,ais_lookahead_slots=39,ais_discovery_max_slots=3,side_ptt_poll_during_voice_only=True,ais_mlse=True,ais_shared_block_stream=True,ais_adc_samples_per_symbol=4,ais_dma_half_samples=128,ais_default_gain_db=18,ais_speaker_muted=True,ais_crc_led=True,ais_pa5_hdlc_diagnostics=False,ais_known_fixture_calibration=False,ais_hardware_verified=False,air_recorder=True,air_record_format="AIRREC3",air_archive_format="AIRREC2",uart_default=115200,external_w83_telemetry=False,air_record_default_sps=4,air_record_max_batch=1000,air_record_hardware_verified=False,raw_bytes=len(data),image_bytes=len(image),sha256=hashlib.sha256(image).hexdigest()),indent=2)+"\n")
 (package/"size.txt").write_text((out/"size.txt").read_text())
 print("TMR RX/TX bench:",len(data),"bytes (calibration-gated FM TX, hardware acceptance pending)")
 

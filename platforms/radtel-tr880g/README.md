@@ -5,8 +5,9 @@
 # RADTEL RT-880G (historical target ID radtel-tr880g)
 Community reverse engineering identifies AT32F423RCT7-7, Cortex-M4F,
 256 KiB flash and 48 KiB SRAM. Confirm on the actual G board before linking
-an application. The port build uses Cortex-M4 soft-float ABI until clock/FPU
-startup is implemented. Both BK4819 paths require independent verification.
+an application. The historical relocatable port uses Cortex-M4 soft-float ABI. The production
+TMR build uses FPv4-SP-D16 / softfp with explicit, identity-gated FPU startup;
+hardware acceptance is pending. See TODO.md for the precision/stack checks. Both BK4819 paths require independent verification.
 
 ## Build
 Run `python3 platforms/radtel-tr880g/build.py` with the same pinned ARM GCC

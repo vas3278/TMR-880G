@@ -19,7 +19,7 @@ bool rt_nav_mark(RtNav *,uint32_t);
 bool rt_nav_select(RtNav *,uint32_t,uint32_t);
 void rt_nav_ack(RtNav *);
 bool rt_nav_clear_search(RtNav *);
-void rt_nav_geometry(const RtFix *,const RtFix *,double *distance_nm,double *bearing_rad);
+void rt_nav_geometry(const RtFix *,const RtFix *,float *distance_nm,float *bearing_rad);
 bool rt_nav_fix_solution(const RtFix *,const RtFix *,bool local_point,uint32_t,RtSolution *);
 bool rt_nav_solution(const RtNav *,uint32_t,RtSolution *);
 unsigned rt_nav_rank(const RtNav *,uint32_t,uint8_t out[RT_NAV_CAP]);
