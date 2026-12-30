@@ -12,6 +12,8 @@
 #define RT_RX_MAX_AIS_US 180000u /* side PTT must get another ADC visit */
 #define RT_RX_EXPLORE_US 1000000u
 #define RT_RX_RESTORE_US 8000u /* reserve inside 180 ms total RF/ADC cap; verify on hardware */
+#define RT_RX_SCAN_SLOTS 2250u
+#define RT_RX_SCAN_BYTES ((RT_RX_SCAN_SLOTS+7u)/8u)
 #define RT_RX_STATS_BINS 12u
 #define RT_RX_STATS_BIN_US 5000000u
 #define RT_RX_ALIGN_MARGIN_US 500u /* cooperative launch allowance */
@@ -24,11 +26,12 @@ typedef struct {
  /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
  uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];
  uint16_t stat_count[RT_RX_STATS_BINS];
- /* A full round needs a new valid visit to every enabled VRS and AIS A/B. */
- uint32_t scan_at,scan_sum_ms[RT_RX_STATS_BINS],scan_max_ms[RT_RX_STATS_BINS];
- uint16_t scan_count[RT_RX_STATS_BINS];
- uint8_t scan_seen,stat_index;
- bool scan_active;
+ /* Exact unique slot coverage across recurring AIS minute frames. */
+ uint64_t scan_total_ms;
+ uint32_t scan_at_ms,scan_clock_ms,scan_epoch,scan_last_ms,scan_max_ms,scan_rounds;
+ uint16_t scan_count[RT_RX_STATS_BINS],scan_slots[2];
+ uint8_t scan_map[2][RT_RX_SCAN_BYTES],scan_seen,stat_index;
+ bool scan_active,scan_qualified;
  uint8_t enabled,seen,missed,served,explored_mask,mode,channel;
  bool ais,exclusive;
 } RtRxUnified;
@@ -42,13 +45,9 @@ static inline bool rt_rx_unified_stats(const RtRxUnified*r,uint32_t*avg,uint32_t
  *avg=(uint32_t)((sum+count/2u)/count);return true;
 }
 static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg,uint32_t*max){
- uint64_t sum=0;uint32_t count=0;*avg=*max=0;
- for(unsigned i=0;i<RT_RX_STATS_BINS;i++){
-  sum+=r->scan_sum_ms[i];count+=r->scan_count[i];
-  if(r->scan_max_ms[i]>*max)*max=r->scan_max_ms[i];
- }
- if(count)*avg=(uint32_t)((sum+count/2u)/count);
- return count;
+ uint32_t count=0;for(unsigned i=0;i<RT_RX_STATS_BINS;i++)count+=r->scan_count[i];
+ *avg=r->scan_rounds?(uint32_t)((r->scan_total_ms+r->scan_rounds/2u)/r->scan_rounds):0;
+ *max=r->scan_max_ms;return count;
 }
 static inline void rt_rx_count(uint32_t*p){if(*p!=UINT32_MAX)++*p;}
 /* Only measured appointments; an unobserved slot is not a failed prediction. */
@@ -64,6 +63,8 @@ typedef enum {RT_RX_WAIT_RF,RT_RX_WAIT_SLOT,RT_RX_CAPTURE,RT_RX_MISSED_SLOT} RtR
 RtRxCaptureGate rt_rx_unified_capture_gate(uint32_t now,uint32_t ready_at,uint32_t started,uint32_t slot_in_us,uint32_t phase_error_us);
 void rt_rx_unified_captured(RtRxUnified*,uint32_t);
 void rt_rx_unified_visit(RtRxUnified*,uint32_t);
+void rt_rx_unified_scan_phase(RtRxUnified*,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified);
+void rt_rx_unified_scan_slots(RtRxUnified*,uint32_t now,unsigned channel,uint64_t first,unsigned count);
 void rt_rx_unified_finish(RtRxUnified*,uint32_t,uint32_t);
 bool rt_rx_unified_done(const RtRxUnified*,uint32_t,bool busy,bool accepted);
 bool rt_rx_unified_stop_due(const RtRxUnified*,uint32_t,bool);

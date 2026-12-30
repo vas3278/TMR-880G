@@ -3,12 +3,14 @@
 static void inc(uint32_t *p){if(*p!=UINT32_MAX)++*p;}
 static bool reached(uint32_t now,uint32_t t){return (int32_t)(now-t)>=0;}
 static void stats_clear_bins(RtRxUnified*r){
- memset(r->scan_sum_ms,0,sizeof r->scan_sum_ms);
- memset(r->scan_max_ms,0,sizeof r->scan_max_ms);
  memset(r->scan_count,0,sizeof r->scan_count);
 }
+static void scan_clear(RtRxUnified*r){
+ memset(r->scan_map,0,sizeof r->scan_map);r->scan_slots[0]=r->scan_slots[1]=0;r->scan_seen=0;
+}
 static void stats_reset(RtRxUnified*r,uint32_t now){
- stats_clear_bins(r);r->scan_seen=0;r->scan_active=false;
+ stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=false;
+ r->scan_total_ms=r->scan_last_ms=r->scan_max_ms=r->scan_rounds=0;
  memset(r->stat_sum_ms,0,sizeof r->stat_sum_ms);
  memset(r->stat_max_ms,0,sizeof r->stat_max_ms);
  memset(r->stat_count,0,sizeof r->stat_count);
@@ -28,7 +30,7 @@ static void stats_roll(RtRxUnified*r,uint32_t now){
  while(steps--){
   unsigned i=(r->stat_index+1u)%RT_RX_STATS_BINS;r->stat_index=(uint8_t)i;
   r->stat_sum_ms[i]=r->stat_max_ms[i]=r->stat_count[i]=0;
-  r->scan_sum_ms[i]=r->scan_max_ms[i]=r->scan_count[i]=0;
+  r->scan_count[i]=0;
  }
  r->stat_at=at;
 }
@@ -39,17 +41,39 @@ static void stats_sample(RtRxUnified*r,uint32_t age){
   r->stat_sum_ms[i]+=ms;++r->stat_count[i];
  }
 }
+static void scan_complete(RtRxUnified*r,uint32_t now){
+ if(!r->scan_active||!r->scan_qualified||r->exclusive||r->mode!=RT_RX_MODE_SHARED||
+    r->scan_slots[0]!=RT_RX_SCAN_SLOTS||r->scan_slots[1]!=RT_RX_SCAN_SLOTS||
+    (r->scan_seen&r->enabled)!=r->enabled)return;
+ stats_roll(r,now);uint32_t ms=r->scan_clock_ms-r->scan_at_ms;
+ r->scan_last_ms=ms;if(ms>r->scan_max_ms)r->scan_max_ms=ms;
+ if(r->scan_rounds!=UINT32_MAX){r->scan_total_ms+=ms;++r->scan_rounds;}
+ if(r->scan_count[r->stat_index]!=UINT16_MAX)++r->scan_count[r->stat_index];
+ scan_clear(r);r->scan_at_ms=r->scan_clock_ms;
+}
+void rt_rx_unified_scan_phase(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified){
+ if(r->mode!=RT_RX_MODE_SHARED)return;
+ r->scan_clock_ms=ms;
+ if(r->scan_active&&r->scan_epoch!=epoch){scan_clear(r);r->scan_active=false;}
+ r->scan_qualified=qualified;
+ if(qualified&&!r->scan_active){r->scan_epoch=epoch;r->scan_active=true;r->scan_at_ms=ms;}
+ scan_complete(r,now);
+}
+void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64_t first,unsigned count){
+ if(channel>1||!r->scan_active||!r->scan_qualified||r->exclusive||r->mode!=RT_RX_MODE_SHARED)return;
+ unsigned slot=(unsigned)(first%RT_RX_SCAN_SLOTS);
+ /* A real RF lease is at most 180 ms; bound work even on invalid input. */
+ if(count>RT_RX_SCAN_SLOTS)count=RT_RX_SCAN_SLOTS;
+ for(unsigned i=0;i<count;i++){
+  uint8_t b=(uint8_t)(1u<<(slot&7u));uint8_t*cell=&r->scan_map[channel][slot>>3];
+  if(!(*cell&b)){*cell|=b;++r->scan_slots[channel];}
+  if(++slot==RT_RX_SCAN_SLOTS)slot=0;
+ }
+ scan_complete(r,now);
+}
 static void scan_mark(RtRxUnified*r,uint32_t now,unsigned bit){
  if(!r->scan_active||r->exclusive||r->mode!=RT_RX_MODE_SHARED)return;
- unsigned need=r->enabled|24u;r->scan_seen|=(uint8_t)(bit&need);
- if(r->scan_seen!=need)return;
- stats_roll(r,now);
- uint32_t age=now-r->scan_at,ms=age/1000u+(age%1000u>=500u);unsigned i=r->stat_index;
- if(ms>r->scan_max_ms[i])r->scan_max_ms[i]=ms;
- if(r->scan_count[i]!=UINT16_MAX&&UINT32_MAX-r->scan_sum_ms[i]>=ms){
-  r->scan_sum_ms[i]+=ms;++r->scan_count[i];
- }
- r->scan_at=now;r->scan_seen=0;
+ r->scan_seen|=(uint8_t)(bit&r->enabled);scan_complete(r,now);
 }
 static void measure(RtRxUnified*r,unsigned i,uint32_t now){
  unsigned b=1u<<i;uint32_t age=now-((r->seen&b)?r->last[i]:r->since);
@@ -69,9 +93,8 @@ void rt_rx_unified_observe(RtRxUnified*r,uint32_t now,uint8_t enabled,uint8_t va
  if(exclusive&&!r->exclusive&&r->mode==RT_RX_MODE_SHARED)for(unsigned i=0;i<3;i++)if(r->enabled&(1u<<i))measure(r,i,now);
  if(r->enabled!=enabled)stats_reset(r,now);else stats_roll(r,now);
  if(r->enabled!=enabled||exclusive||r->exclusive){r->seen=r->missed=r->served=0;r->since=now;r->enabled=enabled;}
- r->exclusive=exclusive;if(exclusive){r->scan_seen=0;r->scan_active=false;return;}
- if(!r->scan_active){r->scan_active=true;r->scan_at=now;r->scan_seen=0;}
- r->scan_seen&=(uint8_t)(valid|24u);
+ r->exclusive=exclusive;if(exclusive)return;
+ r->scan_seen&=valid;
  /* Invalidated voice history (e.g. channel change) must be reacquired. */
  r->seen&=valid;r->served&=valid;
  for(unsigned i=0;i<3;i++){
@@ -121,7 +144,7 @@ void rt_rx_unified_captured(RtRxUnified*r,uint32_t now){
  else r->ready_us=(7u*r->ready_us+elapsed+7u)/8u;
 }
 /* Count exploration only after actual listening, not a failed/aborted tune. */
-void rt_rx_unified_visit(RtRxUnified*r,uint32_t now){if(r->ais){r->explored[r->channel]=now;r->explored_mask|=(uint8_t)(1u<<r->channel);scan_mark(r,now,8u<<r->channel);}}
+void rt_rx_unified_visit(RtRxUnified*r,uint32_t now){if(r->ais){r->explored[r->channel]=now;r->explored_mask|=(uint8_t)(1u<<r->channel);}}
 void rt_rx_unified_finish(RtRxUnified*r,uint32_t now,uint32_t normal){
  if(r->ais&&normal<=r->until-now)r->finish=now+normal;
 }

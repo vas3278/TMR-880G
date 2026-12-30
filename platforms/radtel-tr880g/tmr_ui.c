@@ -1110,13 +1110,15 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    if(i<=6){copy(m.line1,labels[i-1]);if(r)status_count(m.line2,sizeof m.line2,values[i-1]);else copy(m.line2,"--");}
    else{copy(m.line1,"SLOT OK %");uint64_t n=(uint64_t)values[0]+values[1];if(n)snprintf(m.line2,sizeof m.line2,"%u%%",(unsigned)((100ull*values[0]+n/2)/n));else copy(m.line2,"--");}
   }
-  if(page==7&&i&&i<=3){
-   static const char *const labels[]={"SCAN AVG","SCAN MAX","SCAN/MIN"};
+  if(page==7&&i&&i<=7){
+   static const char *const labels[]={"SCAN AVG","SCAN MAX","SCAN/MIN","AIS A","AIS B","SCAN LAST","PHASE"};
    copy(m.line1,labels[i-1]);const RtRxUnified*r=u->rx_shared;
    if(r&&r->mode==RT_RX_MODE_SHARED){
     uint32_t avg,max,count=rt_rx_unified_scan_stats(r,&avg,&max);
     if(i==3)status_count(m.line2,sizeof m.line2,count);
-    else if(count){char x[12];status_count(x,sizeof x,i==1?avg:max);snprintf(m.line2,sizeof m.line2,"%s ms",x);}
+    else if(i==4||i==5)snprintf(m.line2,sizeof m.line2,"%u/2250",(unsigned)r->scan_slots[i-4]);
+    else if(i==7)copy(m.line2,r->scan_qualified?"OK":"--");
+    else if(r->scan_rounds){char x[12];status_count(x,sizeof x,(i==1?avg:i==2?max:r->scan_last_ms)/1000u);snprintf(m.line2,sizeof m.line2,"%s s",x);}
     else copy(m.line2,"--");
    }else copy(m.line2,"--");
   }

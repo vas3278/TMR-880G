@@ -73,7 +73,8 @@ static bool (*status_original_tune)(void *,uint32_t,TrMod);
 static bool unified_fault,status_deferred_save;
 static RtAisLease unified_lease;
 static uint32_t unified_capture_at,unified_frames_at,unified_voice_at;
-static bool unified_voice_timing,unified_ready_marked;
+static bool unified_voice_timing,unified_ready_marked,unified_scan_phase_valid;
+static uint32_t unified_scan_epoch,unified_scan_error,unified_scan_gaps,unified_scan_lost,unified_scan_overflow;
 static uint32_t ais_rf_ready_at,ais_settle_at;
 static bool ais_settle_pending;
 static RtAirRecord air;
@@ -710,7 +711,11 @@ static bool ais_capture(void *ctx){(void)ctx;bool ok=ais_adc&&!bsp_panel_ais_sta
  if(ok){uint32_t t=update_time();rt_ais_smart_capture(&ais.smart,ais.schedule.channel,t);
  #ifdef RT_AIS_UNIFIED
  rt_status_mark(&status,t,ais.schedule.channel?RT_STATUS_B:RT_STATUS_A);
- if(unified.ais)unified_capture_at=t;
+ if(unified.ais){
+  unified_capture_at=t;unified_scan_phase_valid=rt_time_qualified(&timesync);
+  unified_scan_epoch=timesync.epoch;unified_scan_error=rt_time_error(&timesync);
+  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;
+ }
  gTriple.ais_last_b=ais.schedule.channel!=0;
 #if TR_FEATURE_TELEMETRY
  if(gTriple.ais_log)rt_log_start(&ais_window,&ais,t);
@@ -1474,6 +1479,24 @@ static bool unified_release(bool urgent){
  bool whole=at-unified_capture_at>=RT_RX_AIS_SLOT_US;
  if(unified_lease.slot_in_us)whole=whole&&at-unified.started>=unified_lease.slot_in_us+RT_RX_AIS_SLOT_US;
  if(ais.capture&&(accepted||whole))rt_rx_unified_visit(&unified,at);
+ /* Coverage is from contiguous delivered ADC samples, never a planned slot
+    or a CRC alone. Shrink the interval by the qualified phase uncertainty. */
+ bool phase=rt_time_qualified(&timesync);
+ rt_rx_unified_scan_phase(&unified,at,(uint32_t)(timesync.mono/1000u),timesync.epoch,phase);
+ if(phase&&unified_scan_phase_valid&&unified_scan_epoch==timesync.epoch&&
+    ais.capture&&ais.smart.capture_valid&&ais.head&&ais.head==ais.samples&&
+    !ais.incomplete&&!ais.fault&&!ais.pressure&&ais.gaps==unified_scan_gaps&&
+    ais.lost_samples==unified_scan_lost&&ais.overflow==unified_scan_overflow){
+  uint32_t e=rt_time_error(&timesync);if(e<unified_scan_error)e=unified_scan_error;
+  uint64_t a=rt_time_at(&timesync,rt_time_sample_raw(ais.smart.capture_us,0,0))+e;
+  uint64_t end_raw=rt_time_sample_raw(ais.smart.capture_us,ais.head-1u,0);
+  if(end_raw>timesync.raw)end_raw=timesync.raw;
+  uint64_t b=rt_time_at(&timesync,end_raw);
+  if(b>e&&b-e>a){
+   uint64_t first=rt_time_slot(&timesync,a,0)+1u,end=rt_time_slot(&timesync,b-e,0);
+   if(end>first&&end-first<=8u)rt_rx_unified_scan_slots(&unified,at,unified.channel,first,(unsigned)(end-first));
+  }
+ }
  bool interrupted=rt_tmr_ais_busy(&ais)||ais.cancel||ais.incomplete;
  if(unified_lease.predicted)rt_rx_prediction(&unified,ais.fast_early_done,
   ais.capture&&whole&&!urgent&&!interrupted&&!ais.fault);
@@ -1513,7 +1536,7 @@ static bool unified_acquire(uint32_t now,const RtAisLease*lease){
  if(lease->soft)rt_rx_count(&unified.soft_grants);
  unified_lease=*lease;rt_rx_unified_finish(&unified,now,lease->normal_us);
  ais.fast_stop_on_valid=!lease->soft&&!lease->continuous;ais.fast_stop_predicted=lease->predicted;ais.fast_stop_slot=lease->slot;
- unified_capture_at=now;unified_frames_at=ais.fast_ok+ais.fast_rescued;
+ unified_scan_phase_valid=false;unified_capture_at=now;unified_frames_at=ais.fast_ok+ais.fast_rescued;
  transmitter.inhibited=true;rt_tmr_radio_quiet(&radio);
  if(radio.fault||bsp_rf_ais_begin(&rf_bus,&ais_rf)){
   ais.fault=true;ais.fault_code=1;unified_fault=true;return unified_release(true);
@@ -1566,6 +1589,7 @@ static bool unified_offer(uint32_t now,uint8_t raw){
  bool exclusive=raw||transmitter.dirty||runtime.tx.phase!=TX_RX||gTriple.tx_owner>=0||
    runtime.monitor>=0||runtime.rx.phase==TR_ACTIVE||runtime.rx.phase==TR_MONITOR||runtime.rx.phase==TR_ZERO||
    runtime.rx.tone_wait;
+ rt_rx_unified_scan_phase(&unified,now,(uint32_t)(timesync.mono/1000u),timesync.epoch,rt_time_qualified(&timesync));
  rt_rx_unified_observe(&unified,now,(uint8_t)mask,(uint8_t)valid,runtime.rx.window_last,exclusive);
  /* Only a completed/abandoned voice visit can yield RF. Fresh physical
     release is mandatory (raw can be zero while a PTT gate is disarmed). */

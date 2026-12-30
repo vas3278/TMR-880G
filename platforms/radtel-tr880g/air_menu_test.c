@@ -38,7 +38,7 @@ int main(void){
  press(&c,&s,KM);assert(s.air.hz==100000000u&&s.air.rate==5&&s.air.count==50);
  press(&c,&s,KEXIT);press(&c,&s,KEXIT);assert(c.menu==TR_MENU_ENGINEERING&&!c.engineering);
  press(&c,&s,KDOWN);assert(c.menu==TR_MENU_STATUS);
- press(&c,&s,KM);assert(c.submenu==1&&!c.menu_edit);press(&c,&s,KM);assert(c.menu_value==1&&!c.menu_edit);press(&c,&s,KDOWN);assert(c.submenu==2);press(&c,&s,KUP);assert(c.submenu==1);press(&c,&s,KUP);assert(c.submenu==6);press(&c,&s,KM);assert(c.submenu==6&&!c.menu_edit);press(&c,&s,KDOWN);assert(c.submenu==1);press(&c,&s,KUP);assert(c.submenu==6);press(&c,&s,KUP);assert(c.submenu==5);press(&c,&s,KEXIT);assert(!c.menu);
+ press(&c,&s,KM);assert(c.submenu==1&&!c.menu_edit);press(&c,&s,KM);assert(c.menu_value==1&&!c.menu_edit);press(&c,&s,KDOWN);assert(c.submenu==2);press(&c,&s,KUP);assert(c.submenu==1);press(&c,&s,KUP);assert(c.submenu==7);press(&c,&s,KM);assert(c.submenu==7&&!c.menu_edit);press(&c,&s,KDOWN);assert(c.submenu==1);press(&c,&s,KUP);assert(c.submenu==7);press(&c,&s,KUP);assert(c.submenu==6);press(&c,&s,KEXIT);assert(!c.menu);
  c.menu=TR_MENU_STATUS;press(&c,&s,KDOWN);assert(c.menu==TR_MENU_EXPERIMENTAL);
  press(&c,&s,KM);assert(c.engineering==2&&c.menu==TR_MENU_CAL);
  press(&c,&s,KM);assert(c.submenu==1);press(&c,&s,KEXIT);

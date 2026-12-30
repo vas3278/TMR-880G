@@ -529,7 +529,7 @@ int main(int argc,char **argv){
  v.channel_list=v.channel_delete=false;v.menu=v.submenu=0;transition(&u,&v);
  v.diagnostic=false;transition(&u,&v);
 #ifdef RT_AIS_UNIFIED
- static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.stat_sum_ms={300},.stat_max_ms={184},.stat_count={2},.deadline_misses=2,.scan_sum_ms={900},.scan_max_ms={600},.scan_count={2},.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
+ static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.stat_sum_ms={300},.stat_max_ms={184},.stat_count={2},.deadline_misses=2,.scan_total_ms=900000,.scan_max_ms=600000,.scan_rounds=2,.scan_last_ms=600000,.scan_count={2},.scan_slots={1000,2000},.scan_qualified=true,.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
  rt_status_mark(&info,0,RT_STATUS_RX);rt_status_mark(&info,420000,RT_STATUS_TX);
  rt_status_mark(&info,450000,RT_STATUS_A);rt_status_mark(&info,700000,RT_STATUS_B);
  rt_status_mark(&info,940000,RT_STATUS_SWITCH);rt_status_mark(&info,1000000,RT_STATUS_IDLE);
@@ -560,7 +560,7 @@ int main(int argc,char **argv){
   if(pg==4)assert(occurrences("7.6 V")==2);
   if(pg==5)assert(occurrences("75%")==1&&occurrences("CRC OK")==1);
   if(pg==6)assert(occurrences("35 us")==1&&occurrences("210 us")==1&&occurrences("15/24")==1&&occurrences("10250 us")==1&&occurrences("184/2")==1);
-  if(pg==7)assert(occurrences("450 ms")==1&&occurrences("600 ms")==1&&occurrences("SCAN/MIN")==1&&occurrences("2")>=1);
+  if(pg==7)assert(occurrences("450 s")==1&&occurrences("600 s")==2&&occurrences("1000/2250")==1&&occurrences("2000/2250")==1&&occurrences("SCAN/MIN")==1);
   char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
   cases++;
  }

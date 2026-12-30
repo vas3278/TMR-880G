@@ -166,38 +166,30 @@ static void rolling_stats(void){
  assert(!rt_rx_unified_stats(&r,&avg,&max)&&r.deadline_misses==1);
  puts("PASS rolling VRS gaps, expiry, wrap, VRS/mode reset, exclusive exclusion");
 }
-static void scan_visit(RtRxUnified*r,uint32_t t,unsigned ch){
- /* The target calls visit only after a genuine capture or valid CRC. */
- r->ais=true;r->channel=(uint8_t)ch;rt_rx_unified_visit(r,t);r->ais=false;
-}
 static void full_scan(void){
  RtRxUnified r;uint32_t t=UINT32_MAX-400000u,last[3]={t,t,t},avg,max;
  rt_rx_unified_init(&r,t);rt_rx_unified_observe(&r,t,7,7,last,false);
- scan_visit(&r,t+100000,0);scan_visit(&r,t+150000,0);
- assert(!rt_rx_unified_scan_stats(&r,&avg,&max));
- scan_visit(&r,t+500000,1);t+=500000;
- assert(rt_rx_unified_scan_stats(&r,&avg,&max)==1&&avg==500&&max==500);
- for(unsigned i=0;i<3;i++){t+=30000;last[i]=t;rt_rx_unified_observe(&r,t,7,7,last,false);}
- scan_visit(&r,t+10000,1);scan_visit(&r,t+510000,0);t+=510000;
- assert(rt_rx_unified_scan_stats(&r,&avg,&max)==2&&avg==550&&max==600);
- /* A change of VRS set resets both measurements and partial scan. */
- ++t;rt_rx_unified_observe(&r,t,1,1,last,false);
- assert(!rt_rx_unified_scan_stats(&r,&avg,&max));
- scan_visit(&r,t+1000,0);scan_visit(&r,t+2000,1);t+=2000;
- assert(!rt_rx_unified_scan_stats(&r,&avg,&max));
- t+=1000;last[0]=t;rt_rx_unified_observe(&r,t,1,1,last,false);
- assert(rt_rx_unified_scan_stats(&r,&avg,&max)==1&&avg==3);
- /* An interrupted partial round cannot complete using pre-TX evidence. */
- scan_visit(&r,t+1000,0);t+=2000;rt_rx_unified_observe(&r,t,1,1,last,true);
- t+=60000000;rt_rx_unified_observe(&r,t,1,1,last,true);
- assert(!rt_rx_unified_scan_stats(&r,&avg,&max));
- ++t;rt_rx_unified_observe(&r,t,1,1,last,false);
- scan_visit(&r,t+1000,1);t+=2000;last[0]=t;rt_rx_unified_observe(&r,t,1,1,last,false);
- assert(!rt_rx_unified_scan_stats(&r,&avg,&max));
- scan_visit(&r,t+1000,0);t+=1000;
- assert(rt_rx_unified_scan_stats(&r,&avg,&max)==1&&avg==3);
- assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,t));
- assert(!rt_rx_unified_scan_stats(&r,&avg,&max));
- puts("PASS full scan all enabled VRS + AIS A/B, wrap, duplicate channel, configuration and exclusive reset");
+ rt_rx_unified_scan_phase(&r,t,1000,1,true);
+ for(unsigned i=0;i<3;i++){t+=1000;last[i]=t;rt_rx_unified_observe(&r,t,7,7,last,false);}
+ /* Same slot next minute must not count twice; slot 2249 wraps to zero. */
+ rt_rx_unified_scan_slots(&r,t,0,2249,2);rt_rx_unified_scan_slots(&r,t,0,4499,2);
+ assert(r.scan_slots[0]==2&&!rt_rx_unified_scan_stats(&r,&avg,&max));
+ rt_rx_unified_scan_slots(&r,t,0,1,2248);rt_rx_unified_scan_slots(&r,t,1,0,2249);
+ assert(r.scan_slots[0]==2250&&r.scan_slots[1]==2249&&!r.scan_rounds);
+ t+=60000000;rt_rx_unified_observe(&r,t,7,7,last,true);
+ rt_rx_unified_scan_phase(&r,t,61000,1,false);
+ rt_rx_unified_scan_slots(&r,t,1,2249,1);assert(r.scan_slots[1]==2249);
+ ++t;rt_rx_unified_observe(&r,t,7,7,last,false);
+ rt_rx_unified_scan_phase(&r,t,62000,1,true);
+ rt_rx_unified_scan_slots(&r,t,1,2249,1);
+ assert(r.scan_rounds==1&&r.scan_last_ms==61000&&r.scan_slots[0]==0&&r.scan_slots[1]==0);
+ assert(rt_rx_unified_scan_stats(&r,&avg,&max)==1&&avg==61000&&max==61000);
+ rt_rx_unified_scan_slots(&r,t,0,0,42);
+ rt_rx_unified_scan_phase(&r,t,62001,2,true);
+ assert(!r.scan_slots[0]&&r.scan_rounds==1);
+ rt_rx_unified_observe(&r,t,1,1,last,false);assert(!r.scan_rounds&&!r.scan_active);
+ rt_rx_unified_scan_phase(&r,t,62002,2,true);
+ assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,t)&&!r.scan_active);
+ puts("PASS exact 4500 unique slots, minute wrap, phase loss/rebase, exclusive pause and config reset");
 }
 int main(void){full_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
