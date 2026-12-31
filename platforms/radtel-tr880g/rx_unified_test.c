@@ -237,4 +237,25 @@ static void measured_switch(void){
  r.voice_visit_us=35000u;assert(rt_rx_unified_voice_cost(&r,10,5)==35000u);
  puts("PASS measured warm/cold/ready/return costs, no fixed RF padding");
 }
-int main(void){measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+static void grid_rebase(void){
+ RtRxUnified r;rt_rx_unified_init(&r,0);assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0));
+ rt_rx_unified_scan_grid(&r,0,0,1,true,0,79000,0,10,500);
+ rt_rx_unified_scan_slots(&r,0,0,2249,3);rt_rx_unified_scan_slots(&r,0,1,10,10);
+ rt_rx_unified_scan_grid(&r,1000,1,2,false,1000,0,0,10,0);
+ assert(r.scan_slots[0]==3&&r.scan_slots[1]==10&&!r.scan_qualified);
+ rt_rx_unified_scan_grid(&r,2000,2,2,true,2000,0,0,10,500);
+ assert(r.scan_slots[0]==3&&r.scan_slots[1]==10&&r.scan_qualified);
+ assert(rt_rx_scan_known(&r,0,0)&&rt_rx_scan_known(&r,0,1)&&rt_rx_scan_known(&r,0,2));
+ assert(!rt_rx_scan_known(&r,0,2249)&&rt_rx_scan_known(&r,1,11));
+ rt_rx_unified_scan_slots(&r,2000,0,3,1);assert(r.scan_slots[0]==4);
+ rt_rx_unified_scan_grid(&r,300002000,300002,3,false,300002000,0,0,100,0);
+ rt_rx_unified_scan_grid(&r,300003000,300003,3,true,300003000,0,0,100,500);
+ assert(r.scan_slots[0]==2&&r.scan_slots[1]==8);
+ assert(rt_rx_scan_known(&r,0,1)&&rt_rx_scan_known(&r,0,2)&&!rt_rx_scan_known(&r,0,0));
+ rt_rx_unified_scan_grid(&r,600003000,600003,4,false,600003000,0,0,1000,0);
+ rt_rx_unified_scan_grid(&r,600004000,600004,4,true,600004000,0,0,1000,500);
+ assert(r.scan_slots[0]==0&&r.scan_slots[1]==0&&r.scan_qualified);
+ puts("coverage preserved on unique grid rebase; intersection on ambiguity; clear only if no proof");
+}
+int main(void){grid_rebase();measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+

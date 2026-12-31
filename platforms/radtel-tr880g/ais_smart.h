@@ -40,6 +40,10 @@ typedef struct {
 } RtAisSmart;
 #ifdef RT_AIS_UNIFIED
 /* owner 0: unknown; 1..48: slot in target store; 255: weak DLM hint. */
+/* Highest class of actual announced occurrences in each nearby 3-slot zone.
+ * No global owner map is constructed by the production scheduler. */
+#define RT_AIS_ZONE_LOOK 8u
+void rt_ais_smart_zone_ranks(RtAisSmart*,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK]);
 void rt_ais_smart_project(RtAisSmart*,uint32_t slot,uint8_t owners[2][RT_AIS_WINDOW_SLOTS]);
 void rt_ais_smart_reserve(RtAisSmart*,uint32_t mmsi,unsigned channel,uint32_t slot,unsigned timeout,unsigned offset);
 unsigned rt_ais_smart_misses(const RtAisRecord*,unsigned channel,uint32_t slot);
@@ -60,3 +64,4 @@ uint16_t rt_ais_smart_reward(const RtAisSmart*,unsigned,uint32_t,unsigned,uint32
 bool rt_ais_smart_cool(const RtAisSmart*,unsigned,uint32_t);
 uint64_t rt_ais_smart_slot(const RtAisSmart*,uint64_t,uint32_t*);
 #endif
+

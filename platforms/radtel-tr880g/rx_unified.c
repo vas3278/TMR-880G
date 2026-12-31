@@ -6,10 +6,10 @@ static void stats_clear_bins(RtRxUnified*r){
  memset(r->scan_count,0,sizeof r->scan_count);
 }
 static void scan_clear(RtRxUnified*r){
- memset(r->scan_map,0,sizeof r->scan_map);r->scan_slots[0]=r->scan_slots[1]=0;r->scan_seen=0;
+ memset(r->scan_map,0,sizeof r->scan_map);r->scan_slots[0]=r->scan_slots[1]=0;r->scan_seen=0;r->scan_bias=0;
 }
 static void stats_reset(RtRxUnified*r,uint32_t now){
- stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=false;
+ stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=r->scan_grid_valid=false;
  r->scan_total_ms=r->scan_last_ms=r->scan_max_ms=r->scan_rounds=0;
  memset(r->stat_sum_ms,0,sizeof r->stat_sum_ms);
  memset(r->stat_max_ms,0,sizeof r->stat_max_ms);
@@ -60,10 +60,72 @@ void rt_rx_unified_scan_phase(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t ep
  if(qualified&&!r->scan_active){r->scan_epoch=epoch;r->scan_active=true;r->scan_at_ms=ms;}
  scan_complete(r,now);
 }
+static unsigned wrap_scan(int64_t n){
+ int64_t k=n%RT_RX_SCAN_SLOTS;return (unsigned)(k<0?k+RT_RX_SCAN_SLOTS:k);
+}
+static int64_t floor_div(int64_t a,int64_t b){
+ int64_t q=a/b;return a<0&&a%b?q-1:q;
+}
+static bool scan_remap(RtRxUnified*r,int32_t phase3,uint32_t error){
+ /* Time units here are thirds of a microsecond; both old and new
+    phase envelopes contribute. Integer slot translations are possible
+    precisely where the two uncertainty intervals overlap. */
+ int64_t delta=(int64_t)r->scan_grid_phase3-phase3;
+ int64_t envelope=3*(int64_t)((r->scan_grid_error_scaled+999999u)/1000000u+error);
+ int64_t lo=-floor_div(-(delta-envelope),80000),hi=floor_div(delta+envelope,80000);
+ if(lo>hi||hi-lo>4)return false;
+ if(lo==hi){r->scan_bias=(uint16_t)wrap_scan((int64_t)r->scan_bias-lo);return true;}
+ /* Conservative intersection: a new slot is covered only if it was
+    covered at every plausible old index. One temporary bank, no heap. */
+ uint8_t tmp[RT_RX_SCAN_BYTES];unsigned offsets[5],n=(unsigned)(hi-lo+1);
+ for(unsigned j=0;j<n;j++)offsets[j]=wrap_scan((int64_t)r->scan_bias-lo-j);
+ for(unsigned q=0;q<2;q++){
+  memset(tmp,0,sizeof tmp);unsigned count=0;
+  for(unsigned k=0;k<RT_RX_SCAN_SLOTS;k++){
+   bool known=true;
+   for(unsigned j=0;j<n;j++){
+    unsigned old=k+offsets[j];if(old>=RT_RX_SCAN_SLOTS)old-=RT_RX_SCAN_SLOTS;
+    if(!(r->scan_map[q][old>>3]&(1u<<(old&7u)))){known=false;break;}
+   }
+   if(known){tmp[k>>3]|=(uint8_t)(1u<<(k&7u));count++;}
+  }
+  memcpy(r->scan_map[q],tmp,sizeof tmp);r->scan_slots[q]=(uint16_t)count;
+ }
+ r->scan_bias=0;return true;
+}
+void rt_rx_unified_scan_grid(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified,
+ uint64_t raw,int32_t phase3,int32_t ppm,uint16_t uncertainty,uint32_t error){
+ if(r->mode==RT_RX_MODE_TMR)return;
+ if(r->scan_grid_valid){
+  /* Integrate worst-case rate uncertainty without per-tick rounding.
+     Include applied rate changes conservatively; cap once ambiguity
+     is too wide to retain useful coverage. */
+  uint64_t dt=raw>=r->scan_grid_raw?raw-r->scan_grid_raw:UINT64_MAX;
+  int64_t swing=(int64_t)ppm-r->scan_grid_ppm;if(swing<0)swing=-swing;
+  uint64_t rate=(uncertainty>r->scan_grid_unc?uncertainty:r->scan_grid_unc)+(uint64_t)swing;
+  const uint64_t cap=200000000000ull;
+  if(dt>60000000000ull||(rate&&dt>(cap-r->scan_grid_error_scaled)/rate))r->scan_grid_error_scaled=cap;
+  else r->scan_grid_error_scaled+=dt*rate;
+  r->scan_grid_raw=raw;r->scan_grid_ppm=ppm;r->scan_grid_unc=uncertainty;
+  if(r->scan_active&&r->scan_epoch!=epoch){
+   if(!qualified){
+    if(r->mode==RT_RX_MODE_AIS)stats_roll(r,now);
+    r->scan_clock_ms=ms;r->scan_qualified=false;return; /* frozen */
+   }
+   if(scan_remap(r,phase3,error))r->scan_epoch=epoch; /* old proof retained */
+   else r->scan_grid_valid=false; /* old helper clears unprovable data */
+  }
+ }
+ rt_rx_unified_scan_phase(r,now,ms,epoch,qualified);
+ if(qualified){
+  r->scan_grid_valid=true;r->scan_grid_raw=raw;r->scan_grid_phase3=phase3;r->scan_grid_ppm=ppm;
+  r->scan_grid_unc=uncertainty;r->scan_grid_error_scaled=(uint64_t)error*1000000u;
+ }
+}
 void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64_t first,unsigned count){
  if(channel>1||!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive))return;
- unsigned slot=(unsigned)(first%RT_RX_SCAN_SLOTS);
- /* A real RF lease is at most 180 ms; bound work even on invalid input. */
+ unsigned slot=((unsigned)(first%RT_RX_SCAN_SLOTS)+r->scan_bias)%RT_RX_SCAN_SLOTS;
+ /* Bound work even on invalid input; continuous AIS may span many slots. */
  if(count>RT_RX_SCAN_SLOTS)count=RT_RX_SCAN_SLOTS;
  for(unsigned i=0;i<count;i++){
   uint8_t b=(uint8_t)(1u<<(slot&7u));uint8_t*cell=&r->scan_map[channel][slot>>3];
@@ -149,6 +211,31 @@ uint32_t rt_rx_unified_budget(const RtRxUnified*r,uint32_t now,uint32_t voice_re
  if(free<RT_RX_MIN_AIS_US)return r->served==r->enabled?RT_RX_MIN_AIS_US:0;
  return free;
 }
+/* A zone grant follows a full VRS round. Reserve each subsequent voice
+ * visit in cursor order when it is ordinary round-robin; SQL0 and other
+ * non-ordinary visits use a conservative full-round reserve. */
+uint32_t rt_rx_unified_zone_budget(const RtRxUnified*r,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered,bool priority){
+ if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||
+    r->served!=r->enabled||cursor>=3u)return 0;
+ uint32_t cap=priority?RT_RX_ZONE_PRIORITY_CAP_US:RT_RX_ZONE_NORMAL_CAP_US;
+ uint32_t target=priority?RT_RX_ZONE_PRIORITY_VOICE_US:RT_RX_TARGET_US;
+ if(back>=cap||per>target/3u)return 0;
+ unsigned n=0,rank=0;for(unsigned i=0;i<3;i++)if(r->enabled&(1u<<i))n++;
+ cap-=back;
+ for(unsigned j=1;j<=3;j++){
+  unsigned k=(cursor+j)%3u;if(!(r->enabled&(1u<<k)))continue;
+  rank++;uint32_t age=now-r->last[k],reserve=back+(ordered?rank:n)*per;
+  if(age>=target||reserve>=target-age)return 0;
+  uint32_t avail=target-age-reserve;if(avail<cap)cap=avail;
+ }
+ return cap;
+}
+bool rt_rx_unified_start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority){
+ uint32_t cap=priority?RT_RX_ZONE_PRIORITY_CAP_US:RT_RX_ZONE_NORMAL_CAP_US;
+ if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||r->served!=r->enabled||
+    channel>1||back>=cap||budget<RT_RX_MIN_AIS_US||budget>cap-back)return false;
+ r->ais=true;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
+}
 bool rt_rx_unified_start(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel){
  if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(r->enabled&&!r->served)||channel>1||budget<RT_RX_MIN_AIS_US||budget>RT_RX_MAX_AIS_US)return false;
  r->ais=true;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
@@ -185,3 +272,4 @@ unsigned rt_rx_unified_oldest(const RtRxUnified*r,uint32_t now){
  if(!(r->explored_mask&2u))return 1;
  return now-r->explored[0]>=now-r->explored[1]?0u:1u;
 }
+

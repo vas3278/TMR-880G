@@ -9,8 +9,14 @@
 #define RT_RX_FRESH_MS 5000u
 #define RT_RX_MIN_AIS_US 60000u /* streamed single-slot candidate; rescue best effort */
 #define RT_RX_MAX_AIS_US 180000u /* side PTT must get another ADC visit */
+#define RT_RX_ZONE_NORMAL_CAP_US 222000u /* total with ADC return */
+#define RT_RX_ZONE_PRIORITY_CAP_US 360000u /* explicitly approved, only important target */
+#define RT_RX_ZONE_PRIORITY_VOICE_US 500000u
 #define RT_RX_EXPLORE_US 1000000u
 #define RT_RX_RESTORE_US 8000u /* reserve inside 180 ms total RF/ADC cap; verify on hardware */
+#define RT_RX_ZONE_SLOTS 3u
+#define RT_RX_ZONE_US 80000u
+#define RT_RX_ZONES_PER_MIN 750u
 #define RT_RX_SCAN_SLOTS 2250u
 #define RT_RX_SCAN_BYTES ((RT_RX_SCAN_SLOTS+7u)/8u)
 #define RT_RX_STATS_BINS 12u
@@ -30,7 +36,10 @@ typedef struct {
  uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];
  uint16_t stat_count[RT_RX_STATS_BINS];
  /* Exact unique slot coverage across recurring AIS minute frames. */
- uint64_t scan_total_ms;
+ uint64_t scan_total_ms,scan_grid_raw,scan_grid_error_scaled;
+ int32_t scan_grid_phase3,scan_grid_ppm;
+ uint16_t scan_grid_unc,scan_bias;
+ bool scan_grid_valid;
  uint32_t scan_at_ms,scan_clock_ms,scan_epoch,scan_last_ms,scan_max_ms,scan_rounds;
  uint16_t scan_count[RT_RX_STATS_BINS],scan_slots[2];
  uint8_t scan_map[2][RT_RX_SCAN_BYTES],scan_seen,stat_index;
@@ -54,7 +63,7 @@ static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg
 }
 /* Read-only coverage priority; never create a bit based on a plan. */
 static inline bool rt_rx_scan_known(const RtRxUnified*r,unsigned channel,uint64_t slot){
- unsigned k=(unsigned)(slot%RT_RX_SCAN_SLOTS);
+ unsigned k=((unsigned)(slot%RT_RX_SCAN_SLOTS)+r->scan_bias)%RT_RX_SCAN_SLOTS;
  return channel<2&&(r->scan_map[channel][k>>3]&(1u<<(k&7u)))!=0;
 }
 static inline unsigned rt_rx_scan_permille(const RtRxUnified*r,unsigned channel){
@@ -79,11 +88,17 @@ uint32_t rt_rx_unified_lead(const RtRxUnified*,unsigned settle_ms);
 uint32_t rt_rx_unified_restore_cost(const RtRxUnified*);
 uint32_t rt_rx_unified_budget(const RtRxUnified*,uint32_t,uint32_t);
 bool rt_rx_unified_start(RtRxUnified*,uint32_t,uint32_t,unsigned);
+uint32_t rt_rx_unified_zone_budget(const RtRxUnified*,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered,bool priority);
+bool rt_rx_unified_start_zone(RtRxUnified*,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority);
 typedef enum {RT_RX_WAIT_RF,RT_RX_WAIT_SLOT,RT_RX_CAPTURE,RT_RX_MISSED_SLOT} RtRxCaptureGate;
 RtRxCaptureGate rt_rx_unified_capture_gate(uint32_t now,uint32_t ready_at,uint32_t started,uint32_t slot_in_us,uint32_t phase_error_us);
 void rt_rx_unified_captured(RtRxUnified*,uint32_t);
 void rt_rx_unified_visit(RtRxUnified*,uint32_t);
 void rt_rx_unified_scan_phase(RtRxUnified*,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified);
+/* Preserve proven coverage across a new phase epoch only when a bounded
+ * old/new grid correspondence can be established. */
+void rt_rx_unified_scan_grid(RtRxUnified*,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified,
+ uint64_t raw,int32_t phase3,int32_t ppm,uint16_t uncertainty,uint32_t error);
 void rt_rx_unified_scan_slots(RtRxUnified*,uint32_t now,unsigned channel,uint64_t first,unsigned count);
 void rt_rx_unified_finish(RtRxUnified*,uint32_t,uint32_t);
 bool rt_rx_unified_done(const RtRxUnified*,uint32_t,bool busy,bool accepted);
@@ -92,3 +107,4 @@ void rt_rx_unified_end(RtRxUnified*,bool);
 unsigned rt_rx_unified_explore(const RtRxUnified*,uint32_t);
 unsigned rt_rx_unified_oldest(const RtRxUnified*,uint32_t);
 #endif
+

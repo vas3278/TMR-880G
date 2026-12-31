@@ -210,7 +210,79 @@ static void priority_dp_test(void){
  assert(rt_ais_dp_switch(&p,0,1,1,0,true,true,false)); /* protected exploration beats danger */
  puts("PASS lexicographic 39-slot emergency, protected exploration and preventive priority");
 }
-int main(void){preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+static void zone_grid_test(void){
+ static unsigned char seen[2][RT_RX_ZONES_PER_MIN];
+ for(unsigned pass=0;pass<4;pass++){
+  memset(seen,0,sizeof seen);
+  for(uint64_t z=(uint64_t)pass*4u*RT_RX_ZONES_PER_MIN;z<(uint64_t)(pass+1u)*4u*RT_RX_ZONES_PER_MIN;z++){
+   unsigned q,n;
+   if(rt_ais_zone_scan(z,&q,&n)){assert(q<2&&n>=1&&n<=2);seen[q][z%RT_RX_ZONES_PER_MIN]++;}
+  }
+  for(unsigned q=0;q<2;q++)for(unsigned i=0;i<RT_RX_ZONES_PER_MIN;i++)assert(seen[q][i]==1);
+ }
+ puts("PASS four deterministic passes cover all 750 zones on both bands exactly once");
+}
+static void zone_model(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ rt_rx_unified_init(&r,0);
+ uint32_t us=0;unsigned steps=0,grants=0;
+ for(;steps<30000u&&!r.scan_rounds;steps++){
+  rt_time_update(&ts,us);ts.hits=8;ts.locked=ts.phase_rate=true;ts.phase_last=ts.raw;ts.uncertainty_ppm=10;
+  rt_rx_unified_scan_phase(&r,us,us/1000u,ts.epoch,true);
+  RtAisLease lease;
+  if(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,21000u,26300u,8000u,grants&1u,&r,&lease)){
+   assert(lease.continuous&&!lease.slot_in_us&&!lease.priority&&lease.zones<=2u&&lease.hard_us<=214000u);
+   uint64_t first=rt_time_slot(&ts,ts.mono+20000u,0)+1u,end=rt_time_slot(&ts,ts.mono+lease.normal_us-4000u,0);
+   if(end>first)rt_rx_unified_scan_slots(&r,us,lease.channel,first,(unsigned)(end-first));
+   ++grants;r.grants++;
+   us+=lease.normal_us+8000u+3u*26300u;
+  }else us+=26300u;
+ }
+ printf("zone model: %u grants %u steps A=%u B=%u rounds=%u last=%u ms\n",grants,steps,r.scan_slots[0],r.scan_slots[1],r.scan_rounds,r.scan_last_ms);
+ assert(r.scan_rounds==1&&r.scan_last_ms<300000u);
+}
+static void zone_budget_test(void){
+ RtRxUnified r;rt_rx_unified_init(&r,0);r.enabled=r.seen=r.served=7;
+ uint32_t now=1000000u;r.last[0]=now-52600u;r.last[1]=now-26300u;r.last[2]=now;
+ uint32_t normal=rt_rx_unified_zone_budget(&r,now,26300,8000,2,true,false);
+ uint32_t priority=rt_rx_unified_zone_budget(&r,now,26300,8000,2,true,true);
+ assert(normal==213100u&&priority==352000u);
+ assert(rt_rx_unified_zone_budget(&r,now,26300,8000,2,false,false)==160500u);
+ r.served=3;assert(!rt_rx_unified_zone_budget(&r,now,26300,8000,2,true,true));
+ puts("PASS zone budget: full VRS round, ordered 300ms target, conservative SQL0, bounded priority exception");
+}
+static void zone_priority_test(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ rt_rx_unified_init(&r,0);r.grants=2;
+ uint32_t us=60139000u;rt_time_update(&ts,us);ts.hits=8;ts.locked=ts.phase_rate=true;ts.phase_last=ts.raw;ts.uncertainty_ppm=10;
+ unsigned cur=(unsigned)rt_ais_smart_slot(&a.smart,ts.mono,NULL);
+ RtAisLease x,y;assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x));
+ assert(x.zones==2&&x.channel==0&&!x.priority&&x.slot==2256u);
+ memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=2250;
+ assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&y));
+ assert(y.slot==x.slot&&y.channel==x.channel&&y.normal_us==x.normal_us);
+ RtAisRecord*b=&a.store.records[0];b->mmsi=1234567;rt_ais_monitor_set(b,RT_MONITOR_DANGER);
+ rt_ais_smart_reserve(&a.smart,b->mmsi,0,cur-10u,0,2256u-(cur-10u));
+ assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&y));
+ assert(y.zones==2&&y.priority==RT_MONITOR_DANGER&&y.normal_us==x.normal_us); /* target already inside */
+ a.store.records[1].mmsi=2234567;rt_ais_monitor_set(&a.store.records[1],RT_MONITOR_DANGER);
+ rt_ais_smart_reserve(&a.smart,2234567,0,cur-10u,0,2262u-(cur-10u));
+ assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&y));
+ assert(y.zones==3&&y.channel==0&&y.normal_us>x.normal_us);
+ a.store.records[2].mmsi=3234567;rt_ais_monitor_set(&a.store.records[2],RT_MONITOR_DANGER);
+ rt_ais_smart_reserve(&a.smart,3234567,0,cur-10u,0,2265u-(cur-10u));
+ assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&y));
+ assert(y.zones==4&&y.priority==RT_MONITOR_DANGER&&y.hard_us+8000u<=360000u);
+ assert(!rt_rx_unified_start_zone(&r,us,y.hard_us,0,8000u,false)); /* no extension without priority */
+ assert(rt_rx_unified_start_zone(&r,us,y.hard_us,0,8000u,true));
+ assert(rt_rx_unified_stop_due(&r,us+1,true)); /* main PTT unconditionally preempts */
+ puts("PASS zone priority merge: two, three, four zones; no extra if included, bitmap independence and hard PTT cap");
+}
+int main(void){zone_grid_test();zone_budget_test();zone_priority_test();zone_model();preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;
@@ -236,3 +308,4 @@ int main(void){preventive_monitor();preventive_lease();priority_dp_test();predic
  puts("PASS individual SOTDMA occurrences, expiry, new slot, record eviction and reset");
  capacity_test();lease_test();
 }
+

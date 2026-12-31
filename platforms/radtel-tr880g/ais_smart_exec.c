@@ -154,6 +154,106 @@ static unsigned reservation_reward(RtTmrAis*a,unsigned c,const RtAisReservation*
  return reward;
 }
 #endif
+/* Four passes, two adjacent zones in each four-zone cell. Switch band
+ * every cell; after two minutes swap the band assignment. The trailing
+ * two zones (750 is not divisible by four) are part of lane zero.
+ * No coverage, packet count, or forecast update restarts the time sweep. */
+bool rt_ais_zone_scan(uint64_t zone,unsigned*channel,unsigned*count){
+ unsigned minute=(unsigned)(zone/RT_RX_ZONES_PER_MIN%4u),physical=(unsigned)(zone%RT_RX_ZONES_PER_MIN);
+ /* Rotate the pair boundaries next superframe: if only the first zone
+    fit repeatedly, its neighbour becomes the first without a bitmap. */
+ unsigned shift=(unsigned)(zone/(4u*RT_RX_ZONES_PER_MIN)%4u);
+ unsigned local=(physical+shift)%RT_RX_ZONES_PER_MIN;
+ unsigned lane=(minute&1u)*2u,cell=local%4u;
+ if(cell!=lane&&cell!=lane+1u)return false;
+ *channel=((local/4u)^(minute/2u))&1u;
+ *count=lane+2u-cell;
+ if(*count>RT_RX_ZONES_PER_MIN-local)*count=RT_RX_ZONES_PER_MIN-local;
+ if(*count>RT_RX_ZONES_PER_MIN-physical)*count=RT_RX_ZONES_PER_MIN-physical;
+ return true;
+}
+#ifdef RT_AIS_UNIFIED
+static uint32_t zone_delta(uint64_t zone,uint64_t slot,uint32_t elapsed){
+ uint64_t k=zone*RT_RX_ZONE_SLOTS-slot;
+ return (uint32_t)((k*80000u+2u)/3u)-elapsed;
+}
+static bool zone_make(RtAisLease*out,unsigned q,uint64_t z,unsigned n,unsigned rank,uint32_t delta,
+ uint32_t guard,uint32_t cap){
+ uint32_t end=delta+n*RT_RX_ZONE_US+guard;
+ if(n<1u||n>4u||end>cap||end<RT_RX_MIN_AIS_US)return false;
+ *out=(RtAisLease){.slot=z*RT_RX_ZONE_SLOTS,.normal_us=end,.hard_us=end,
+  .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)n,.priority=(uint8_t)rank};
+ /* Capture immediately after RF settle, not at the nominal zone boundary. */
+ return true;
+}
+bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32_t priority,
+ uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned preferred,const RtRxUnified*r,RtAisLease*out){
+ if(!out||preferred>1u||restore>=RT_RX_ZONE_NORMAL_CAP_US)return false;
+ *out=(RtAisLease){0};
+ if(normal>RT_RX_ZONE_NORMAL_CAP_US-restore)normal=RT_RX_ZONE_NORMAL_CAP_US-restore;
+ if(priority>RT_RX_ZONE_PRIORITY_CAP_US-restore)priority=RT_RX_ZONE_PRIORITY_CAP_US-restore;
+ RtAisSmart*s=&a->smart;uint64_t time=rt_ais_smart_clock(s,us);rt_ais_smart_quality(s);
+ bool fixed=a->settings.rx_mode!=TR_AIS_RX_SMART;
+ if(fixed)preferred=a->settings.rx_mode;
+ if(!s->locked||fixed){
+  /* Frequency-unqualified: useful continuous timed exploration, no
+     pretend slot coverage. Soft prediction uses its existing measured period. */
+  if(!fixed&&soft_lease(s,s->time?(uint32_t)(s->time->raw/1000u):ms,lead,voice_slot,normal,restore,out)){
+   out->continuous=true;s->active=true;return true;
+  }
+  unsigned n=normal>=lead+2u*RT_RX_ZONE_US?2u:normal>=lead+RT_RX_ZONE_US?1u:0u;
+  if(!n)return false;
+  *out=(RtAisLease){.normal_us=lead+n*RT_RX_ZONE_US,.hard_us=lead+n*RT_RX_ZONE_US,
+   .channel=(uint8_t)preferred,.continuous=true,.zones=(uint8_t)n};
+  s->active=false;return true;
+ }
+ s->active=true;
+ uint32_t elapsed;uint64_t slot=rt_ais_smart_slot(s,time,&elapsed);
+ uint64_t first=(slot+2u)/3u;
+ if(first*3u==slot&&elapsed)first++;
+ while(zone_delta(first,slot,elapsed)<lead)first++;
+ uint32_t guard=rt_time_error(s->time)+RT_RX_ALIGN_MARGIN_US+5000u;
+ if(guard>8000u)return false;
+ RtAisLease base={0};unsigned bidx=0,bn=0,bq=0;
+ for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
+  uint32_t d=zone_delta(first+i,slot,elapsed);
+  if(d>lead+voice_slot)break; /* do another voice visit rather than wait */
+  unsigned q,n;if(!rt_ais_zone_scan(first+i,&q,&n))continue;
+  while(n&&!zone_make(&base,q,first+i,n,0,d,guard,normal))n--;
+  if(n){bidx=i;bn=n;bq=q;break;}
+ }
+ uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)first,ranks);
+ RtAisLease best={0};unsigned best_score=0;
+ bool protect=r&&r->grants%3u==2u;
+ for(unsigned q=0;q<2;q++)for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
+  uint32_t d=zone_delta(first+i,slot,elapsed);
+  if(d>lead+voice_slot)break;
+  unsigned rank=0,hits=0;
+  for(unsigned n=1;n<=4u&&i+n<=RT_AIS_ZONE_LOOK;n++){
+   unsigned x=ranks[q][i+n-1u];if(x>rank)rank=x;if(x)hits++;
+   if(!rank)continue;
+   /* Do not enlarge an ordinary window unless a genuinely important
+      appointment needs the added zone(s). At most two exploration zones. */
+   unsigned extra=n>2u?n-2u:0u;if(extra>hits)continue;
+   bool overlap=bn&&q==bq&&i<=bidx&&i+n>=bidx+bn;
+   if(overlap&&n>bn){
+    bool all_important=true;
+    for(unsigned j=i;j<i+n;j++)if((j<bidx||j>=bidx+bn)&&!ranks[q][j])all_important=false;
+    if(!all_important)continue;
+   }
+   if(protect&&bn&&!overlap&&rank<RT_MONITOR_EMERGENCY)continue;
+   RtAisLease candidate;
+   uint32_t cap=priority>normal?priority:normal;
+   if(!zone_make(&candidate,q,first+i,n,rank,d,guard,cap))continue;
+   unsigned score=rank*1000u+hits*100u+(overlap?40u:0u)+n*5u+(q==preferred);
+   if(score>best_score){best_score=score;best=candidate;}
+  }
+ }
+ if(best_score){*out=best;return true;}
+ if(bn){*out=base;return true;}
+ return false;
+}
+#endif
 bool rt_ais_smart_lease_coverage(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t budget,uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned explore,unsigned preferred,const RtRxUnified*coverage,RtAisLease*out){
  if(out)out->cooldown=false;
  if(!out||restore>=RT_RX_MAX_AIS_US||preferred>1||budget<RT_RX_MIN_AIS_US||lead>RT_RX_MAX_AIS_US-LEASE_TAIL_US||a->settings.rx_mode>TR_AIS_RX_SMART)return false;
@@ -296,6 +396,44 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
   s->active=false;*x=(RtAisPlanExec){0};rt_tmr_ais_step(a,io,ms);return;
  }
  rt_ais_smart_quality(s);
+#ifdef RT_AIS_UNIFIED
+ if(coverage&&coverage->mode==RT_RX_MODE_AIS){
+  /* AIS-only uses the same deterministic zone grid. Between designated
+     zones stay on RF, rather than spending the spare time on voice. */
+  *x=(RtAisPlanExec){0};
+  if(!s->locked){
+   s->active=false;a->config.dwell_ms=1000u+((a->schedule.epoch%7u)*80u)/3u;
+   if(!rt_tmr_ais_busy(a))rt_tmr_ais_mode(a,RT_AIS_ALTERNATE);
+  }else if(!rt_tmr_ais_busy(a)&&(a->capture||a->schedule.phase==RT_AIS_STOP)){
+   uint32_t elapsed;uint64_t slot=rt_ais_smart_slot(s,time,&elapsed);
+   uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+rt_time_error(s->time)+3000u;
+   uint64_t z=(slot+2u)/3u;if(z*3u==slot&&elapsed)z++;
+   while(zone_delta(z,slot,elapsed)<lead)z++;
+   unsigned q=a->schedule.channel,n=0;
+   /* Do not retune early into an unrelated later block; select the
+      designated zone only within one short cooperative lead margin. */
+   for(unsigned i=0;i<4;i++){
+    uint32_t d=zone_delta(z+i,slot,elapsed);if(d>lead+12000u)break;
+    if(rt_ais_zone_scan(z+i,&q,&n))break;
+   }
+   /* No upcoming boundary: keep draining ADC/DMA instead of repeatedly
+      traversing the target database in the middle of a zone. */
+   uint8_t ranks[2][RT_AIS_ZONE_LOOK];
+   if(zone_delta(z,slot,elapsed)<=lead+12000u){
+    rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)z,ranks);
+   unsigned best=0;
+   for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
+    uint32_t d=zone_delta(z+i,slot,elapsed);if(d>lead+12000u)break;
+    for(unsigned c=0;c<2;c++)if(ranks[c][i]>best){
+     if(!n||c==q||ranks[c][i]==RT_MONITOR_EMERGENCY||(z+i)%3u!=2u){best=ranks[c][i];q=c;}
+    }
+   }
+   }
+   rt_tmr_ais_mode(a,q?RT_AIS_CH2:RT_AIS_CH1);s->active=true;
+  }
+  rt_tmr_ais_step(a,io,ms);return;
+ }
+#endif
  if(s->rf_slow&&time>=s->retry_us){s->rf_slow=false;s->ready_mask=0;s->worst_ready_us=0;}
  if(!s->locked||s->ready_mask!=3u||s->rf_slow||time<s->lock_us||time-s->lock_us<60000000u){
   if(coverage&&coverage->mode==RT_RX_MODE_AIS)a->config.dwell_ms=1000u+((a->schedule.epoch%7u)*80u)/3u;
@@ -350,3 +488,4 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
 }
 
 void rt_tmr_ais_smart_step(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec*x,uint32_t ms,uint32_t us){rt_tmr_ais_smart_step_coverage(a,io,x,ms,us,NULL);}
+

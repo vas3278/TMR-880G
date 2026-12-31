@@ -6,6 +6,7 @@ _Static_assert(sizeof(RtAisSmart)<=472,"SMART RAM budget");
 static void clear_reservations(RtAisSmart*s){
  if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++){
   memset(s->store->records[i].reservations,0,sizeof s->store->records[i].reservations);
+  s->store->records[i].last_zone=0;
   s->store->records[i].reservation_misses&=0xf000u; /* do not erase navigational risk on phase rebase */
  }
  rt_ais_smart_watch_reset(s);
@@ -178,6 +179,34 @@ void rt_ais_smart_reserve(RtAisSmart*s,uint32_t m,unsigned q,uint32_t slot,unsig
  if(distance(r[idx],origin)<=d)return;
 save:r[idx]=val;set_misses(a,idx,0);s->generation++;
 }
+void rt_ais_smart_zone_ranks(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK]){
+ memset(ranks,0,2u*RT_AIS_ZONE_LOOK);
+ advance(s,slot);
+ if(!s->store)return;
+ unsigned origin=s->cursor%2250u;
+ for(unsigned i=0;i<RT_NAV_CAP;i++){
+  const RtAisRecord*a=&s->store->records[i];if(!a->mmsi)continue;
+  unsigned rank=rt_ais_monitor_class(a);if(!rank)continue;
+  for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)if(a->reservations[j]){
+   uint16_t r=a->reservations[j];
+   uint32_t z=(s->cursor+distance(r,origin))/3u-first_zone;
+   unsigned q=(r&RF_CHANNEL)!=0;
+   if(z<RT_AIS_ZONE_LOOK&&rank>ranks[q][z])ranks[q][z]=(uint8_t)rank;
+  }
+  /* Repeatable non-SOTDMA packets: only the immediate next occurrence,
+     based on three consistent intervals, never extrapolate a missed one. */
+  if(s->time){
+   uint32_t now=(uint32_t)(s->time->raw/1000u);
+   for(unsigned j=0;j<RT_AIS_HISTORY;j++){
+    const RtAisHistory*h=&s->history[j];if(h->mmsi!=a->mmsi||h->intervals<3||h->type==20||h->channel>1u)continue;
+    uint32_t age=now-h->last_ms;if(age>=h->period_ms)continue;
+    uint64_t raw=s->time->raw+(uint64_t)(h->period_ms-age)*1000u;
+    uint32_t z=(uint32_t)(rt_time_packet_slot(s->time,rt_time_at(s->time,raw))/3u)-first_zone;
+    if(z<RT_AIS_ZONE_LOOK&&rank>ranks[h->channel][z])ranks[h->channel][z]=(uint8_t)rank;
+   }
+  }
+ }
+}
 void rt_ais_smart_project(RtAisSmart*s,uint32_t slot,uint8_t owners[2][RT_AIS_WINDOW_SLOTS]){
  memset(owners,0,2u*RT_AIS_WINDOW_SLOTS);
  advance(s,slot);
@@ -286,6 +315,9 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  if(!m||m>999999999u)return;
  uint32_t slot=(uint32_t)rt_time_packet_slot(s->time,rt_time_at(s->time,raw));
 #ifdef RT_AIS_UNIFIED
+ if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->store->records[i].mmsi==m){
+  s->store->records[i].last_zone=(uint16_t)(1u+q*750u+(slot%2250u)/3u);break;
+ }
  rt_ais_smart_watch_packet(s,q,slot,m);
  if(type==20){
   unsigned best=2250u,end=(n-2u)*8u;
@@ -326,3 +358,4 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  s->generation++;
 #endif
 }
+
