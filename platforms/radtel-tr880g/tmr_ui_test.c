@@ -305,7 +305,7 @@ int main(int argc,char **argv){
     for(unsigned sub=1;sub<=n;sub++){
      v.submenu=sub;v.submenu_top=0;v.menu_edit=false;fresh(&u,&v);
 #ifdef RT_AIS_UNIFIED
-     if(m==TR_MENU_STATUS){assert(u.scene==16);cases++;continue;}
+     if(m==TR_MENU_STATUS){assert(u.scene==(sub>=TR_STATUS_HEAT_A?17:16));cases++;continue;}
 #endif
      if(m==TR_MENU_AIR&&(sub==TR_AIR_START||sub==14||sub==TR_AIR_LAST)){
       char tag[32];snprintf(tag,sizeof tag,"AIR-%u-%u",l,sub);named(&u,&v,tag);
@@ -549,6 +549,23 @@ int main(int argc,char **argv){
  rs.switch_stats[RT_RX_SW_AIS_BACK]=(RtRxSwitchStats){6000,1,6000};
  rs.grants=123;rs.scan_new_grants=87;
  rs.voice_visit_us=23000;rs.ready_us=21000;
+ /* Distinct age/coverage samples across both bands and at the final
+    cell of the grid. They are actual packed nibbles, not a mock palette. */
+ rs.age_valid=true;rs.age_tick=10;memset(rs.scan_age,0x22,sizeof rs.scan_age);
+ rs.scan_age[0]=0x4a; /* A age 0 / B age 6 */
+ rs.scan_age[1]=0xa6; /* A age 4 / B age 0 */
+ /* Illustrative advancing rounds: deterministic different distributions
+    on each band, with all four age colors and partial coverage. */
+ for(unsigned z=2;z<RT_RX_ZONES_PER_MIN-1u;z++){
+  unsigned aa=(z/25u+z/7u)%10u,ab=(z/50u+z/13u+2u)%9u;
+  rs.scan_age[z]=(uint8_t)(((10u-aa)&15u)|(((10u-ab)&15u)<<4));
+  for(unsigned q=0;q<2;q++){
+   unsigned n=q?(z%11u?3u:z%4u):(z/25u<12u?3u:z%4u);
+   for(unsigned k=0;k<n;k++){unsigned slot=z*3u+k;if(slot>=8u)rs.scan_map[q][slot>>3]|=1u<<(slot&7u);}
+  }
+ }
+ rs.scan_map[0][0]=7u; /* first zone complete A */
+ rs.scan_map[1][0]=0x38u; /* second zone complete B */
  u.status=&info;u.rx_shared=&rs;u.ais_store=&ais_sample;u.now=1000;u.battery_valid=true;u.battery_dv=76;u.time_qualified=true;
  v.menu=TR_MENU_STATUS;v.menu_edit=false;v.engineering=0;v.menu_value=0;
  u.timing_valid=true;u.stack_guard_ok=true;u.gps_cap_max_us=35;u.gps_parse_max_us=210;u.gps_fifo_peak=15;u.gps_uart_errors=17;u.gps_stage_overruns=3;u.settle_max_us=10250;u.switch_max_us=5000;
@@ -556,6 +573,18 @@ int main(int argc,char **argv){
   rs.mode=l&&pg==TR_STATUS_SCAN?RT_RX_MODE_AIS:RT_RX_MODE_SHARED;
   if(pg==1&&l){v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;}
   v.language=l;v.submenu=pg;transition(&u,&v);
+  if(pg>=TR_STATUS_HEAT_A){
+   assert(u.scene==17);
+   if(pg==TR_STATUS_HEAT_A){
+    assert(P(64,12)==0x07e0&&P(65,18)==0x07e0&&P(64,20)==0xfc00&&P(65,20)==0x2945);
+   }else{
+    assert(P(64,12)==0xfc00&&P(65,12)==0x2945&&P(64,20)==0x07e0&&P(65,26)==0x07e0);
+   }
+   assert(P(238,204)==0xf800&&P(239,204)==0x2945);
+   assert(P(69,12)==0x10c4); /* inter-row gutter */
+   char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
+   cases++;continue;
+  }
   assert(u.scene==16);
   for(unsigned e=0;e<event_n;e++){
    const TextEvent *t=&event[e];
@@ -587,3 +616,4 @@ int main(int argc,char **argv){
  puts("PASS: production TMR/AIS common menu, complete 224x304 safe-area coverage");
  printf("PASS: native TFT selection, 16-row bounded DMA geometry, menu/editor states and coverage: %u cases\n",cases);
 }
+

@@ -372,6 +372,23 @@ static void hole_chase_test(void){
  assert(!rt_rx_unified_chase_budget(&r,now,per,back,0,true)); /* voice deadline wins */
  puts("PASS impending hole, real voice work ahead, partial round, normal cap and overdue VRS protection");
 }
+static void zone_age_priority_test(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ uint32_t us=60139000u;rt_time_update(&ts,us);
+ rt_rx_unified_init(&r,0);rt_rx_unified_scan_clock(&r,us,ts.mono,0);
+ r.scan_rounds=1;r.age_tick=8;memset(r.scan_age,0x88,sizeof r.scan_age);
+ memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=2250;
+ RtAisLease l;
+ assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&l));
+ r.scan_age[2]=0x08; /* old B zone even though current round covered it */
+ assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&l));
+ assert(l.channel==1&&l.age_full&&l.age_rank==4&&l.slot==2256u);
+ r.enabled=r.seen=7;r.served=1;
+ assert(rt_ais_zone_chase_due(&r,&l,20000u,26300u));
+ puts("PASS old zone outranks fresh even when covered this round, partial VRS chase");
+}
 static void zone_priority_test(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
@@ -405,7 +422,7 @@ static void zone_priority_test(void){
  assert(rt_rx_unified_stop_due(&r,us+1,true)); /* main PTT unconditionally preempts */
  puts("PASS zone priority merge: two, three, four zones; no extra if included, covered-map skip and hard PTT cap");
 }
-int main(void){zone_grid_test();zone_budget_test();hole_chase_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+int main(void){zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

@@ -271,6 +271,32 @@ static void clock_padding(void){
  assert(r.scan_rounds==1&&rt_rx_scan_padding(&r)==4200u);
  puts("PASS independent coverage, current time-service padding, no reset on reference or full round");
 }
-int main(void){clock_padding();grid_rebase();measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+static void zone_timestamp_test(void){
+ static RtRxUnified r;rt_rx_unified_init(&r,0);
+ const uint64_t quantum=1ull<<RT_RX_AGE_SHIFT;
+ rt_rx_unified_scan_clock(&r,0,0,0);
+ assert(r.scan_age[0]==0x88&&rt_rx_zone_rank(&r,0,0)==4);
+ rt_rx_unified_scan_slots(&r,0,0,0,2);
+ assert(r.scan_age[0]==0x88); /* not a complete zone */
+ rt_rx_unified_scan_slots(&r,0,0,2,1);
+ assert(r.scan_age[0]==0x80);
+ rt_rx_unified_scan_clock(&r,0,3*quantum,0);
+ assert(r.scan_age[0]==0x80&&rt_rx_zone_age(&r,0,0)==3);
+ rt_rx_unified_scan_slots(&r,0,1,0,3);
+ assert(r.scan_age[0]==0x30&&rt_rx_zone_age(&r,1,0)==0);
+ rt_rx_unified_scan_clock(&r,0,9*quantum,0);
+ assert(rt_rx_zone_age(&r,0,0)==9&&rt_rx_zone_rank(&r,0,0)==4);
+ rt_rx_unified_scan_clock(&r,0,16*quantum,0);
+ assert(r.scan_age[0]==0x30&&rt_rx_zone_age(&r,0,0)==0);
+ assert(rt_rx_zone_rank(&r,0,3)==4); /* actually missing even after wrap */
+ rt_rx_unified_scan_slots(&r,0,0,3,2247);
+ rt_rx_unified_scan_slots(&r,0,1,3,2247);
+ assert(r.scan_rounds==1&&r.scan_age[0]==0x30); /* history survives round */
+ assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0)&&r.scan_age[0]==0x30);
+ rt_rx_unified_scan_clock(&r,0,17*quantum,0);
+ assert(rt_rx_zone_age(&r,0,0)==1&&rt_rx_zone_age(&r,1,0)==14);
+ puts("PASS packed time nibble, full zone evidence, no background aging, wrap and round/mode retention");
+}
+int main(void){zone_timestamp_test();clock_padding();grid_rebase();measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
 
 

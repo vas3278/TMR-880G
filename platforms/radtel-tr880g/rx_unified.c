@@ -11,6 +11,7 @@ static void scan_clear(RtRxUnified*r){
 static void stats_reset(RtRxUnified*r,uint32_t now){
  stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=r->scan_grid_valid=false;
  r->scan_total_ms=r->scan_last_ms=r->scan_max_ms=r->scan_rounds=0;r->scan_clock_error_us=0;
+ r->age_run[0]=r->age_run[1]=0;
  memset(r->stat_sum_ms,0,sizeof r->stat_sum_ms);
  memset(r->stat_max_ms,0,sizeof r->stat_max_ms);
  memset(r->stat_count,0,sizeof r->stat_count);
@@ -127,6 +128,12 @@ void rt_rx_unified_scan_clock(RtRxUnified*r,uint32_t now,uint64_t mono,uint32_t 
     Neither a reference update nor completion of a round changes that
     estimate or the origin of the corrected monotonic timeline. */
  if(r->mode==RT_RX_MODE_TMR)return;
+ r->age_tick=(uint8_t)((mono>>RT_RX_AGE_SHIFT)&15u);
+ if(!r->age_valid){
+  unsigned old=(r->age_tick+8u)&15u;
+  memset(r->scan_age,(int)(old|(old<<4)),sizeof r->scan_age);
+  r->age_valid=true;
+ }
  rt_rx_unified_scan_phase(r,now,(uint32_t)(mono/1000u),0,true);
  r->scan_clock_error_us=error_us;
 }
@@ -136,6 +143,27 @@ void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64
  /* Bound work even on invalid input; continuous AIS may span many slots. */
  if(count>RT_RX_SCAN_SLOTS)count=RT_RX_SCAN_SLOTS;
  unsigned before=r->scan_slots[channel];
+ /* A zone is refreshed only by all three consecutive fully delivered
+    local cells, not by a predicted lease or by one cell in the zone.
+    Carry a partial zone only across adjacent absolute cells (mode 2
+    reports incrementally). Repeating the same modulo slot next minute
+    cannot complete that partial proof. */
+ if(r->age_valid&&r->scan_epoch==0&&!r->scan_bias&&!r->scan_grid_valid&&count){
+  unsigned run=r->age_next[channel]==first?r->age_run[channel]:0u;
+  unsigned phase=(unsigned)(first%RT_RX_ZONE_SLOTS);
+  unsigned z=(unsigned)((first/RT_RX_ZONE_SLOTS)%RT_RX_ZONES_PER_MIN);
+  for(unsigned i=0;i<count;i++){
+   if(!phase)run=1u;else if(run==phase)++run;else run=0;
+   if(++phase==RT_RX_ZONE_SLOTS){
+    if(run==RT_RX_ZONE_SLOTS){
+     unsigned shift=4u*channel;
+     r->scan_age[z]=(uint8_t)((r->scan_age[z]&~(15u<<shift))|((unsigned)r->age_tick<<shift));
+    }
+    phase=run=0;if(++z==RT_RX_ZONES_PER_MIN)z=0;
+   }
+  }
+  r->age_run[channel]=(uint8_t)run;r->age_next[channel]=first+count;
+ }
  for(unsigned i=0;i<count;i++){
   uint8_t b=(uint8_t)(1u<<(slot&7u));uint8_t*cell=&r->scan_map[channel][slot>>3];
   if(!(*cell&b)){*cell|=b;++r->scan_slots[channel];}
@@ -245,7 +273,7 @@ uint32_t rt_rx_unified_zone_budget(const RtRxUnified*r,uint32_t now,uint32_t per
  return zone_budget(r,now,per,back,cursor,ordered,priority,false);
 }
 uint32_t rt_rx_unified_chase_budget(const RtRxUnified*r,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered){
- return rt_rx_scan_chasing(r)?zone_budget(r,now,per,back,cursor,ordered,false,true):0;
+ return r->scan_active?zone_budget(r,now,per,back,cursor,ordered,false,true):0;
 }
 static bool start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority,bool chase){
  uint32_t cap=priority?RT_RX_ZONE_PRIORITY_CAP_US:RT_RX_ZONE_NORMAL_CAP_US;
@@ -257,7 +285,7 @@ bool rt_rx_unified_start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigne
  return start_zone(r,now,budget,channel,back,priority,false);
 }
 bool rt_rx_unified_start_chase(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back){
- if(!rt_rx_scan_chasing(r)||!start_zone(r,now,budget,channel,back,false,true))return false;
+ if(!r->scan_active||!start_zone(r,now,budget,channel,back,false,true))return false;
  inc(&r->chase_grants);return true;
 }
 bool rt_rx_unified_start(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel){

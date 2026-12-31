@@ -213,37 +213,57 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  bool chase=rt_rx_scan_chasing(r);
  uint64_t scan_first=rt_rx_clock_slot(time+lead+RT_RX_ALIGN_MARGIN_US+pad,0)+1u;
  uint32_t bd=0,be=0;
- RtAisLease base={0};unsigned bn=0,bq=0,best_new=0,best_first=UINT32_MAX;
+ RtAisLease base={0};unsigned bn=0,bq=0,best_new=0,best_first=UINT32_MAX,best_age=0,best_refresh=0;
  unsigned index=(unsigned)(scan_first%RT_RX_SCAN_SLOTS);
  for(unsigned q=0;q<2;q++){
-  if(r&&r->scan_slots[q]==RT_RX_SCAN_SLOTS)continue;
-  unsigned fresh=0,first_new=UINT32_MAX;
-  /* Known leading cells may be skipped in the logical block: RF can
-     start ahead of a sparse hole without requiring its earlier neighbours. */
+  unsigned fresh=0,refresh=0,first_new=UINT32_MAX,age=0,age_first=UINT32_MAX;
+  bool age_full=false;
+  /* Known leading cells may be skipped. An old zone can compete even
+     when already covered in this round, but only when all three of its
+     cells fit in the padded acquisition. */
   for(unsigned n=1;n<=2u*RT_RX_ZONE_SLOTS+1u;n++){
    uint64_t end_slot=scan_first+n;
    uint64_t end_at=(end_slot/3u)*RT_RX_ZONE_US+((end_slot%3u)*RT_RX_ZONE_US+2u)/3u;
    uint32_t end=(uint32_t)(end_at-time),tail=end+base_guard+pad;
    if(tail>normal)break;
-   if(r&&rt_rx_scan_known(r,q,index+n-1u))continue;
-   if(first_new==UINT32_MAX)first_new=n-1u;
+   bool new_cell=!r||!rt_rx_scan_known(r,q,index+n-1u);
+   unsigned rank=rt_rx_zone_rank(r,q,index+n-1u);
+   bool full=n>=RT_RX_ZONE_SLOTS&&end_slot%RT_RX_ZONE_SLOTS==0u&&rank&&(!chase||new_cell);
+   if(!new_cell&&(!r||!r->scan_rounds||chase))continue;
+   if(!new_cell&&!full)continue;
+   unsigned at=full?n-RT_RX_ZONE_SLOTS:n-1u;
+   if(first_new>at)first_new=at;
    if(n-first_new>2u*RT_RX_ZONE_SLOTS)break;
-   fresh++;
+   if(new_cell)fresh++;
+   if(full&&!chase)refresh++;
+   if(rank>age){age=rank;age_first=at;age_full=full;}
+   else if(rank==age){if(at<age_first)age_first=at;if(full)age_full=true;}
    if(tail<RT_RX_MIN_AIS_US)tail=RT_RX_MIN_AIS_US;
    if(tail>normal)break;
-   bool earlier=chase&&first_new<best_first;
-   if(!earlier&&(chase&&first_new>best_first))continue;
-   if(!earlier&&(fresh<best_new||(fresh==best_new&&bn&&
+   /* Never/overdue outrank recent cells. On a sparse round chase the
+      first expiring hole; otherwise maximize useful new/refresh cells. */
+   /* Finishing a sparse sweep must remain possible: stale repeat
+      refreshes may use spare RF, but cannot steal its last genuine
+      holes when both are reachable. The separate historical age stays
+      live and becomes the normal priority order in the next round. */
+   unsigned first_pick=chase?first_new:age_first;
+   if(!chase&&bn&&age<best_age)continue;
+   bool higher=!chase&&age>best_age,earlier=chase&&first_pick<best_first;
+   unsigned useful=fresh+refresh,best_useful=best_new+best_refresh;
+   if(!higher&&!earlier&&(chase&&first_pick>best_first))continue;
+   if(!higher&&!earlier&&(useful<best_useful||(useful==best_useful&&bn&&
       (tail>base.hard_us||(tail==base.hard_us&&
        ((r&&r->scan_slots[q]>r->scan_slots[bq])||
         ((!r||r->scan_slots[q]==r->scan_slots[bq])&&q!=preferred)))))))continue;
    bn=(n-first_new+RT_RX_ZONE_SLOTS-1u)/RT_RX_ZONE_SLOTS;if(bn>2u)bn=2u;
-   bq=q;be=end;best_new=fresh;best_first=first_new;
+   bq=q;be=end;best_new=fresh;best_first=first_pick;best_age=age;best_refresh=refresh;
    uint64_t hole=scan_first+first_new;
    uint64_t begin=(hole/3u)*RT_RX_ZONE_US+((hole%3u)*RT_RX_ZONE_US+2u)/3u;
    bd=(uint32_t)(begin-time);
-   base=(RtAisLease){.slot=hole,.due_us=bd,.normal_us=tail,.hard_us=tail,
-    .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)bn};
+   uint64_t due=scan_first+first_pick;
+   uint64_t at_us=(due/3u)*RT_RX_ZONE_US+((due%3u)*RT_RX_ZONE_US+2u)/3u;
+   base=(RtAisLease){.slot=hole,.due_us=(uint32_t)(at_us-time),.normal_us=tail,.hard_us=tail,
+    .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)bn,.age_rank=(uint8_t)age,.age_full=age_full};
   }
  }
  if(!s->locked||!s->time||!rt_time_qualified(s->time)){
@@ -258,7 +278,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  if(guard>8000u){if(bn){*out=base;return true;}return false;}
  uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)first,ranks);
  RtAisLease best={0};unsigned best_score=0;
- bool protect=r&&(chase||r->grants%3u==2u);
+ bool protect=r&&(chase||best_age>=2u||r->grants%3u==2u);
  for(unsigned q=0;q<2;q++)for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
   uint32_t d=zone_delta(first+i,slot,elapsed);
   if(d>lead+voice_slot&&(!bn||d>base.hard_us+restore+voice_slot+lead))break;
@@ -303,11 +323,11 @@ static uint32_t chase_guard(const RtRxUnified*r,const RtAisLease*l,uint32_t lead
  return lead+(l->priority?0u:rt_rx_scan_padding(r)+RT_RX_ALIGN_MARGIN_US);
 }
 bool rt_ais_zone_wait_voice(const RtRxUnified*r,const RtAisLease*l,uint32_t lead,uint32_t per){
- if(!rt_rx_scan_chasing(r)||l->priority||!l->due_us||!r->enabled)return false;
+ if((!rt_rx_scan_chasing(r)&&!(l->age_rank>=2u&&l->age_full))||l->priority||!l->due_us||!r->enabled)return false;
  return l->due_us>chase_guard(r,l,lead)+per+RT_RX_ALIGN_MARGIN_US;
 }
 bool rt_ais_zone_chase_due(const RtRxUnified*r,const RtAisLease*l,uint32_t lead,uint32_t per){
- if(!rt_rx_scan_chasing(r)||!l->due_us||l->priority==RT_MONITOR_NEAR||!r->served||r->served==r->enabled)return false;
+ if((!rt_rx_scan_chasing(r)&&!(l->age_rank>=2u&&l->age_full)&&l->priority<RT_MONITOR_DANGER)||!l->due_us||l->priority==RT_MONITOR_NEAR||!r->served||r->served==r->enabled)return false;
  unsigned left=0;for(unsigned i=0;i<3;i++)if((r->enabled&~r->served)&(1u<<i))left++;
  return l->due_us<=left*per+chase_guard(r,l,lead)+RT_RX_ALIGN_MARGIN_US;
 }
@@ -479,10 +499,27 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
     q=1u;
     for(;k<end;k++)if(!rt_rx_scan_known(coverage,0u,k)){q=0u;break;}
    }
+   if(x->seen&&time<x->slot)q=a->schedule.channel;else x->seen=false;
+   /* Age survives rounds. An imminent complete zone on the other
+      band with higher historical urgency may supersede the usual A/B
+      order. Equal urgency leaves the existing continuous sweep intact. */
+   if(!x->seen&&coverage->age_valid&&coverage->scan_rounds>=2u&&!rt_rx_scan_chasing(coverage)){
+    uint32_t pad=rt_rx_scan_padding(coverage);
+    uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
+    uint64_t z=(time+lead+pad+RT_RX_ALIGN_MARGIN_US+RT_RX_ZONE_US-1u)/RT_RX_ZONE_US;
+    unsigned other=q^1u;
+    unsigned here=rt_rx_zone_rank(coverage,q,z*RT_RX_ZONE_SLOTS);
+    unsigned there=rt_rx_zone_rank(coverage,other,z*RT_RX_ZONE_SLOTS);
+    if(there>=3u&&there>here){
+     q=other;
+     /* Stay on the chosen band until its full padded zone has passed.
+        Known danger/emergency processing below can still override. */
+     x->slot=(z+1u)*RT_RX_ZONE_US+pad+RT_RX_ALIGN_MARGIN_US;x->seen=true;
+
+    }
+   }
    /* In this branch seen/slot describe a bounded priority excursion in
       corrected monotonic microseconds, not a timer-grid appointment. */
-   if(x->seen&&time<x->slot)q=a->schedule.channel;
-   else x->seen=false;
    if(s->locked&&s->time&&rt_time_qualified(s->time)){
     uint32_t elapsed;uint64_t slot=rt_ais_smart_slot(s,time,&elapsed);
     uint64_t z=(slot+2u)/3u;if(z*3u==slot&&elapsed)z++;

@@ -22,6 +22,7 @@
 #define RT_RX_STATS_BINS 12u
 #define RT_RX_STATS_BIN_US 5000000u
 #define RT_RX_SCAN_PAD_CAP_US 20000u /* never block discovery on an untrained clock */
+#define RT_RX_AGE_SHIFT 25u /* 33.554432 s, 4-bit cycle 536.870912 s */
 #define RT_RX_ALIGN_MARGIN_US 500u /* cooperative launch allowance */
 
 typedef enum {RT_RX_MODE_SHARED=1,RT_RX_MODE_AIS=2,RT_RX_MODE_TMR=3} RtRxMode;
@@ -45,6 +46,11 @@ typedef struct {
  uint32_t scan_clock_error_us; /* current time-service envelope; independent of coverage */
  uint16_t scan_count[RT_RX_STATS_BINS],scan_slots[2];
  uint8_t scan_map[2][RT_RX_SCAN_BYTES],scan_seen,stat_index;
+ /* Independent historical zone timestamps, low A/high B. Current
+    nibble derives directly from corrected monotonic microseconds. */
+ uint8_t scan_age[RT_RX_ZONES_PER_MIN],age_run[2]; /* low A, high B */
+ uint64_t age_next[2];
+ uint8_t age_tick;bool age_valid;
  bool scan_active,scan_qualified;
  uint8_t enabled,seen,missed,served,explored_mask,mode,channel;
  bool ais,exclusive;
@@ -67,6 +73,25 @@ static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg
 static inline bool rt_rx_scan_known(const RtRxUnified*r,unsigned channel,uint64_t slot){
  unsigned k=((unsigned)(slot%RT_RX_SCAN_SLOTS)+r->scan_bias)%RT_RX_SCAN_SLOTS;
  return channel<2&&(r->scan_map[channel][k>>3]&(1u<<(k&7u)))!=0;
+}
+static inline unsigned rt_rx_zone_age(const RtRxUnified*r,unsigned channel,uint64_t slot){
+ if(!r||!r->age_valid||channel>1u)return 0;
+ unsigned stamp=(r->scan_age[(slot/RT_RX_ZONE_SLOTS)%RT_RX_ZONES_PER_MIN]>>(4u*channel))&15u;
+ return (r->age_tick-stamp)&15u;
+}
+static inline unsigned rt_rx_age_rank(unsigned age){
+ return age>=8u?4u:age>=6u?3u:age>=4u?2u:age>=2u?1u:0u;
+}
+/* Current-round evidence protects genuinely missing cells even when a
+ * 4-bit timestamp wraps; no background walk or extra epoch bitmap. */
+static inline unsigned rt_rx_zone_rank(const RtRxUnified*r,unsigned channel,uint64_t slot){
+ if(!r||!r->age_valid)return 0;
+ unsigned rank=rt_rx_age_rank(rt_rx_zone_age(r,channel,slot));
+ if(r->scan_active&&(!r->scan_rounds||r->scan_clock_ms-r->scan_at_ms>=268435u)){
+  uint64_t first=slot-slot%RT_RX_ZONE_SLOTS;
+  for(unsigned k=0;k<RT_RX_ZONE_SLOTS;k++)if(!rt_rx_scan_known(r,channel,first+k))return 4u;
+ }
+ return rank;
 }
 static inline unsigned rt_rx_scan_permille(const RtRxUnified*r,unsigned channel){
  if(channel<2)return 1000u*(unsigned)r->scan_slots[channel]/RT_RX_SCAN_SLOTS;

@@ -32,7 +32,7 @@
 #define MENU_LEFT RT_UI_MENU_LEFT
 #define MENU_RIGHT_X RT_UI_MENU_RIGHT_X
 #define MENU_RIGHT_W (RT_UI_W-MENU_RIGHT_X)
-enum { UI_ALL=12,UI_LEFT,UI_HEAD,UI_DBM,UI_FREQ,UI_META,UI_MENU_LEFT,UI_MENU_VALUE,UI_MENU_PREVIEW,UI_HEADER,UI_AIS_EMPTY,UI_HINTS,UI_NAV_STATUS,UI_BATTERY,UI_NOTICE,UI_MENU_CHANNEL,UI_AIS_ROW,UI_AIS_PLOT,UI_AIS_LABEL,UI_AIS_STATUS,UI_STATUS_BAR,UI_STATUS_ROW,UI_ALL_EDGE,UI_AIS_FOOT,UI_RESCUE_TITLE,UI_RESCUE_DIST,UI_RESCUE_ARROW };
+enum { UI_ALL=12,UI_LEFT,UI_HEAD,UI_DBM,UI_FREQ,UI_META,UI_MENU_LEFT,UI_MENU_VALUE,UI_MENU_PREVIEW,UI_HEADER,UI_AIS_EMPTY,UI_HINTS,UI_NAV_STATUS,UI_BATTERY,UI_NOTICE,UI_MENU_CHANNEL,UI_AIS_ROW,UI_AIS_PLOT,UI_AIS_LABEL,UI_AIS_STATUS,UI_STATUS_BAR,UI_STATUS_ROW,UI_ALL_EDGE,UI_AIS_FOOT,UI_RESCUE_TITLE,UI_RESCUE_DIST,UI_RESCUE_ARROW,UI_HEAT,UI_HEAT_LEGEND };
 #define KEY_MENU 0x46d6u /* turquoise, one continuous stroke */
 #define KEY_EXIT 0xfd68u /* orange, two short strokes */
 #define CARD_H RT_UI_CARD_H
@@ -254,6 +254,46 @@ static void render_plot(uint8_t*out,lcdq_rect r,unsigned y){
  }
 }
 #endif
+#ifdef RT_AIS_UNIFIED
+#define HEAT_COLS 25u
+#define HEAT_ROWS 30u
+#define HEAT_GROUP 4u
+#define HEAT_X 12u
+#define HEAT_Y (MENU_Y+MENU_H)
+#define HEAT_CW 8u
+#define HEAT_CH 6u
+#define HEAT_LEGEND_Y (HEAT_Y+HEAT_ROWS*HEAT_CH)
+_Static_assert(HEAT_COLS*HEAT_ROWS==RT_RX_ZONES_PER_MIN,"all AIS zones");
+_Static_assert(HEAT_COLS*HEAT_GROUP/2u<=sizeof(((Ui*)0)->line1)+sizeof(((Ui*)0)->line2),"packed heat model");
+_Static_assert(HEAT_LEGEND_Y+16u==RT_UI_MENU_FOOT_Y,"heat fits safe area");
+static const uint16_t heat_color[4]={0x07e0u,0xffe0u,0xfc00u,0xf800u};
+static void render_heat(uint8_t*out,lcdq_rect r,unsigned y,const Ui*m){
+ unsigned dy=y-m->top,row=dy/HEAT_CH,sub=dy%HEAT_CH;
+ if(sub==HEAT_CH-1u)return;
+ const uint8_t*packed=(const uint8_t*)m;
+ for(unsigned col=0;col<HEAT_COLS;col++){
+  unsigned k=row*HEAT_COLS+col,c=(packed[k>>1]>>(4u*(k&1u)))&15u;
+  unsigned filled=c&3u;uint16_t color=heat_color[c>>2];
+  /* Top pixel is historical age, body is current round evidence:
+     0/1/2/3 full slots fill 0/2/4/7 pixels, remaining pixels charcoal. */
+  unsigned width=filled==3u?7u:2u*filled;
+  for(unsigned x=0;x<HEAT_CW-1u;x++){
+   unsigned xx=HEAT_X+col*HEAT_CW+x;
+   if(xx>=r.x&&xx<r.x+r.w)pixel(out,xx-r.x,!sub||x<width?color:0x2945u);
+  }
+ }
+}
+static void render_heat_legend(uint8_t*out,lcdq_rect r,unsigned y,const Ui*m){
+ unsigned dy=y-m->top;
+ static const char *const labels[]={"0-67","67-134","134-268","268+"};
+ for(unsigned k=0;k<4;k++){
+  unsigned x=HEAT_X+k*51u;
+  if(dy<7u)for(unsigned j=0;j<5u;j++)if(x+j>=r.x&&x+j<r.x+r.w)pixel(out,x+j-r.x,heat_color[k]);
+  text(out,r,y,x+7u,m->top,1,1,labels[k],WHITE);
+ }
+ text(out,r,y,HEAT_X,m->top+8u,1,1,m->line1,MUTED);
+}
+#endif
 static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigned y,uint8_t *out){
  (void)ctx;
  if(!id){memset(out,0,r.w*2u);return;}
@@ -269,6 +309,10 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
  Ui m;memcpy(&m,data,sizeof m);
  unsigned top=m.top,dy=y-top,h=m.height;
  for(unsigned i=0;i<r.w;i++)pixel(out,i,m.bg);
+#ifdef RT_AIS_UNIFIED
+ if(m.kind==UI_HEAT){render_heat(out,r,y,&m);return;}
+ if(m.kind==UI_HEAT_LEGEND){render_heat_legend(out,r,y,&m);return;}
+#endif
  /* r is a DMA stripe; all vertical geometry uses the WHOLE zone height. */
  #ifdef RT_AIS_LIVE
 #ifdef RT_AIS_UNIFIED
@@ -569,7 +613,7 @@ static const char *sub_label(const TrDisplayView *v,unsigned m,unsigned i){
  static const char *const ch_en[]={"NEW","EDIT","DELETE"},*const ch_ru[]={"НОВЫЙ","ПРАВИТЬ","УДАЛИТЬ"};
  switch(m){
  #ifdef RT_AIS_UNIFIED
- case TR_MENU_STATUS:{static const char *const en[]={"DISPATCH","SCAN","AIS","GPS","TIME","RF MS","SYSTEM"},*const ru[]={"ДИСПЕТЧ.","РАЗВЕДКА","AIS","GPS","ВРЕМЯ","RF МС","СИСТЕМА"};return i<TR_STATUS_PAGES?lang(v,en[i],ru[i]):"";}
+ case TR_MENU_STATUS:{static const char *const en[]={"DISPATCH","SCAN","AIS","GPS","TIME","RF MS","SYSTEM","AIS A MAP","AIS B MAP"},*const ru[]={"ДИСПЕТЧ.","РАЗВЕДКА","AIS","GPS","ВРЕМЯ","RF МС","СИСТЕМА","КАРТА A","КАРТА B"};return i<TR_STATUS_PAGES?lang(v,en[i],ru[i]):"";}
  case TR_MENU_AIR:{
   static const char *const names[]={"START","FREQ MHz","BLOCKS","ADC HZ","AF MODE","AF GAIN","AF1 GAIN","DAC GAIN","ALC","RF BW","WEAK BW","BW MODE","FM GAIN","HPF 300","LPF 3K","DEEMPH","COMPAND","SETTLE"};
   static const char *const ru[]={"СТАРТ","ЧАСТОТА","БЛОКИ","АЦП ГЦ","РЕЖИМ НЧ","УСИЛ. НЧ","УСИЛ.НЧ1","УС. ЦАП","ALC","ПОЛОСА","ПОЛ.СЛАБ","ШИР. КАН","УСИЛ. ЧМ","ФВЧ 300","ФНЧ 3К","ДЕЭМФАЗА","КОМПАНД.","ЗАДЕРЖКА"};
@@ -1037,6 +1081,44 @@ static void status_ms(char*b,size_t n,uint32_t us){
  if(us<99950u){unsigned d=(us+50u)/100u;snprintf(b,n,"%u.%u",d/10u,d%10u);}
  else status_count(b,n,us/1000u);
 }
+static int heat_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
+ if(u->scene!=17){int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
+  bool first=!u->scene;u->scene=17;u->tx_known=false;
+  if(first&&scene_background(true))return -1;
+  Ui blank={0};blank.kind=6;
+  if(submit(23,(lcdq_rect){0,STATUS_H,RT_UI_W,4},&blank))return -1;
+ }
+ if(status_rows(u,v,fault,tx_available,false,!u->ais_rx_off))return -1;
+ unsigned q=v->submenu==TR_STATUS_HEAT_B;
+ const RtRxUnified*r=u->rx_shared;
+ Ui head={0};head.kind=UI_STATUS_ROW;head.bg=BG;head.fg=SELECT_EDGE;
+ copy(head.line1,sub_label(v,TR_MENU_STATUS,v->submenu-1u));
+ snprintf(head.line2,sizeof head.line2,"%u/%u",v->submenu,TR_STATUS_PAGES);
+ if(submit(14,(lcdq_rect){0,MENU_Y,RT_UI_W,MENU_H},&head))return -1;
+ for(unsigned row=0;row<HEAT_ROWS;row+=HEAT_GROUP){
+  Ui m={0};m.kind=UI_HEAT;m.bg=BG;uint8_t *packed=(uint8_t*)&m;
+  unsigned rows=HEAT_ROWS-row;if(rows>HEAT_GROUP)rows=HEAT_GROUP;
+  for(unsigned k=0;k<rows*HEAT_COLS;k++){
+   uint64_t slot=(row*HEAT_COLS+k)*RT_RX_ZONE_SLOTS;
+   unsigned count=0,rank=4u;
+   if(r&&r->mode!=RT_RX_MODE_TMR&&r->scan_active){
+    rank=r->age_valid?rt_rx_zone_rank(r,q,slot):4u;
+    for(unsigned j=0;j<RT_RX_ZONE_SLOTS;j++)if(rt_rx_scan_known(r,q,slot+j))count++;
+   }
+   unsigned color=rank>=4u?3u:rank>=2u?2u:rank;
+   packed[k>>1]|=(uint8_t)((count|(color<<2))<<(4u*(k&1u)));
+  }
+  if(submit(6u+row/HEAT_GROUP,(lcdq_rect){0,(uint16_t)(HEAT_Y+row*HEAT_CH),RT_UI_W,(uint16_t)(rows*HEAT_CH)},&m))return -1;
+ }
+ Ui legend={0};legend.kind=UI_HEAT_LEGEND;legend.bg=BG;
+ copy(legend.line1,lang(v,"GRAY: NOT IN ROUND","СЕРЫЙ: ДЫРА"));
+ if(submit(15,(lcdq_rect){0,HEAT_LEGEND_Y,RT_UI_W,16},&legend))return -1;
+ Ui foot={0};foot.kind=7;foot.bg=BG;foot.fg=WHITE;
+ copy(foot.line1,"UP/DN");copy(foot.line2,lang(v,"BACK","НАЗАД"));
+ int e=submit(24,(lcdq_rect){0,RT_UI_MENU_FOOT_Y,RT_UI_W,44},&foot);
+ if(!e)u->ais_drawn=true;
+ return e;
+}
 static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
  if(u->scene!=16){int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
   bool first=!u->scene;u->scene=16;u->tx_known=false;
@@ -1160,6 +1242,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
 #endif
 int rt_tmr_ui_update(RtTmrUi *u,const TrDisplayView *v,bool fault,bool tx_available){
 #ifdef RT_AIS_UNIFIED
+ if(v->menu==TR_MENU_STATUS&&v->submenu>=TR_STATUS_HEAT_A&&v->submenu<=TR_STATUS_HEAT_B)return heat_screen(u,v,fault,tx_available);
  if(v->menu==TR_MENU_STATUS&&v->submenu>=1&&v->submenu<=TR_STATUS_PAGES)return status_screen(u,v,fault,tx_available);
 #endif
  bool menu=v->menu||v->channel_open||v->channel_list||v->channel_delete;
