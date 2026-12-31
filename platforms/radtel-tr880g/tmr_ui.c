@@ -266,29 +266,26 @@ static void render_plot(uint8_t*out,lcdq_rect r,unsigned y){
 _Static_assert(HEAT_COLS*HEAT_ROWS==RT_RX_ZONES_PER_MIN,"all AIS zones");
 _Static_assert(HEAT_COLS*HEAT_GROUP/2u<=sizeof(((Ui*)0)->line1)+sizeof(((Ui*)0)->line2),"packed heat model");
 _Static_assert(HEAT_LEGEND_Y+16u==RT_UI_MENU_FOOT_Y,"heat fits safe area");
-static const uint16_t heat_color[4]={0x07e0u,0xffe0u,0xfc00u,0xf800u};
+static const uint16_t heat_color[5]={0x0000u,0x07e0u,0xffe0u,0xfc00u,0xf800u};
 static void render_heat(uint8_t*out,lcdq_rect r,unsigned y,const Ui*m){
  unsigned dy=y-m->top,row=dy/HEAT_CH,sub=dy%HEAT_CH;
  if(sub==HEAT_CH-1u)return;
  const uint8_t*packed=(const uint8_t*)m;
  for(unsigned col=0;col<HEAT_COLS;col++){
   unsigned k=row*HEAT_COLS+col,c=(packed[k>>1]>>(4u*(k&1u)))&15u;
-  unsigned filled=c&3u;uint16_t color=heat_color[c>>2];
-  /* Top pixel is historical age, body is current round evidence:
-     0/1/2/3 full slots fill 0/2/4/7 pixels, remaining pixels charcoal. */
-  unsigned width=filled==3u?7u:2u*filled;
+  uint16_t color=heat_color[c<=4u?c:0u];
   for(unsigned x=0;x<HEAT_CW-1u;x++){
    unsigned xx=HEAT_X+col*HEAT_CW+x;
-   if(xx>=r.x&&xx<r.x+r.w)pixel(out,xx-r.x,!sub||x<width?color:0x2945u);
+   if(xx>=r.x&&xx<r.x+r.w)pixel(out,xx-r.x,color);
   }
  }
 }
 static void render_heat_legend(uint8_t*out,lcdq_rect r,unsigned y,const Ui*m){
  unsigned dy=y-m->top;
- static const char *const labels[]={"0-67","67-134","134-268","268+"};
+ static const char *const labels[]={"0-67","67-134","134-268","AIS"};
  for(unsigned k=0;k<4;k++){
   unsigned x=HEAT_X+k*51u;
-  if(dy<7u)for(unsigned j=0;j<5u;j++)if(x+j>=r.x&&x+j<r.x+r.w)pixel(out,x+j-r.x,heat_color[k]);
+  if(dy<7u)for(unsigned j=0;j<5u;j++)if(x+j>=r.x&&x+j<r.x+r.w)pixel(out,x+j-r.x,heat_color[k+1u]);
   text(out,r,y,x+7u,m->top,1,1,labels[k],WHITE);
  }
  text(out,r,y,HEAT_X,m->top+8u,1,1,m->line1,MUTED);
@@ -1100,18 +1097,29 @@ static int heat_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_availa
   unsigned rows=HEAT_ROWS-row;if(rows>HEAT_GROUP)rows=HEAT_GROUP;
   for(unsigned k=0;k<rows*HEAT_COLS;k++){
    uint64_t slot=(row*HEAT_COLS+k)*RT_RX_ZONE_SLOTS;
-   unsigned count=0,rank=4u;
-   if(r&&r->mode!=RT_RX_MODE_TMR&&r->scan_active){
-    rank=r->age_valid?rt_rx_zone_rank(r,q,slot):4u;
-    for(unsigned j=0;j<RT_RX_ZONE_SLOTS;j++)if(rt_rx_scan_known(r,q,slot+j))count++;
+   unsigned rank=4u;
+   if(r&&r->mode!=RT_RX_MODE_TMR&&r->scan_active&&r->age_valid)
+    rank=rt_rx_zone_rank(r,q,slot);
+   unsigned color=rank>=4u?0u:rank>=2u?3u:rank+1u;
+   packed[k>>1]|=(uint8_t)(color<<(4u*(k&1u)));
+  }
+  /* Existing last_zone is measured on the same local timer grid.
+     Fresh decoded targets override age color; never mark speculative
+     reservations or stale records. No extra persistent occupancy map. */
+  if(r&&r->mode!=RT_RX_MODE_TMR&&r->scan_active&&u->ais_store){
+   unsigned first=1u+q*RT_RX_ZONES_PER_MIN+row*HEAT_COLS;
+   for(unsigned i=0;i<RT_NAV_CAP;i++){
+    const RtAisRecord*a=&u->ais_store->store.records[i];
+    if(!a->mmsi||u->now-a->last_rx_ms>RT_TARGET_AGE_MS||a->last_zone<first)continue;
+    unsigned k=a->last_zone-first;if(k>=rows*HEAT_COLS)continue;
+    unsigned shift=4u*(k&1u);
+    packed[k>>1]=(uint8_t)((packed[k>>1]&~(15u<<shift))|(4u<<shift));
    }
-   unsigned color=rank>=4u?3u:rank>=2u?2u:rank;
-   packed[k>>1]|=(uint8_t)((count|(color<<2))<<(4u*(k&1u)));
   }
   if(submit(6u+row/HEAT_GROUP,(lcdq_rect){0,(uint16_t)(HEAT_Y+row*HEAT_CH),RT_UI_W,(uint16_t)(rows*HEAT_CH)},&m))return -1;
  }
  Ui legend={0};legend.kind=UI_HEAT_LEGEND;legend.bg=BG;
- copy(legend.line1,lang(v,"GRAY: NOT IN ROUND","СЕРЫЙ: ДЫРА"));
+ copy(legend.line1,lang(v,"BLACK: OLD/UNKNOWN","ЧЕРНЫЙ: СТАР/НЕТ"));
  if(submit(15,(lcdq_rect){0,HEAT_LEGEND_Y,RT_UI_W,16},&legend))return -1;
  Ui foot={0};foot.kind=7;foot.bg=BG;foot.fg=WHITE;
  copy(foot.line1,"UP/DN");copy(foot.line2,lang(v,"BACK","НАЗАД"));

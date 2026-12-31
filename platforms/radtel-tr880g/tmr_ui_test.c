@@ -554,8 +554,7 @@ int main(int argc,char **argv){
  rs.age_valid=true;rs.age_tick=10;memset(rs.scan_age,0x22,sizeof rs.scan_age);
  rs.scan_age[0]=0x4a; /* A age 0 / B age 6 */
  rs.scan_age[1]=0xa6; /* A age 4 / B age 0 */
- /* Illustrative advancing rounds: deterministic different distributions
-    on each band, with all four age colors and partial coverage. */
+ /* Illustrative advancing rounds: different ages on both bands. */
  for(unsigned z=2;z<RT_RX_ZONES_PER_MIN-1u;z++){
   unsigned aa=(z/25u+z/7u)%10u,ab=(z/50u+z/13u+2u)%9u;
   rs.scan_age[z]=(uint8_t)(((10u-aa)&15u)|(((10u-ab)&15u)<<4));
@@ -572,17 +571,25 @@ int main(int argc,char **argv){
  for(unsigned l=0;l<2;l++)for(unsigned pg=1;pg<=TR_STATUS_PAGES;pg++){
   rs.mode=l&&pg==TR_STATUS_SCAN?RT_RX_MODE_AIS:RT_RX_MODE_SHARED;
   if(pg==1&&l){v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;}
+  if(pg>=TR_STATUS_HEAT_A){
+   ais_sample.store.records[0].last_zone=3u;
+   ais_sample.store.records[1]=(RtAisRecord){.mmsi=123456790,.last_rx_ms=1000,.last_zone=RT_RX_ZONES_PER_MIN+4u};
+   ais_sample.store.records[2]=(RtAisRecord){.mmsi=123456791,.last_rx_ms=1000u-RT_TARGET_AGE_MS-1u,.last_zone=RT_RX_ZONES_PER_MIN};
+  }
   v.language=l;v.submenu=pg;transition(&u,&v);
   if(pg>=TR_STATUS_HEAT_A){
    assert(u.scene==17);
    if(pg==TR_STATUS_HEAT_A){
-    assert(P(64,12)==0x07e0&&P(65,18)==0x07e0&&P(64,20)==0xfc00&&P(65,20)==0x2945);
+    assert(P(64,12)==0x07e0&&P(65,18)==0x07e0&&P(64,20)==0xfc00&&P(65,20)==0xfc00);
+    assert(P(64,28)==0xf800&&P(68,34)==0xf800);
    }else{
-    assert(P(64,12)==0xfc00&&P(65,12)==0x2945&&P(64,20)==0x07e0&&P(65,26)==0x07e0);
+    assert(P(64,12)==0xfc00&&P(65,12)==0xfc00&&P(64,20)==0x07e0&&P(65,26)==0x07e0);
+    assert(P(64,36)==0xf800&&P(68,42)==0xf800&&P(64,28)!=0xf800);
    }
-   assert(P(238,204)==0xf800&&P(239,204)==0x2945);
+   assert(P(238,204)==0x0000&&P(239,204)==0x0000);
    assert(P(69,12)==0x10c4); /* inter-row gutter */
    char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
+   memset(&ais_sample.store.records[1],0,2u*sizeof(RtAisRecord));
    cases++;continue;
   }
   assert(u.scene==16);
