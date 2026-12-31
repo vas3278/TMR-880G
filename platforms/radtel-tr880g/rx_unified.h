@@ -31,7 +31,7 @@ typedef struct {
  uint32_t last[3],since,until,finish,explored[2],started,voice_visit_us,ready_us;
  uint32_t warm_us,restore_us; /* learned planning envelopes, not delays */
  RtRxSwitchStats switch_stats[RT_RX_SW_COUNT];
- uint32_t grants,deadline_misses,preemptions,max_age_us;
+ uint32_t grants,deadline_misses,preemptions,max_age_us,scan_new_grants;
  uint32_t pred_ok,pred_empty,pred_abort,soft_grants,cool_decisions;
  /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
  uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];

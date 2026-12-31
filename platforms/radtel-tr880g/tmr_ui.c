@@ -1063,14 +1063,14 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
   Ui m={0};m.kind=UI_STATUS_ROW;m.bg=BG;m.fg=i?WHITE:SELECT_EDGE;
   if(!i){copy(m.line1,sub_label(v,TR_MENU_STATUS,page-1));snprintf(m.line2,sizeof m.line2,"%u/%u",page,TR_STATUS_PAGES);}
   else if(page==TR_STATUS_DISPATCH){
-   static const char *const labels[]={"RX/TX %","AIS A/B %","SW/IDLE %","VRS A/M","VRS >300","GRANTS","ABORT"};
+   static const char *const labels[]={"RX/TX %","AIS A/B %","SW/IDLE %","VRS A/M","VRS >300","GRANT/NEW","ABORT"};
    copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(i<=3&&duration)snprintf(m.line2,sizeof m.line2,"%u/%u",pc[2u*(i-1)],pc[2u*(i-1)+1u]);
    else if(i>=4&&r&&r->mode==RT_RX_MODE_SHARED){
     uint32_t avg,max;
     if(i==4&&r->enabled&&rt_rx_unified_stats(r,&avg,&max))status_pair(m.line2,sizeof m.line2,avg,max);
     else if(i==5&&r->enabled)status_count(m.line2,sizeof m.line2,r->deadline_misses);
-    else if(i==6)status_count(m.line2,sizeof m.line2,r->grants);
+    else if(i==6)status_pair(m.line2,sizeof m.line2,r->grants,r->scan_new_grants);
     else if(i==7)status_count(m.line2,sizeof m.line2,r->preemptions);
    }
   }else if(page==TR_STATUS_SCAN){

@@ -142,11 +142,14 @@ void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64
  unsigned slot=((unsigned)(first%RT_RX_SCAN_SLOTS)+r->scan_bias)%RT_RX_SCAN_SLOTS;
  /* Bound work even on invalid input; continuous AIS may span many slots. */
  if(count>RT_RX_SCAN_SLOTS)count=RT_RX_SCAN_SLOTS;
+ unsigned before=r->scan_slots[channel];
  for(unsigned i=0;i<count;i++){
   uint8_t b=(uint8_t)(1u<<(slot&7u));uint8_t*cell=&r->scan_map[channel][slot>>3];
   if(!(*cell&b)){*cell|=b;++r->scan_slots[channel];}
   if(++slot==RT_RX_SCAN_SLOTS)slot=0;
  }
+ /* Shared mode calls this once at actual RF release, never at plan time. */
+ if(r->ais&&r->mode==RT_RX_MODE_SHARED&&r->scan_slots[channel]>before)inc(&r->scan_new_grants);
  scan_complete(r,now);
 }
 static void scan_mark(RtRxUnified*r,uint32_t now,unsigned bit){

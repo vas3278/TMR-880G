@@ -547,6 +547,7 @@ int main(int argc,char **argv){
  rs.switch_stats[RT_RX_SW_COLD]=(RtRxSwitchStats){18000,1,18000};
  rs.switch_stats[RT_RX_SW_AIS_READY]=(RtRxSwitchStats){21000,1,21000};
  rs.switch_stats[RT_RX_SW_AIS_BACK]=(RtRxSwitchStats){6000,1,6000};
+ rs.grants=123;rs.scan_new_grants=87;
  rs.voice_visit_us=23000;rs.ready_us=21000;
  u.status=&info;u.rx_shared=&rs;u.ais_store=&ais_sample;u.now=1000;u.battery_valid=true;u.battery_dv=76;u.time_qualified=true;
  v.menu=TR_MENU_STATUS;v.menu_edit=false;v.engineering=0;v.menu_value=0;
@@ -563,7 +564,7 @@ int main(int argc,char **argv){
    unsigned n=0;for(const unsigned char *p=(const unsigned char*)t->text;*p;p++)if((*p&0xc0)!=0x80)n++;
    assert(t->x==4u? n<=9u : n<=10u&&t->x+n*11u==221u);
   }
-  if(pg==TR_STATUS_DISPATCH)assert(occurrences("42/3")==1&&occurrences("25/24")==1&&occurrences("6/0")==1&&occurrences("150/184")==1);
+  if(pg==TR_STATUS_DISPATCH)assert(occurrences("42/3")==1&&occurrences("25/24")==1&&occurrences("6/0")==1&&occurrences("150/184")==1&&occurrences("GRANT/NEW")==1&&occurrences("123/87")==1);
   if(pg==TR_STATUS_SCAN)assert(occurrences("44.4%")==1&&occurrences("88.8%")==1&&occurrences("66.6%")==1&&occurrences("123 s")==1&&occurrences("600 s")==1&&occurrences("450/600")==1&&occurrences("LAST 100%")==1);
   if(pg==TR_STATUS_AIS)assert(occurrences("94/6")==1&&occurrences("59/41")==1&&occurrences("IMPORTANT")==1);
   if(pg==TR_STATUS_GPS)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1&&occurrences("15/24")==1&&occurrences("14/3")==1);

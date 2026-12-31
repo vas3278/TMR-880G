@@ -15,8 +15,8 @@ bool rt_ais_smart_lease(RtTmrAis*,uint32_t now_ms,uint32_t now_us,uint32_t budge
                         uint32_t lead_us,uint32_t voice_slot_us,unsigned explore,unsigned preferred,RtAisLease*);
 bool rt_ais_smart_lease_with_restore(RtTmrAis*,uint32_t now_ms,uint32_t now_us,uint32_t budget_us,
  uint32_t lead_us,uint32_t voice_slot_us,uint32_t restore_us,unsigned explore,unsigned preferred,RtAisLease*);
-/* Deterministic timed 3-slot zone scheduling. Coverage is instrumentation,
- * not an input to selecting a scan zone. */
+/* Legacy four-pass grid helper for regression. Production lease selection
+ * uses the measured coverage map and independent timer cells. */
 bool rt_ais_zone_scan(uint64_t zone,unsigned*channel,unsigned*count);
 bool rt_ais_zone_lease(RtTmrAis*,uint32_t ms,uint32_t us,uint32_t normal_budget,uint32_t priority_budget,
  uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned preferred,const RtRxUnified*,RtAisLease*);

@@ -172,7 +172,8 @@ static void full_scan(void){
  rt_rx_unified_scan_phase(&r,t,1000,1,true);
  for(unsigned i=0;i<3;i++){t+=1000;last[i]=t;rt_rx_unified_observe(&r,t,7,7,last,false);}
  /* Same slot next minute must not count twice; slot 2249 wraps to zero. */
- rt_rx_unified_scan_slots(&r,t,0,2249,2);rt_rx_unified_scan_slots(&r,t,0,4499,2);
+ r.ais=true;rt_rx_unified_scan_slots(&r,t,0,2249,2);rt_rx_unified_scan_slots(&r,t,0,4499,2);r.ais=false;
+ assert(r.scan_new_grants==1u);
  assert(r.scan_slots[0]==2&&!rt_rx_unified_scan_stats(&r,&avg,&max));
  rt_rx_unified_scan_slots(&r,t,0,1,2248);rt_rx_unified_scan_slots(&r,t,1,0,2249);
  assert(r.scan_slots[0]==2250&&r.scan_slots[1]==2249&&!r.scan_rounds);

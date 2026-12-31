@@ -154,7 +154,8 @@ static unsigned reservation_reward(RtTmrAis*a,unsigned c,const RtAisReservation*
  return reward;
 }
 #endif
-/* Four passes, two adjacent zones in each four-zone cell. Switch band
+/* Legacy grid oracle (not used by the production scheduler).
+ * Four passes, two adjacent zones in each four-zone cell. Switch band
  * every cell; after two minutes swap the band assignment. The trailing
  * two zones (750 is not divisible by four) are part of lane zero.
  * No coverage, packet count, or forecast update restarts the time sweep. */
@@ -203,29 +204,50 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
    .channel=(uint8_t)preferred,.continuous=true,.zones=(uint8_t)n};
   s->active=false;return true;
  }
- /* Discovery rests on monotonic calibrated time, never on an AIS epoch.
-    Predictions below use a separate phase grid and only when qualified. */
+ /* Choose holes from the actual reachable local timer cells. Capture
+    begins immediately after SETTLE; even the uncertainty margins carry
+    useful local coverage. Never discard such a hole just because its
+    additional PAD does not fit: reserve the available guard within the
+    cap, and credit only the actual contiguous samples on release.
+    This is not a claim of absolute physical AIS phase coverage. */
  s->active=s->locked;
- uint32_t elapsed;uint64_t slot=rt_rx_clock_slot(time,&elapsed);
- uint64_t first=(slot+2u)/3u;
- if(first*3u==slot&&elapsed)first++;
- uint32_t pad=rt_rx_scan_padding(r),scan_lead=lead+pad;
- while(zone_delta(first,slot,elapsed)<scan_lead)first++;
- const uint32_t base_guard=RT_RX_ALIGN_MARGIN_US+5000u+pad;
- RtAisLease base={0};unsigned bn=0,bq=0;uint32_t bd=0,be=0;
- for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
-  uint32_t d=zone_delta(first+i,slot,elapsed);
-  if(d>scan_lead+voice_slot)break;
-  unsigned q,n;if(!rt_ais_zone_scan(first+i,&q,&n))continue;
-  while(n&&!zone_make(&base,q,first+i,n,0,d,base_guard,normal))n--;
-  if(n){bn=n;bq=q;bd=d;be=d+n*RT_RX_ZONE_US;break;}
+ uint32_t pad=rt_rx_scan_padding(r),base_guard=RT_RX_ALIGN_MARGIN_US+5000u;
+ uint64_t scan_first=rt_rx_clock_slot(time+lead+RT_RX_ALIGN_MARGIN_US,0)+1u;
+ uint64_t first_at=(scan_first/3u)*RT_RX_ZONE_US+((scan_first%3u)*RT_RX_ZONE_US+2u)/3u;
+ uint32_t bd=(uint32_t)(first_at-time),be=0;
+ RtAisLease base={0};unsigned bn=0,bq=0,best_new=0;
+ unsigned index=(unsigned)(scan_first%RT_RX_SCAN_SLOTS);
+ for(unsigned q=0;q<2;q++){
+  if(r&&r->scan_slots[q]==RT_RX_SCAN_SLOTS)continue;
+  unsigned fresh=0;
+  /* Six nominal cells plus at most one incidental cell in PAD. */
+  for(unsigned n=1;n<=2u*RT_RX_ZONE_SLOTS+1u;n++){
+   uint64_t end_slot=scan_first+n;
+   uint64_t end_at=(end_slot/3u)*RT_RX_ZONE_US+((end_slot%3u)*RT_RX_ZONE_US+2u)/3u;
+   uint32_t end=(uint32_t)(end_at-time),tail=end+base_guard;
+   if(tail>normal)break; /* actual sample margin is mandatory */
+   if(n>2u*RT_RX_ZONE_SLOTS&&!pad)break;
+   tail=normal-tail<pad?normal:tail+pad; /* variable overlap, never exceed cap */
+   if(tail<RT_RX_MIN_AIS_US)tail=RT_RX_MIN_AIS_US;
+   if(tail>normal)break;
+   if(r&&rt_rx_scan_known(r,q,index+n-1u))continue;
+   fresh++;
+   if(fresh<best_new||(fresh==best_new&&bn&&
+      (tail>base.hard_us||(tail==base.hard_us&&
+       ((r&&r->scan_slots[q]>r->scan_slots[bq])||
+        ((!r||r->scan_slots[q]==r->scan_slots[bq])&&q!=preferred))))))continue;
+   bn=(n+RT_RX_ZONE_SLOTS-1u)/RT_RX_ZONE_SLOTS;if(bn>2u)bn=2u;
+   bq=q;be=end;best_new=fresh;
+   base=(RtAisLease){.slot=scan_first,.normal_us=tail,.hard_us=tail,
+    .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)bn};
+  }
  }
  if(!s->locked||!s->time||!rt_time_qualified(s->time)){
   if(bn){*out=base;return true;}return false;
  }
  /* Phase appointments keep their own origin; compare candidate time
     intervals (not slot indices) with the independent discovery block. */
- slot=rt_ais_smart_slot(s,time,&elapsed);first=(slot+2u)/3u;
+ uint32_t elapsed;uint64_t slot=rt_ais_smart_slot(s,time,&elapsed),first=(slot+2u)/3u;
  if(first*3u==slot&&elapsed)first++;
  while(zone_delta(first,slot,elapsed)<lead)first++;
  uint32_t guard=rt_time_error(s->time)+RT_RX_ALIGN_MARGIN_US+5000u;
@@ -258,9 +280,10 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
    if(adjacent){
     uint32_t begin=d<bd?d:bd,end=e>be?e:be;
     uint32_t tail=candidate.hard_us>base.hard_us?candidate.hard_us:base.hard_us;
-    if(end-begin>4u*RT_RX_ZONE_US||tail>cap)continue;
+    if(end-begin>4u*RT_RX_ZONE_US+2u||tail>cap)continue;
     candidate.normal_us=candidate.hard_us=tail;
-    candidate.zones=(uint8_t)((end-begin+RT_RX_ZONE_US-1u)/RT_RX_ZONE_US);
+    /* Two independently rounded rational grids can differ by 1 us. */
+    candidate.zones=(uint8_t)((end-begin+RT_RX_ZONE_US-3u)/RT_RX_ZONE_US);
    }
    unsigned score=rank*1000u+hits*100u+(adjacent?40u:0u)+n*5u+(q==preferred);
    if(score>best_score){best_score=score;best=candidate;}

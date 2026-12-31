@@ -73,7 +73,7 @@ static bool (*status_original_tune)(void *,uint32_t,TrMod);
 static bool unified_fault,status_deferred_save;
 static RtAisLease unified_lease;
 static uint32_t unified_capture_at,unified_frames_at,unified_voice_at;
-static bool unified_voice_timing,unified_ready_marked,unified_scan_phase_valid;
+static bool unified_voice_timing,unified_ready_marked,unified_scan_phase_valid,unified_deadline_cancel;
 static uint64_t scan_capture_start,mode2_scan_start,mode2_scan_next,mode2_watch_start;
 static uint32_t mode2_scan_head;
 static bool mode2_scan_valid,mode2_scan_first;
@@ -1193,7 +1193,9 @@ static void ais_pump(void *ctx){
  }else if(ais.capture&&ais.smart.capture_valid&&(unified.ais||unified.mode==RT_RX_MODE_AIS)&&
           !ais.protected&&!ais.cancel&&!ais.incomplete&&rt_time_qualified(&timesync))
   rt_ais_smart_watch(&ais.smart,ais.schedule.channel,(uint32_t)rt_time_slot(&timesync,timesync.mono,0));
- if(rt_rx_unified_stop_due(&unified,u,ptt_ok&&bsp_panel_ptt())){
+ bool top_ptt=ptt_ok&&bsp_panel_ptt();
+ if(rt_rx_unified_stop_due(&unified,u,top_ptt)){
+  unified_deadline_cancel=!top_ptt;
   ais.cancel=true;return;
  }
  #endif
@@ -1720,7 +1722,7 @@ static int unified_ais_tick(void){
  uint32_t t=update_time();tr_loop_clock(&loop,t);
  bool urgent_key=loop.key!=KNONE&&!passive_browse(loop.key);
  if(rt_rx_unified_stop_due(&unified,t,bsp_panel_ptt())||urgent_key)return unified_release(bsp_panel_ptt()||urgent_key)?0:-1;
- ais.cancel=false;ais_pump(0);
+ unified_deadline_cancel=false;ais.cancel=false;ais_pump(0);
  if(!ais.cancel&&!ais.fault&&!ais.incomplete){
   decode_start=(uint32_t)timesync.raw;decode_timed_out=false;progress(3);
   rt_tmr_ais_work_shared(&ais,loop.ms);progress(2);
@@ -1733,7 +1735,7 @@ static int unified_ais_tick(void){
  if(!stack_ok()){transmitter.inhibited=true;return -1;}
  if(ais.fault){unified_fault=true;return unified_release(true)?0:-1;}
  if(ais.cancel||ais.incomplete||rt_rx_unified_stop_due(&unified,t,bsp_panel_ptt()))
-  return unified_release(ais.cancel||ais.incomplete||bsp_panel_ptt())?0:-1;
+  return unified_release((ais.cancel&&!unified_deadline_cancel)||ais.incomplete||bsp_panel_ptt())?0:-1;
  if(ais.fast_early_done)return unified_release(false)?0:-1;
  bool busy=rt_tmr_ais_busy(&ais)||ais.scan!=ais.head;
  bool accepted=ais.fast_ok+ais.fast_rescued!=unified_frames_at;
