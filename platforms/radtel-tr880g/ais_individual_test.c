@@ -76,7 +76,34 @@ static void directed_test(void){
  assert(!rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
  puts("PASS directed exploration prefers remaining holes, never credits a plan");
 }
-int main(void){discovery_batch();directed_test();
+static void directed_full_scan(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ rt_rx_unified_init(&r,0);
+ uint32_t us=60000000u;
+ rt_time_update(&ts,us);ts.hits=8;ts.locked=ts.phase_rate=true;ts.uncertainty_ppm=250;
+ a.smart.phase_epoch=ts.epoch;
+ unsigned grants=0,steps=0;
+ for(;steps<40000u&&!r.scan_rounds;steps++){
+  rt_time_update(&ts,us);ts.phase_last=ts.raw;
+  rt_rx_unified_scan_phase(&r,us,us/1000u,ts.epoch,true);
+  RtAisLease lease;
+  if(rt_ais_smart_lease_coverage(&a,us/1000u,us,170000u,14000u,25000u,RT_RX_RESTORE_US,0,grants&1u,&r,&lease)){
+   assert(lease.continuous&&lease.slot_in_us&&lease.normal_us<=170000u);
+   /* Model a capture starting before the selected boundary, ending at
+      the normal deadline. Only actually complete slots are credited. */
+   uint64_t end=rt_time_slot(&ts,ts.mono+lease.normal_us,0);
+   assert(end>lease.slot);
+   rt_rx_unified_scan_slots(&r,us,lease.channel,lease.slot,(unsigned)(end-lease.slot));
+   ++grants;r.grants++;
+   us+=lease.normal_us+RT_RX_RESTORE_US+25000u;
+  }else us+=25000u;
+ }
+ assert(r.scan_rounds==1&&r.scan_last_ms>0&&r.scan_slots[0]==0&&r.scan_slots[1]==0);
+ printf("PASS directed full 4500-slot sweep: %u grants, %u opportunities, %u ms model time\n",grants,steps,r.scan_last_ms);
+}
+int main(void){discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

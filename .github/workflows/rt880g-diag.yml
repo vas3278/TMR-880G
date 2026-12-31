@@ -67,7 +67,7 @@ jobs:
           /tmp/ais_plan_exec_test
           cc -std=c11 -O2 -Wall -Wextra -Werror ais_smart_test.c time_sync.c ais_smart.c ais_smart_exec.c ais_plan_exec.c ais_dp.c tmr_ais_live.c ais_fast.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_smart_test
           /tmp/ais_smart_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums $(cat production-defines.txt) -fsanitize=undefined -fno-sanitize-recover=all ais_individual_test.c ais_smart.c ais_smart_exec.c ais_plan_exec.c ais_dp.c time_sync.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_individual_test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums $(cat production-defines.txt) -fsanitize=undefined -fno-sanitize-recover=all ais_individual_test.c rx_unified.c ais_smart.c ais_smart_exec.c ais_plan_exec.c ais_dp.c time_sync.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_individual_test
           /tmp/ais_individual_test
           cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all rx_unified.c rx_unified_test.c -o /tmp/rx_unified_test
           /tmp/rx_unified_test
