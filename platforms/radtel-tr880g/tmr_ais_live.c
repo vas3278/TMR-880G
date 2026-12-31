@@ -199,12 +199,17 @@ static void trim_fast(RtTmrAis*a){
 #endif
 /* Only stop on a newly accepted frame of the requested slot. Never use a
  * clipped timestamp to declare a later appointment fulfilled. */
-static bool fast_stop(RtTmrAis*a,uint32_t start,uint16_t frac,bool stamp){
+static bool fast_stop(RtTmrAis*a,uint32_t start,uint16_t frac,bool stamp,const uint8_t*raw,unsigned bytes){
  if(!a->fast_stop_on_valid)return false;
  if(!a->fast_stop_predicted)return true;
  if(!stamp||!a->smart.capture_valid||!a->smart.time)return false;
- uint64_t raw=rt_time_sample_raw(a->smart.capture_us,start,frac);
- return rt_time_packet_slot(a->smart.time,rt_time_at(a->smart.time,raw))==a->fast_stop_slot;
+ if(a->fast_stop_mmsi){
+  if(bytes<7)return false;
+  uint32_t m=((uint32_t)raw[1]<<22)|((uint32_t)raw[2]<<14)|((uint32_t)raw[3]<<6)|(raw[4]>>2);
+  if(m!=a->fast_stop_mmsi)return false;
+ }
+ uint64_t sample_raw=rt_time_sample_raw(a->smart.capture_us,start,frac);
+ return rt_time_packet_slot(a->smart.time,rt_time_at(a->smart.time,sample_raw))==a->fast_stop_slot;
 }
 static bool fast_sql_at(RtTmrAis*a,uint32_t anchor,unsigned corr){
  if(!a->settings.sql)return true;
@@ -257,7 +262,7 @@ void rt_tmr_ais_work_shared(RtTmrAis*a,uint32_t now){
      else{REPLAY_ACCEPT(frame.raw,frame.bytes);inc(&a->sql_ok);inc(&a->frames[a->schedule.channel]);pulse(a,RT_AIS_LED_OK);
       RtAisMessage m;if(rt_ais_frame(frame.raw,frame.bytes,now,&m)>0)(void)rt_ais_ingest(&a->store,&m,now);}
      inc(&a->fast_ok);
-     if(fast_stop(a,frame.start,0,stamp))a->fast_early_done=true;
+     if(fast_stop(a,frame.start,0,stamp,frame.raw,frame.bytes))a->fast_early_done=true;
      if(same)a->pending=false;
      a->fast_last_start=frame.start;a->fast_last_end=frame.end;a->fast_last_valid=true;a->fast_last_stamped=stamp;a->fast_last_frac=0;
     }
@@ -318,7 +323,7 @@ void rt_tmr_ais_work_shared(RtTmrAis*a,uint32_t now){
    if(!full)inc(&a->fast_short_ok);
    a->fast_last_start=start;a->fast_last_end=a->scan;a->fast_last_valid=true;
    a->fast_last_stamped=out.start_q16>=0;a->fast_last_frac=(uint16_t)frac;
-   if(fast_stop(a,start,a->fast_last_frac,a->fast_last_stamped))a->fast_early_done=true;
+   if(fast_stop(a,start,a->fast_last_frac,a->fast_last_stamped,out.raw,out.bytes))a->fast_early_done=true;
   }
   a->pending=false;
  }else if(full){
@@ -349,7 +354,7 @@ static void admit(RtTmrAis*a,const uint8_t*raw,unsigned bytes,uint32_t start,uin
  if(rescued){inc(&a->fast_rescued);inc(&a->legacy_ok);}else inc(&a->fast_ok);
  a->fast_last_start=start;a->fast_last_frac=frac;a->fast_last_end=a->scan;
  a->fast_last_valid=true;a->fast_last_stamped=stamp;
- if(fast_stop(a,start,frac,stamp))a->fast_early_done=true;
+ if(fast_stop(a,start,frac,stamp,raw,bytes))a->fast_early_done=true;
  for(unsigned i=0;i<RT_AIS_FALLBACK_JOBS;i++)
   if(a->fallback[i].pending&&near(start,a->fallback[i].start,4u*RT_ML_SPS))a->fallback[i].pending=false;
 }

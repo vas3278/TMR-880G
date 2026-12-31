@@ -11,6 +11,7 @@ typedef struct {uint32_t mmsi,first_ms,last_rx_ms;RtFix fix;char name[21];bool e
 #ifdef RT_AIS_UNIFIED
  /* Six independent SOTDMA occurrences, reset automatically upon MMSI eviction. */
  uint16_t reservations[RT_AIS_TARGET_RES];
+ uint16_t reservation_misses; /* 2 bits per reservation, cleared with its key */
 #endif
 } RtAisRecord;
 typedef struct {RtFix own;RtAisRecord records[RT_NAV_CAP];} RtAisStore;

@@ -64,7 +64,7 @@ typedef struct {
  uint64_t fast_work_us; /* elapsed service incl. pump, not exclusive CPU time */
  bool fast_last_valid,fast_last_stamped;uint16_t fast_last_frac;
  /* Optional shared-RF appointment: stop scanning immediately on accepted target. */
- uint64_t fast_stop_slot;bool fast_stop_on_valid,fast_stop_predicted,fast_early_done;
+ uint64_t fast_stop_slot;uint32_t fast_stop_mmsi;bool fast_stop_on_valid,fast_stop_predicted,fast_early_done;
  uint32_t samples,head,tail,scan,anchor,ready_at,epoch,last_block_ms;
  uint32_t frames[2],sql_ok,sql_bad,sql_skip,sql_unknown,crc_bad,gaps,lost_samples,overflow;
  uint32_t led_at,led_serial,now,decode_max_us,detail_mmsi,decode_abort;

@@ -37,7 +37,7 @@ static void lease_test(void){
  rt_ais_smart_reserve(&a.smart,7654321,1,current-10,0,11);
  RtAisLease lease;
  assert(rt_ais_smart_lease(&a,60000,60000000,170000,14000,25000,0,0,&lease));
- assert(lease.predicted&&lease.channel==1&&lease.slot==current+1u);
+ assert(lease.predicted&&lease.channel==1&&lease.slot==current+1u&&lease.mmsi==7654321u);
  assert(lease.normal_us<=lease.hard_us&&lease.hard_us<=170000u);
  /* No reserve on either band: use the spare window but not beyond budget. */
  memset(a.store.records,0,sizeof a.store.records);
@@ -103,7 +103,48 @@ static void directed_full_scan(void){
  assert(r.scan_rounds==1&&r.scan_last_ms>0&&r.scan_slots[0]==0&&r.scan_slots[1]==0);
  printf("PASS directed full 4500-slot sweep: %u grants, %u opportunities, %u ms model time\n",grants,steps,r.scan_last_ms);
 }
-int main(void){discovery_batch();directed_test();directed_full_scan();
+static void prediction_misses(void){
+ static RtAisStore store;RtAisSmart s={.store=&store};
+ RtAisRecord*a=&store.records[0];a->mmsi=1234567;
+ rt_ais_smart_reserve(&s,a->mmsi,0,100,7,0);
+ /* A skipped slot or wrong band is not an observed miss. */
+ rt_ais_smart_watch(&s,0,2349);rt_ais_smart_watch_finish(&s,1,2350,2351,60000);
+ assert(rt_ais_smart_misses(a,0,2350)==0);
+ rt_ais_smart_watch_finish(&s,0,2351,2352,60000);assert(rt_ais_smart_misses(a,0,2350)==0);
+ rt_ais_smart_watch(&s,0,4599);
+ rt_ais_smart_watch_packet(&s,0,4600,7654321); /* different MMSI is not a hit */
+ rt_ais_smart_watch_finish(&s,0,4600,4601,120000);
+ assert(rt_ais_smart_misses(a,0,4600)==1);
+ rt_ais_smart_watch_finish(&s,0,4600,4601,120000);assert(rt_ais_smart_misses(a,0,4600)==1);
+ rt_ais_smart_watch(&s,0,6849);rt_ais_smart_watch_packet(&s,0,6850,a->mmsi);
+ rt_ais_smart_watch_finish(&s,0,6850,6851,180000);assert(rt_ais_smart_misses(a,0,6850)==0);
+ for(unsigned k=0;k<3;k++){
+  uint32_t slot=9100u+2250u*k;rt_ais_smart_watch(&s,0,slot-1);
+  rt_ais_smart_watch_finish(&s,0,slot,slot+1,240000u+k*60000u);
+  if(k<2)assert(rt_ais_smart_misses(a,0,slot)==k+1);
+ }
+ uint8_t owner[2][RT_AIS_WINDOW_SLOTS];rt_ais_smart_project(&s,15850,owner);
+ assert(!owner[0][0]&&a->mmsi==1234567);
+ /* Far and receding -> two; close/approaching and emergency retain
+    their reservation. Use independent resets so fits are deterministic. */
+ for(unsigned mode=0;mode<4;mode++){
+  rt_ais_smart_reset(&s);memset(&store,0,sizeof store);
+  store.own=(RtFix){.lat_e7=600000000,.lon_e7=250000000,.valid=true,.motion_valid=true,.sog_ckn=0};
+  a=&store.records[0];a->mmsi=mode==3?970000001u:1234567u;a->emergency=mode==3;
+  a->fix=(RtFix){.lat_e7=mode==1?600100000:602000000,.lon_e7=250000000,.valid=true,.motion_valid=true,.sog_ckn=1000,.cog_cdeg=mode==2?18000:0};
+  rt_ais_smart_reserve(&s,a->mmsi,1,100,7,0);
+  for(unsigned k=0;k<2;k++){
+   uint32_t slot=2350u+2250u*k,now=60000u+k*60000u;store.own.ms=now;
+   rt_ais_smart_watch(&s,1,slot-1);rt_ais_smart_watch_finish(&s,1,slot,slot+1,now);
+   if(mode==0&&k==0)assert(rt_ais_smart_misses(a,1,slot)==1);
+   if(mode)assert(rt_ais_smart_misses(a,1,slot)==0);
+  }
+  rt_ais_smart_project(&s,6850,owner);assert((owner[1][0]!=0)==(mode!=0));
+  assert(a->mmsi);
+ }
+ puts("PASS per-MMSI confirmed misses, hit, other MMSI, partial/band, far/receding, close/approaching and emergency");
+}
+int main(void){prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

@@ -4,7 +4,11 @@
 _Static_assert(sizeof(RtAisSmart)<=472,"SMART RAM budget");
 #ifdef RT_AIS_UNIFIED
 static void clear_reservations(RtAisSmart*s){
- if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++)memset(s->store->records[i].reservations,0,sizeof s->store->records[i].reservations);
+ if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++){
+  memset(s->store->records[i].reservations,0,sizeof s->store->records[i].reservations);
+  s->store->records[i].reservation_misses=0;
+ }
+ rt_ais_smart_watch_reset(s);
  s->cursor_valid=false;s->hint[0]=s->hint[1]=0;
 }
 #endif
@@ -31,6 +35,9 @@ void rt_ais_smart_ready(RtAisSmart*s,unsigned channel,uint32_t now){
 void rt_ais_smart_capture(RtAisSmart*s,unsigned channel,uint32_t now){
  rt_ais_smart_ready(s,channel,now);s->capture_us=s->time?s->time->raw:now;s->capture_valid=true;
  if(channel<2)s->probe_ms[channel]=(uint32_t)(s->capture_us/1000u);
+#ifdef RT_AIS_UNIFIED
+ rt_ais_smart_watch_reset(s);
+#endif
 }
 static uint32_t bits(const uint8_t*p,unsigned i,unsigned n){uint32_t x=0;while(n--){x=x*2u+((p[i/8]>>(7u-i%8u))&1u);i++;}return x;}
 uint64_t rt_ais_smart_slot(const RtAisSmart*s,uint64_t us,uint32_t*elapsed){
@@ -48,7 +55,11 @@ void rt_ais_smart_quality(RtAisSmart*s){
 #endif
   s->generation++;s->phase_epoch=s->time->epoch;s->lock_us=0;s->locked=false;s->active=false;
  }
- if(!good)s->locked=s->active=false;
+ if(!good){s->locked=s->active=false;
+#ifdef RT_AIS_UNIFIED
+  rt_ais_smart_watch_reset(s);
+#endif
+ }
  if(good&&!s->locked){s->locked=true;if(!s->lock_us)s->lock_us=s->time->mono;}
 }
 static bool distress(uint32_t m){unsigned prefix=m/1000000u;return prefix==970u||prefix==972u||prefix==974u;}
@@ -114,17 +125,27 @@ static unsigned distance(uint16_t r,unsigned origin){
  unsigned n=(r&RF_SLOT)+2250u-origin;if(n>=2250u)n-=2250u;
  return n+((r&RF_DEFER)?2250u:0u);
 }
+static unsigned misses(const RtAisRecord*a,unsigned i){return (a->reservation_misses>>(2u*i))&3u;}
+static void set_misses(RtAisRecord*a,unsigned i,unsigned n){
+ unsigned shift=2u*i;a->reservation_misses=(uint16_t)((a->reservation_misses&~(3u<<shift))|((n&3u)<<shift));
+}
+static void erase(RtAisRecord*a,unsigned i){a->reservations[i]=0;set_misses(a,i,0);}
+unsigned rt_ais_smart_misses(const RtAisRecord*a,unsigned q,uint32_t slot){
+ unsigned key=slot%2250u|(q?RF_CHANNEL:0u);
+ for(unsigned i=0;i<RT_AIS_TARGET_RES;i++)if(a->reservations[i]&&(a->reservations[i]&(RF_SLOT|RF_CHANNEL))==key)return misses(a,i);
+ return 0;
+}
 static void advance(RtAisSmart*s,uint32_t slot){
  if(!s->cursor_valid){s->cursor=slot;s->cursor_valid=true;return;}
  if((int32_t)(slot-s->cursor)<=0)return;
  unsigned len=slot-s->cursor,origin=s->cursor%2250u;
  if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++){
-  uint16_t*r=s->store->records[i].reservations;
+  RtAisRecord*a=&s->store->records[i];uint16_t*r=a->reservations;
   for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)if(r[j]){
    unsigned d=distance(r[j],origin);
    if(d<len){
     unsigned used=1u+(len-1u-d)/2250u,n=(r[j]&RF_COUNT)>>12;
-    r[j]=used>=n?0:(uint16_t)((r[j]&(RF_SLOT|RF_CHANNEL))|((n-used)<<12));
+    if(used>=n)erase(a,j);else r[j]=(uint16_t)((r[j]&(RF_SLOT|RF_CHANNEL))|((n-used)<<12));
    }else if(d-len<2250u)r[j]&=~RF_DEFER;
   }
  }
@@ -133,12 +154,13 @@ static void advance(RtAisSmart*s,uint32_t slot){
 void rt_ais_smart_reserve(RtAisSmart*s,uint32_t m,unsigned q,uint32_t slot,unsigned timeout,unsigned offset){
  if(!s->store||q>1||timeout>7)return;
  advance(s,slot+1u);
- uint16_t *r=NULL;
- for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->store->records[i].mmsi==m){r=s->store->records[i].reservations;break;}
- if(!r)return;
+ RtAisRecord*a=NULL;
+ for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->store->records[i].mmsi==m){a=&s->store->records[i];break;}
+ if(!a)return;
+ uint16_t*r=a->reservations;
  unsigned key=(slot%2250u)|(q?RF_CHANNEL:0u);
  /* A report revises only its own occurrence, not the other slots of MMSI. */
- for(unsigned i=0;i<RT_AIS_TARGET_RES;i++)if(r[i]&&(r[i]&(RF_SLOT|RF_CHANNEL))==key&&!(r[i]&RF_DEFER))r[i]=0;
+ for(unsigned i=0;i<RT_AIS_TARGET_RES;i++)if(r[i]&&(r[i]&(RF_SLOT|RF_CHANNEL))==key&&!(r[i]&RF_DEFER))erase(a,i);
  uint32_t next=slot+(timeout?2250u:offset);unsigned n=timeout?timeout:1u;
  if(next==slot||(!timeout&&offset>=4500u)){s->generation++;return;}
  while((int32_t)(next-s->cursor)<0){if(--n==0)return;next+=2250u;}
@@ -154,7 +176,7 @@ void rt_ais_smart_reserve(RtAisSmart*s,uint32_t m,unsigned q,uint32_t slot,unsig
  if(empty<RT_AIS_TARGET_RES){idx=empty;goto save;}
  /* Fast ships may have >6 reservations: preserve the nearer appointments. */
  if(distance(r[idx],origin)<=d)return;
-save:r[idx]=val;s->generation++;
+save:r[idx]=val;set_misses(a,idx,0);s->generation++;
 }
 void rt_ais_smart_project(RtAisSmart*s,uint32_t slot,uint8_t owners[2][RT_AIS_WINDOW_SLOTS]){
  memset(owners,0,2u*RT_AIS_WINDOW_SLOTS);
@@ -173,6 +195,75 @@ void rt_ais_smart_project(RtAisSmart*s,uint32_t slot,uint8_t owners[2][RT_AIS_WI
  }
  for(unsigned q=0;q<2;q++){unsigned d=s->hint[q]-slot;if(s->hint[q]&&d<RT_AIS_WINDOW_SLOTS&&!owners[q][d])owners[q][d]=RT_AIS_HINT;}
 }
+/* Snapshot only reachable upcoming reservations on the actually tuned band.
+ * Bounded journal: overflow loses evidence, never invents a missed contact. */
+void rt_ais_smart_watch_reset(RtAisSmart*s){
+ memset(s->watch,0,sizeof s->watch);s->watch_valid=false;
+}
+void rt_ais_smart_watch(RtAisSmart*s,unsigned q,uint32_t slot){
+ if(!s->store||q>1)return;
+ if(s->watch_valid&&s->watch_channel==q&&s->watch_slot==slot)return;
+ if(!s->watch_valid||s->watch_channel!=q){rt_ais_smart_watch_reset(s);s->watch_channel=(uint8_t)q;s->watch_valid=true;}
+ s->watch_slot=slot;
+ uint8_t owner[2][RT_AIS_WINDOW_SLOTS];rt_ais_smart_project(s,slot,owner);
+ for(unsigned k=1;k<=5;k++){
+  unsigned id=owner[q][k];if(!id||id==RT_AIS_HINT)continue;
+  RtAisRecord*a=&s->store->records[id-1u];unsigned free=RT_AIS_WATCH;
+  for(unsigned j=0;j<RT_AIS_WATCH;j++){
+   if(s->watch[j].mmsi&&s->watch[j].slot==slot+k){free=RT_AIS_WATCH;break;}
+   if(!s->watch[j].mmsi&&free==RT_AIS_WATCH)free=j;
+  }
+  if(free<RT_AIS_WATCH)s->watch[free]=(RtAisWatch){slot+k,a->mmsi,a->last_rx_ms};
+ }
+}
+static RtAisRecord* watch_record(RtAisSmart*s,uint32_t mmsi){
+ if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->store->records[i].mmsi==mmsi)return &s->store->records[i];
+ return NULL;
+}
+static unsigned watch_key(const RtAisRecord*a,unsigned q,uint32_t slot){
+ unsigned key=slot%2250u|(q?RF_CHANNEL:0u);
+ for(unsigned i=0;i<RT_AIS_TARGET_RES;i++)if(a->reservations[i]&&(a->reservations[i]&(RF_SLOT|RF_CHANNEL))==key)return i;
+ return RT_AIS_TARGET_RES;
+}
+void rt_ais_smart_watch_packet(RtAisSmart*s,unsigned q,uint32_t slot,uint32_t mmsi){
+ if(!s->watch_valid||q!=s->watch_channel)return;
+ for(unsigned j=0;j<RT_AIS_WATCH;j++)if(s->watch[j].mmsi==mmsi&&s->watch[j].slot==slot){
+  RtAisRecord*a=watch_record(s,mmsi);if(a){unsigned i=watch_key(a,q,slot);if(i<RT_AIS_TARGET_RES)set_misses(a,i,0);}
+  /* Retain an occupied journal entry until finish so a later projection
+     cannot reopen the same appointment. */
+  s->watch[j].mmsi=UINT32_MAX;
+ }
+}
+/* 2/10 NM and 0.5 m/s are conservative engineering thresholds, NOT the
+ * display range. Close/closing and emergency contacts keep their announced
+ * reservations. Without a recent reliable solution use the ordinary limit. */
+static unsigned miss_limit(const RtAisStore*s,const RtAisRecord*a,uint32_t now){
+ if(a->emergency)return 0;
+ RtSolution z;
+ if(rt_nav_fix_solution(&s->own,&a->fix,false,now,&z)){
+  if(z.distance_m<=3704u||(z.radial_valid&&z.closing_cms>=50))return 0;
+  if(z.distance_m>=18520u&&z.radial_valid&&z.closing_cms<=-50)return 2;
+ }
+ return 3;
+}
+void rt_ais_smart_watch_finish(RtAisSmart*s,unsigned q,uint32_t first,uint32_t end,uint32_t now){
+ if(!s->watch_valid||q!=s->watch_channel||(int32_t)(end-first)<=0)return;
+ for(unsigned j=0;j<RT_AIS_WATCH;j++){
+  RtAisWatch w=s->watch[j];if(!w.mmsi||(int32_t)(w.slot-end)>=0)continue;
+  s->watch[j].mmsi=0;
+  if(w.mmsi==UINT32_MAX||(int32_t)(w.slot-first)<0)continue;
+  RtAisRecord*a=watch_record(s,w.mmsi);
+  /* A newer independently accepted report may have revised the reservation.
+     Do not punish it using a stale snapshot. */
+  if(!a||a->last_rx_ms!=w.last_rx_ms)continue;
+  unsigned i=watch_key(a,q,w.slot);if(i==RT_AIS_TARGET_RES)continue;
+  unsigned limit=miss_limit(s->store,a,now),n=misses(a,i)+1u;
+  if(!limit){set_misses(a,i,0);continue;}
+  if(n>=limit)erase(a,i);else set_misses(a,i,n);
+  s->generation++;
+ }
+}
+
 #endif
 void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint32_t base,int32_t start){
  if(!s->time||!s->capture_valid||q>1||n<7)return;
@@ -194,6 +285,7 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  if(!m||m>999999999u)return;
  uint32_t slot=(uint32_t)rt_time_packet_slot(s->time,rt_time_at(s->time,raw));
 #ifdef RT_AIS_UNIFIED
+ rt_ais_smart_watch_packet(s,q,slot,m);
  if(type==20){
   unsigned best=2250u,end=(n-2u)*8u;
   for(unsigned i=40;i+30u<=end&&i<160;i+=30){unsigned off=bits(p,i,12);if(off&&off<best&&bits(p,i+12,4))best=off;}

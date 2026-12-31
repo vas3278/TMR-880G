@@ -77,7 +77,7 @@ static bool unified_voice_timing,unified_ready_marked,unified_scan_phase_valid;
 static uint64_t mode2_scan_start,mode2_scan_next;
 static uint32_t mode2_scan_head;
 static bool mode2_scan_valid,mode2_scan_first;
-static uint32_t unified_scan_epoch,unified_scan_error,unified_scan_gaps,unified_scan_lost,unified_scan_overflow;
+static uint32_t unified_scan_epoch,unified_scan_error,unified_scan_gaps,unified_scan_lost,unified_scan_overflow,unified_scan_drops;
 static uint32_t ais_rf_ready_at,ais_settle_at;
 static bool ais_settle_pending;
 static RtAirRecord air;
@@ -721,7 +721,8 @@ static bool ais_capture(void *ctx){(void)ctx;bool ok=ais_adc&&!bsp_panel_ais_sta
  if(unified.ais||unified.mode==RT_RX_MODE_AIS){
   unified_capture_at=t;unified_scan_phase_valid=rt_time_qualified(&timesync);
   unified_scan_epoch=timesync.epoch;unified_scan_error=rt_time_error(&timesync);
-  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;
+  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;unified_scan_drops=ais.fast_queue_drop;
+  if(unified_scan_phase_valid)rt_ais_smart_watch(&ais.smart,ais.schedule.channel,(uint32_t)rt_time_slot(&timesync,timesync.mono,0));
   if(unified.mode==RT_RX_MODE_AIS){mode2_scan_valid=unified_scan_phase_valid;mode2_scan_first=true;
    mode2_scan_start=rt_time_sample_raw(ais.smart.capture_us,0,0);mode2_scan_head=0;}
  }
@@ -736,7 +737,7 @@ static bool ais_capture(void *ctx){(void)ctx;bool ok=ais_adc&&!bsp_panel_ais_sta
 }
 static void ais_pause(void *ctx){(void)ctx;if(ais_adc)bsp_panel_ais_pause();
 #ifdef RT_AIS_UNIFIED
- mode2_scan_valid=false;
+ mode2_scan_valid=false;rt_ais_smart_watch_reset(&ais.smart);
  status_mark(update_time(),RT_STATUS_SWITCH);
 #if TR_FEATURE_TELEMETRY
  if(ais_window.active)rt_log_finish(&ais_window,&ais,&runtime.rx.wd,update_time(),
@@ -1186,7 +1187,11 @@ static void ais_pump(void *ctx){
  if(ais.protected&&u-ais_pump_at<100u)return;
  ais_pump_at=u;tr_loop_clock(&loop,u);ais.now=loop.ms;
  #ifdef RT_AIS_UNIFIED
- if(mode2_scan_valid&&!rt_time_qualified(&timesync))mode2_scan_valid=false;
+ if((mode2_scan_valid||ais.smart.watch_valid)&&!rt_time_qualified(&timesync)){
+  mode2_scan_valid=false;rt_ais_smart_watch_reset(&ais.smart);
+ }else if(ais.capture&&ais.smart.capture_valid&&(unified.ais||unified.mode==RT_RX_MODE_AIS)&&
+          !ais.protected&&!ais.cancel&&!ais.incomplete&&rt_time_qualified(&timesync))
+  rt_ais_smart_watch(&ais.smart,ais.schedule.channel,(uint32_t)rt_time_slot(&timesync,timesync.mono,0));
  if(rt_rx_unified_stop_due(&unified,u,ptt_ok&&bsp_panel_ptt())){
   ais.cancel=true;return;
  }
@@ -1288,21 +1293,28 @@ static void scan_mode2_update(uint32_t now){
  bool phase=rt_time_qualified(&timesync);
  rt_rx_unified_scan_phase(&unified,now,(uint32_t)(timesync.mono/1000u),timesync.epoch,phase);
  if(!phase||!ais.capture||!ais.smart.capture_valid||!ais.head||ais.head!=ais.samples||
-    ais.incomplete||ais.fault||ais.pressure){mode2_scan_valid=false;return;}
+    ais.incomplete||ais.fault||ais.pressure){mode2_scan_valid=false;rt_ais_smart_watch_reset(&ais.smart);return;}
  uint64_t raw=rt_time_sample_raw(ais.smart.capture_us,ais.head-1u,0);
  if(raw>timesync.raw)raw=timesync.raw;
  if(!mode2_scan_valid||unified_scan_epoch!=timesync.epoch||ais.head<mode2_scan_head||
     ais.gaps!=unified_scan_gaps||ais.lost_samples!=unified_scan_lost||ais.overflow!=unified_scan_overflow){
+  rt_ais_smart_watch_reset(&ais.smart);
   mode2_scan_valid=true;mode2_scan_first=true;mode2_scan_start=raw;mode2_scan_head=ais.head;
   unified_scan_epoch=timesync.epoch;unified_scan_error=rt_time_error(&timesync);
-  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;
+  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;unified_scan_drops=ais.fast_queue_drop;
   return;
  }
  mode2_scan_head=ais.head;
  uint32_t e=rt_time_error(&timesync);if(e<unified_scan_error)e=unified_scan_error;
  uint64_t b=rt_time_at(&timesync,raw);if(b<=e)return;
  uint64_t end=rt_time_slot(&timesync,b-e,0);
- uint64_t first=mode2_scan_first?rt_time_slot(&timesync,rt_time_at(&timesync,mode2_scan_start)+e,0)+1u:mode2_scan_next;
+ uint64_t start=rt_time_slot(&timesync,rt_time_at(&timesync,mode2_scan_start)+e,0)+1u;
+ if(!ais.pending&&!ais.protected&&!ais.cancel&&ais.scan&&ais.fast_queue_drop==unified_scan_drops){
+  uint64_t d=rt_time_at(&timesync,rt_time_sample_raw(ais.smart.capture_us,ais.scan-1u,0));
+  if(d>e){uint64_t checked=rt_time_slot(&timesync,d-e,0);if(checked>end)checked=end;if(checked>start)
+   rt_ais_smart_watch_finish(&ais.smart,ais.schedule.channel,(uint32_t)start,(uint32_t)checked,loop.ms);}
+ }else if(ais.fast_queue_drop!=unified_scan_drops){rt_ais_smart_watch_reset(&ais.smart);unified_scan_drops=ais.fast_queue_drop;}
+ uint64_t first=mode2_scan_first?start:mode2_scan_next;
  if(end<=first)return;
  if(end-first>64u){mode2_scan_valid=false;return;}
  rt_rx_unified_scan_slots(&unified,now,ais.schedule.channel,first,(unsigned)(end-first));
@@ -1542,7 +1554,14 @@ static bool unified_release(bool urgent){
   uint64_t b=rt_time_at(&timesync,end_raw);
   if(b>e&&b-e>a){
    uint64_t first=rt_time_slot(&timesync,a,0)+1u,end=rt_time_slot(&timesync,b-e,0);
-   if(end>first&&end-first<=8u)rt_rx_unified_scan_slots(&unified,at,unified.channel,first,(unsigned)(end-first));
+   if(end>first&&end-first<=8u){
+    rt_rx_unified_scan_slots(&unified,at,unified.channel,first,(unsigned)(end-first));
+    if(!urgent&&!ais.cancel&&!ais.pending&&!ais.protected&&!ais.fast_early_done&&ais.scan&&ais.fast_queue_drop==unified_scan_drops){
+     uint64_t d=rt_time_at(&timesync,rt_time_sample_raw(ais.smart.capture_us,ais.scan-1u,0));
+     if(d>e){uint64_t checked=rt_time_slot(&timesync,d-e,0);if(checked>end)checked=end;
+      if(checked>first)rt_ais_smart_watch_finish(&ais.smart,unified.channel,(uint32_t)first,(uint32_t)checked,loop.ms);}
+    }
+   }
   }
  }
  bool interrupted=rt_tmr_ais_busy(&ais)||ais.cancel||ais.incomplete;
@@ -1585,7 +1604,7 @@ static bool unified_acquire(uint32_t now,const RtAisLease*lease){
  status_mark(update_time(),RT_STATUS_SWITCH);
  if(lease->soft)rt_rx_count(&unified.soft_grants);
  unified_lease=*lease;rt_rx_unified_finish(&unified,now,lease->normal_us);
- ais.fast_stop_on_valid=!lease->soft&&!lease->continuous;ais.fast_stop_predicted=lease->predicted;ais.fast_stop_slot=lease->slot;
+ ais.fast_stop_on_valid=!lease->soft&&!lease->continuous;ais.fast_stop_predicted=lease->predicted;ais.fast_stop_slot=lease->slot;ais.fast_stop_mmsi=lease->mmsi;
  unified_scan_phase_valid=false;unified_capture_at=now;unified_frames_at=ais.fast_ok+ais.fast_rescued;
  transmitter.inhibited=true;rt_tmr_radio_quiet(&radio);
  if(radio.fault||bsp_rf_ais_begin(&rf_bus,&ais_rf)){
@@ -1703,8 +1722,7 @@ static int unified_ais_tick(void){
  if(unified_lease.soft||unified_lease.continuous)accepted=false; /* do not close before the soft forecast */
  if(accepted&&unified_lease.predicted){
   /* Never close on a frame from before the appointment. */
-  accepted=ais.fast_last_valid&&ais.fast_last_stamped&&ais.smart.capture_valid&&ais.fast_last_start<=ais.scan&&
-   rt_time_packet_slot(&timesync,rt_time_at(&timesync,rt_time_sample_raw(ais.smart.capture_us,ais.fast_last_start,ais.fast_last_frac)))==unified_lease.slot;
+  accepted=ais.fast_early_done; /* exact slot AND expected MMSI, when known */
  }
  if(ais.capture&&rt_rx_unified_done(&unified,t,busy,accepted))return unified_release(false)?0:-1;
  /* ADC/DMA are already armed. With a qualified clock, wait until the

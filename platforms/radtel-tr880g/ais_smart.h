@@ -7,6 +7,8 @@
 #include "ais_model.h"
 #define RT_AIS_WINDOW_SLOTS 39u
 #define RT_AIS_HINT 255u
+#define RT_AIS_WATCH 8u
+typedef struct {uint32_t slot,mmsi,last_rx_ms;} RtAisWatch;
 #endif
 /* Small sparse reservations, two quotas. No heap and no full slot map. */
 #define RT_AIS_SMART_PER_CH 10u
@@ -20,6 +22,10 @@ typedef struct {
  RtAisStore *store;
  uint32_t cursor,hint[2];
  bool cursor_valid;
+ RtAisWatch watch[RT_AIS_WATCH];
+ uint32_t watch_slot;
+ uint8_t watch_channel;
+ bool watch_valid;
 #else
  RtAisReservation map[2][RT_AIS_SMART_PER_CH];
 #endif
@@ -36,6 +42,11 @@ typedef struct {
 /* owner 0: unknown; 1..48: slot in target store; 255: weak DLM hint. */
 void rt_ais_smart_project(RtAisSmart*,uint32_t slot,uint8_t owners[2][RT_AIS_WINDOW_SLOTS]);
 void rt_ais_smart_reserve(RtAisSmart*,uint32_t mmsi,unsigned channel,uint32_t slot,unsigned timeout,unsigned offset);
+unsigned rt_ais_smart_misses(const RtAisRecord*,unsigned channel,uint32_t slot);
+void rt_ais_smart_watch_reset(RtAisSmart*);
+void rt_ais_smart_watch(RtAisSmart*,unsigned channel,uint32_t slot);
+void rt_ais_smart_watch_packet(RtAisSmart*,unsigned channel,uint32_t slot,uint32_t mmsi);
+void rt_ais_smart_watch_finish(RtAisSmart*,unsigned channel,uint32_t first,uint32_t end,uint32_t now);
 #endif
 void rt_ais_smart_reset(RtAisSmart*);
 void rt_ais_smart_bind(RtAisSmart*,RtTimeSync*);
