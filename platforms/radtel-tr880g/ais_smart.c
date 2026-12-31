@@ -228,7 +228,7 @@ static unsigned watch_key(const RtAisRecord*a,unsigned q,uint32_t slot){
 void rt_ais_smart_watch_packet(RtAisSmart*s,unsigned q,uint32_t slot,uint32_t mmsi){
  if(!s->watch_valid||q!=s->watch_channel)return;
  for(unsigned j=0;j<RT_AIS_WATCH;j++)if(s->watch[j].mmsi==mmsi&&s->watch[j].slot==slot){
-  RtAisRecord*a=watch_record(s,mmsi);if(a){unsigned i=watch_key(a,q,slot);if(i<RT_AIS_TARGET_RES)set_misses(a,i,0);}
+  RtAisRecord*a=watch_record(s,mmsi);if(a){unsigned i=watch_key(a,q,slot);if(i<RT_AIS_TARGET_RES&&misses(a,i)){set_misses(a,i,0);s->generation++;}}
   /* Retain an occupied journal entry until finish so a later projection
      cannot reopen the same appointment. */
   s->watch[j].mmsi=UINT32_MAX;

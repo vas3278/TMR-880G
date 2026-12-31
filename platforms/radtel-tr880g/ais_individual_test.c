@@ -108,6 +108,8 @@ static void prediction_misses(void){
  RtAisRecord*a=&store.records[0];a->mmsi=1234567;
  rt_ais_smart_reserve(&s,a->mmsi,0,100,7,0);
  /* A skipped slot or wrong band is not an observed miss. */
+ rt_ais_smart_watch(&s,0,2349);rt_ais_smart_watch_reset(&s); /* canceled capture */
+ rt_ais_smart_watch_finish(&s,0,2350,2351,60000);assert(rt_ais_smart_misses(a,0,2350)==0);
  rt_ais_smart_watch(&s,0,2349);rt_ais_smart_watch_finish(&s,1,2350,2351,60000);
  assert(rt_ais_smart_misses(a,0,2350)==0);
  rt_ais_smart_watch_finish(&s,0,2351,2352,60000);assert(rt_ais_smart_misses(a,0,2350)==0);

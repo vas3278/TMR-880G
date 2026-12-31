@@ -1309,7 +1309,8 @@ static void scan_mode2_update(uint32_t now){
  uint64_t b=rt_time_at(&timesync,raw);if(b<=e)return;
  uint64_t end=rt_time_slot(&timesync,b-e,0);
  uint64_t start=rt_time_slot(&timesync,rt_time_at(&timesync,mode2_scan_start)+e,0)+1u;
- if(!ais.pending&&!ais.protected&&!ais.cancel&&ais.scan&&ais.fast_queue_drop==unified_scan_drops){
+ if(ais.cancel){rt_ais_smart_watch_reset(&ais.smart);}
+ else if(!ais.pending&&!ais.protected&&ais.scan&&ais.fast_queue_drop==unified_scan_drops){
   uint64_t d=rt_time_at(&timesync,rt_time_sample_raw(ais.smart.capture_us,ais.scan-1u,0));
   if(d>e){uint64_t checked=rt_time_slot(&timesync,d-e,0);if(checked>end)checked=end;if(checked>start)
    rt_ais_smart_watch_finish(&ais.smart,ais.schedule.channel,(uint32_t)start,(uint32_t)checked,loop.ms);}
