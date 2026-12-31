@@ -64,10 +64,13 @@ void bsp_gps_capture(bsp_gps*g){
   unsigned sts=rd(g,U);if(!(sts&0x2fu))break;
   if(!i&&g->timing_clock){begin=g->timing_clock();measured=true;}
   uint8_t c=(uint8_t)rd(g,U+4);
+  /* Count hardware error events at acquisition, even if a subsequent
+     software-buffer overflow discards the associated byte. */
+  if(sts&15u)g->errors++;
   if(g->stage_count==BSP_GPS_STAGE_CAP){
    /* Do not splice a surviving suffix onto a pre-overflow sentence. */
    g->bytes+=g->stage_count;if(g->log)g->raw_lost+=g->stage_count;
-   g->errors++;g->stage_count=0;g->stage_head=0;g->stage_gap=1;
+   g->errors++;g->stage_overruns++;g->stage_count=0;g->stage_head=0;g->stage_gap=1;
   }
   unsigned k=(g->stage_head+g->stage_count)%BSP_GPS_STAGE_CAP;
   g->stage[k]=(uint16_t)(c|((sts&0x2fu)<<8));
@@ -88,7 +91,7 @@ int bsp_gps_poll(bsp_gps *g,uint32_t now){
   g->stage_head=(uint8_t)((k+1u)%BSP_GPS_STAGE_CAP);g->stage_count--;
   if(g->log){if(!g->raw_n)g->offset=g->bytes;g->raw[g->raw_n++]=c;}
   g->bytes++;
-  if(sts&15u){g->errors++;g->stream->active=0;}
+  if(sts&15u){g->stream->active=0;}
   else if(sts&0x20u){if(c=='$'&&g->stamp)g->sentence_raw=g->stage_stamp[k];diag_stream_byte(g->stream,c,now,g->sentence,g->sentence_ctx);}
   if(g->raw_n==sizeof g->raw)raw_flush(g,now);
  }

@@ -1101,10 +1101,10 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
   }
   if(page==6&&i){
    const uint32_t values[]={u->gps_cap_max_us,u->gps_parse_max_us,u->gps_fifo_peak,u->gps_uart_errors,u->settle_max_us,u->switch_max_us};
-   static const char *const labels[]={"GPS CAP","GPS PARSE","GPS FIFO","GPS ERR","SETTLE","SWITCH","MAX/>300"};
+   static const char *const labels[]={"GPS CAP","GPS PARSE","GPS FIFO","GPS U/B","SETTLE","SWITCH","MAX/>300"};
    copy(m.line1,labels[i-1]);
    if(i==3)snprintf(m.line2,sizeof m.line2,"%u/24",u->gps_fifo_peak);
-   else if(i==4)status_count(m.line2,sizeof m.line2,values[i-1]);
+   else if(i==4){char x[12],y[12];status_count(x,sizeof x,u->gps_uart_errors-u->gps_stage_overruns);status_count(y,sizeof y,u->gps_stage_overruns);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
    else if(i==7){if(u->rx_shared&&u->rx_shared->mode==RT_RX_MODE_SHARED&&u->rx_shared->enabled){
      char x[12],y[12];uint32_t avg,max;if(rt_rx_unified_stats(u->rx_shared,&avg,&max))status_count(x,sizeof x,max);else snprintf(x,sizeof x,"--");status_count(y,sizeof y,u->rx_shared->deadline_misses);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);
     }else copy(m.line2,"--");}

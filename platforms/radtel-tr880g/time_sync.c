@@ -5,7 +5,11 @@
 #define SLOT3 80000
 #define DAY_MS 86400000u
 #define RATE_WINDOW_US 30000000u
+#define RATE_LONG_WINDOW_US 120000000u
+#define RATE_LONG_MAX_US 210000000u
 #define RATE_MAX_US 90000000u
+#define PHASE_STAMP_US 500u /* empirical engineering floor, not a PPS bound */
+#define PHASE_TRACK_MAX_US 10000u /* strictly below half a slot (13.333 ms) */
 /* Assumed oscillator drift allowance between independent observations.
  * This is an engineering margin, not a measured temperature specification. */
 #define RATE_DRIFT_MARGIN 10u
@@ -63,7 +67,7 @@ static void choose_frequency(RtTimeSync*s){
  uint32_t swing=(uint32_t)abs32(target-s->ppm);
  /* Never shrink past phase uncertainty retroactively after a rate update. */
  if(s->phase_rate&&s->hits){
-  uint32_t held=unc+swing;if(held<old_unc)held=old_unc;
+  uint32_t held=old_unc+swing;if(held<unc)held=unc;
   s->phase_uncertainty_ppm=clamp_ppm(held);
  }
  rate(s,target);s->uncertainty_ppm=clamp_ppm(unc);
@@ -230,7 +234,7 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
  if(!s->phase_rate)return acquire_phase(s,raw);
  /* The integer slot count becomes ambiguous after a large predicted drift.
     Reacquire from new timestamps, retaining the numerical rate as a seed. */
- if(s->hits&&(raw-s->phase_last>RATE_MAX_US||(raw-s->phase_last)*phase_uncertainty(s)/1000000u>10000u)){phase_reset(s);return acquire_phase(s,raw);}
+ if(s->hits&&(raw-s->phase_last>RATE_MAX_US||s->phase_error_us+(raw-s->phase_last)*phase_uncertainty(s)/1000000u+PHASE_STAMP_US>=PHASE_TRACK_MAX_US)){phase_reset(s);return acquire_phase(s,raw);}
  uint64_t mono=rt_time_at(s,raw);
  uint64_t t3=mono*3u;
  int32_t observed=(int32_t)((t3+SLOT3-6000u)%SLOT3);
@@ -245,27 +249,37 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
  /* A residual outside the old envelope invalidates its confidence even
     if it is still within the admission gate. Rejects never yield OK. */
  bool exceeded=residual>predicted;
- if(exceeded)rate_invalidate(s,ppm_bound(residual-s->phase_error_us,gap)+RATE_DRIFT_MARGIN);
- if(abs32(e)>(s->locked?4500:24000)){
+ /* HOLD is not loss of the slot index. An observation within the propagated
+    envelope plus its own timestamp error still has a unique integer slot.
+    Do not reject it solely because the narrower scheduling limit expired. */
+ if(residual>predicted+PHASE_STAMP_US||residual>=PHASE_TRACK_MAX_US){
   s->phase_error_us=(uint16_t)(500u+residual);rate_invalidate(s,250u);
   if(++s->misses>=3){phase_reset(s);return acquire_phase(s,raw);}
   return false;
  }
  s->misses=0;s->phase_last=raw;
- if(!exceeded)s->phase_uncertainty_ppm=s->uncertainty_ppm;
- /* Slew phase continuously; do not jump the slot number by wrapping phase3. */
- s->phase3+=e/(s->hits<4?s->hits+1:4);
- s->phase_error_us=(uint16_t)(500+abs32(e)/3);
+ if(exceeded)rate_invalidate(s,ppm_bound(residual-s->phase_error_us,gap)+RATE_DRIFT_MARGIN);
+ else s->phase_uncertainty_ppm=s->uncertainty_ppm;
+ /* Reanchor on a coherent HOLD observation, retaining the unwrapped slot
+    epoch. In normal tracking slew as before; charge only residual remaining
+    AFTER the correction, plus the same timestamp floor. */
+ int32_t correction=predicted>1500u?e:e/(s->hits<4?s->hits+1:4);
+ s->phase3+=correction;
+ s->phase_error_us=(uint16_t)(PHASE_STAMP_US+(abs32(e-correction)+2)/3);
  if(s->hits<255)s->hits++;
  uint64_t span=raw-s->phase_ref,slot=rt_time_packet_slot(s,mono);
- if(span>=RATE_WINDOW_US&&slot>s->phase_ref_slot){
+ /* Once trained, use longer, continuously unwrapped spans. This reduces
+    endpoint quantization without changing the observation-gap limit. Poor
+    confidence uses the short training interval again. */
+ uint32_t window=s->rate_count==3&&s->uncertainty_ppm<200u&&s->phase_uncertainty_ppm<250u?RATE_LONG_WINDOW_US:RATE_WINDOW_US;
+ if(span>=window&&slot>s->phase_ref_slot){
   uint64_t ds=slot-s->phase_ref_slot;
-  if(span<=RATE_MAX_US&&ds<=3500u){
+  if(span<=RATE_LONG_MAX_US&&ds<=8200u){
    int64_t expect=(int64_t)(ds*80000u/3u);
    int64_t measured=(expect-(int64_t)span)*1000000/(int64_t)span;
    if(measured>=-30000&&measured<=30000&&abs32((int32_t)measured-s->ppm)<=3000){
     s->phase_rate=true;
-    rate_sample(s,(int32_t)measured,ppm_bound((uint32_t)s->ref_error_us+s->phase_error_us,span));
+    rate_sample(s,(int32_t)measured,ppm_bound(2u*PHASE_STAMP_US,span));
     /* This is a new, accepted phase reference, not a retroactive shrink. */
     if(!exceeded)s->phase_uncertainty_ppm=s->uncertainty_ppm;
    }else rate_invalidate(s,250u);

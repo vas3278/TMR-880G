@@ -81,7 +81,7 @@ static void adaptive(void){
  k+=111u;raw=stamp(k,0);rt_time_update(&s,(uint32_t)(raw+18000));
  assert(rt_time_phase(&s,raw)&&s.misses==0&&s.rate_count==3);
  /* A coarse GPS observation in HOLD cannot wipe AIS slope/epoch. */
- rt_time_update(&s,(uint32_t)(raw+40000000u));assert(!rt_time_qualified(&s));
+ rt_time_update(&s,(uint32_t)(raw+80000000u));assert(!rt_time_qualified(&s));
  s.gps_anchor=true;s.gps_raw=(uint32_t)s.raw-60000000u;s.gps_utc=0;
  uint32_t epoch=s.epoch;int32_t ppm=s.ppm;rt_time_gps(&s,(uint32_t)s.raw,60100u);
  assert(s.epoch==epoch&&s.ppm==ppm&&s.phase_rate);
@@ -105,9 +105,33 @@ static void gps_continuous(void){
  assert((uint32_t)s.gps_fit_at>old_fit&&!rt_time_qualified(&s));
  printf("PASS continuous GPS rate %+d ppm, uncertainty %u ppm; no synthetic AIS lock\n",s.gps_ppm,s.gps_uncertainty_ppm);
 }
+/* Realistic 14–40 s message gaps after training, with an in-envelope
+ * phase innovation above 1.5 ms. The grid epoch must survive HOLD. */
+static void coherent_hold(void){
+ RtTimeSync s;rt_time_init(&s,0);uint64_t k=10,raw=0;
+ for(unsigned i=0;i<380;i++){
+  k+=53u+(i*79u)%163u;raw=stamp(k,(int32_t)(i%7u)*17-51);
+  rt_time_update(&s,(uint32_t)(raw+18000));rt_time_phase(&s,raw);
+ }
+ assert(s.rate_count==3&&s.uncertainty_ppm<30&&rt_time_qualified(&s));
+ printf("PASS trained long interval rate %+d ppm, uncertainty %u ppm\n",s.ppm,s.uncertainty_ppm);
+ uint32_t epoch=s.epoch;uint64_t slot=rt_time_packet_slot(&s,rt_time_at(&s,raw));
+ /* Simulate a conservative envelope like the photographed device; a
+    calibrated phase can be off >1.5ms yet still identify the same slot. */
+ s.phase_uncertainty_ppm=120; s.uncertainty_ppm=120;
+ k+=1200u;raw=stamp(k,0)+2200u; /* +69 ppm accumulated clock change over 32 s */rt_time_update(&s,(uint32_t)(raw+18000));
+ assert(!rt_time_qualified(&s));
+ assert(rt_time_phase(&s,raw)&&s.epoch==epoch);
+ assert(rt_time_packet_slot(&s,rt_time_at(&s,raw))==slot+1200u);
+ assert(rt_time_qualified(&s)&&s.phase_error_us==500);
+ printf("PASS long-window frequency, coherent HOLD recovery, same epoch, phase error %u us\n",s.phase_error_us);
+ /* Ambiguous gap still resets the grid and cannot claim coverage. */
+ rt_time_update(&s,s.counter+91000000u);assert(!rt_time_qualified(&s));
+ assert(!rt_time_phase(&s,s.raw-18000u)&&s.epoch!=epoch);
+}
 int main(void){
  RtTimeSync u;uint32_t utc;rt_time_init(&u,0);rt_time_gps(&u,0,86399500u);rt_time_update(&u,1000000);assert(rt_time_utc_ms(&u,&utc)&&utc==500u);
  assert(rt_time_sample_raw(0,0,0)==21);
  assert(rt_time_sample_raw(0,48000,0)==1000341);
- run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();gps_continuous();
+ run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();gps_continuous();coherent_hold();
 }

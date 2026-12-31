@@ -82,7 +82,7 @@ static void gps_rf_gap_test(unsigned interval,bool ok){
  for(f.timed_us=0;f.timed_us<1042u*(f.head+5u);f.timed_us+=interval)
   assert(!bsp_gps_poll(&g,f.timed_us/1000u));
  if(ok)assert(!f.lost&&!g.errors&&g.locked&&stream.gps.valid==3);
- else assert(f.lost&&g.errors&&stream.gps.valid<3);
+ else assert(f.lost&&g.errors&&!g.stage_overruns&&stream.gps.valid<3);
 }
 static uint32_t gps_stamp(void){return f.timed_us;}
 static unsigned sentences;static uint32_t first_stamp;
@@ -109,8 +109,17 @@ static void gps_settle_test(void){
  assert(g.capture_max_us==17&&g.parse_max_us==17);
  printf("PASS: GPS stage, 25 ms scan / 10 ms settle, peak %u/%u bytes, no loss, arrival timestamp retained\n",peak,BSP_GPS_STAGE_CAP);
 }
+static void gps_stage_overrun_test(void){
+ reset();assert(!bsp_gps_init(&g,&io,&stream,0,37500000u,0));feed();
+ /* Deliver >24 bytes without running parser; no simulated UART loss. */
+ for(unsigned i=0;i<4;i++)bsp_gps_capture(&g);
+ assert(g.stage_overruns==1&&g.errors==1&&g.stage_peak==BSP_GPS_STAGE_CAP&&g.stage_gap);
+ for(unsigned i=0;i<32;i++)assert(!bsp_gps_poll(&g,i*10));
+ assert(!g.stage_gap&&!g.stage_count&&g.errors==1&&stream.gps.valid<3);
+ puts("PASS: software FIFO overflow counted separately, no spliced NMEA");
+}
 int main(void){
- gps_settle_test();
+ gps_settle_test();gps_stage_overrun_test();
  gps_rf_gap_test(5000,false);gps_rf_gap_test(200,true);gps_rf_gap_test(250,true);
  reset();uint32_t pa2=f.pa[0]&0x30u,mux2=f.pa[0x20/4]&0xf00u;
  assert(!bsp_gps_init(&g,&io,&stream,&logbuf,37500000u,0));

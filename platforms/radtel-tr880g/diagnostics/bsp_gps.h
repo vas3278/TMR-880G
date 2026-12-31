@@ -18,7 +18,7 @@ typedef struct {
  uint16_t stage[BSP_GPS_STAGE_CAP];
  uint8_t stage_head,stage_count,stage_gap,stage_peak;
  uint32_t (*timing_clock)(void); /* optional 1 MHz free-running counter */
- uint32_t capture_max_us,parse_max_us;
+ uint32_t capture_max_us,parse_max_us,stage_overruns; /* errors includes UART and stage overrun events */
 } bsp_gps;
 /* log may be NULL in production: receive/parse only, no research capture. */
 int bsp_gps_init(bsp_gps *,const bsp_mmio *,diag_stream *,diag_log *,uint32_t,uint32_t);

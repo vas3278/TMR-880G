@@ -550,7 +550,7 @@ int main(int argc,char **argv){
  rs.voice_visit_us=23000;rs.ready_us=21000;
  u.status=&info;u.rx_shared=&rs;u.ais_store=&ais_sample;u.now=1000;u.battery_valid=true;u.battery_dv=76;u.time_qualified=true;
  v.menu=TR_MENU_STATUS;v.menu_edit=false;v.engineering=0;v.menu_value=0;
- u.timing_valid=true;u.gps_cap_max_us=35;u.gps_parse_max_us=210;u.gps_fifo_peak=15;u.settle_max_us=10250;u.switch_max_us=5000;
+ u.timing_valid=true;u.gps_cap_max_us=35;u.gps_parse_max_us=210;u.gps_fifo_peak=15;u.gps_uart_errors=17;u.gps_stage_overruns=3;u.settle_max_us=10250;u.switch_max_us=5000;
  for(unsigned l=0;l<2;l++)for(unsigned pg=1;pg<=9;pg++){
   if(pg==1&&l){v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;}
   v.language=l;v.submenu=pg;transition(&u,&v);
@@ -568,7 +568,7 @@ int main(int argc,char **argv){
   if(pg==4)assert(occurrences("7.6 V")==2&&occurrences("01:23:45")==1);
   if(pg==9)assert(occurrences("6/6")==1&&occurrences("-125/250")==1&&occurrences("750/-35")==1&&occurrences("6/0")==1&&occurrences("-126/80")==1&&occurrences("LOCK")==1);
   if(pg==5)assert(occurrences("75%")==1&&occurrences("CRC OK")==1);
-  if(pg==6)assert(occurrences("35 us")==1&&occurrences("210 us")==1&&occurrences("15/24")==1&&occurrences("10250 us")==1&&occurrences("184/2")==1);
+  if(pg==6)assert(occurrences("35 us")==1&&occurrences("210 us")==1&&occurrences("15/24")==1&&occurrences("GPS U/B")==1&&occurrences("14/3")==1&&occurrences("10250 us")==1&&occurrences("184/2")==1);
   if(pg==8)assert(occurrences("4.0/5.0")==1&&occurrences("18.0/18.0")==1&&occurrences("21.0/21.0")==1&&occurrences("6.0/6.0")==1);
   if(pg==7)assert(occurrences("450 s")==1&&occurrences("600 s")==2&&occurrences("1000/2250")==1&&occurrences("2000/2250")==1&&occurrences("SCAN/MIN")==1);
   char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
