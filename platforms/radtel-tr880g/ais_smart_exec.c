@@ -62,16 +62,21 @@ static bool discovery(RtAisLease*out,unsigned q,RtAisSmart*s,uint64_t time,uint3
  * Require three mutually consistent intervals, predict only the immediate
  * next occurrence, never extrapolate a missed period or suppress exploration. */
 static bool soft_lease(RtAisSmart*s,uint32_t raw_ms,uint32_t lead,uint32_t voice_slot,uint32_t budget,uint32_t restore,RtAisLease*out){
- uint32_t best=UINT32_MAX,tail=0;unsigned q=0;
+ uint32_t best=UINT32_MAX,tail=0;unsigned q=0,best_class=0;
  for(unsigned i=0;i<RT_AIS_HISTORY;i++){
   const RtAisHistory*h=&s->history[i];if(!h->mmsi||h->intervals<3||h->type==20)continue;
   uint32_t age=raw_ms-h->last_ms;if(age>=h->period_ms)continue;
   uint32_t delta=(h->period_ms-age)*1000u;
-  if(delta<lead+10000u||delta>=lead+voice_slot||delta>=best)continue;
-  if(rt_ais_smart_reward(s,h->channel,h->mmsi,h->type,raw_ms+delta/1000u)<100u)continue;
+  if(delta<lead+10000u||delta>=lead+voice_slot)continue;
+  unsigned level=0;
+#ifdef RT_AIS_UNIFIED
+  if(s->store)for(unsigned j=0;j<RT_NAV_CAP;j++)if(s->store->records[j].mmsi==h->mmsi){level=rt_ais_monitor_class(&s->store->records[j]);break;}
+#endif
+  if(level<best_class||(level==best_class&&delta>=best))continue;
+  if(!level&&rt_ais_smart_reward(s,h->channel,h->mmsi,h->type,raw_ms+delta/1000u)<100u)continue;
   uint32_t length=(h->type==5||h->type==17||h->type==19)?80000u:46000u;
   if(delta+length>budget||delta+length>RT_RX_MAX_AIS_US-restore)continue;
-  best=delta;tail=length;q=h->channel;
+  best=delta;tail=length;q=h->channel;best_class=level;
  }
  if(best==UINT32_MAX)return false;
  if(!lease_make(out,q,best+tail,0,0,false,budget,restore))return false;
@@ -84,24 +89,27 @@ static bool scan_ready(const RtRxUnified*r,const RtAisSmart*s){
 }
 /* Score reachable contiguous blocks by NEW complete slots, then earlier
    finish and channel coverage. Never stretch the grant or credit a plan. */
-static bool scan_lease(RtAisLease*out,const RtRxUnified*r,uint64_t current,uint32_t elapsed,
+static unsigned owner_class(const RtTmrAis*,unsigned);
+static bool scan_lease(RtAisLease*out,const RtRxUnified*r,const RtTmrAis*a,const uint8_t owner[2][RT_AIS_WINDOW_SLOTS],uint64_t current,uint32_t elapsed,
  unsigned first,uint32_t budget,uint32_t restore,unsigned preferred){
  uint32_t cap=budget<RT_RX_MAX_AIS_US-restore?budget:RT_RX_MAX_AIS_US-restore;
- unsigned best=0,bq=preferred,bk=0;uint32_t bend=0,bdelta=0;
+ unsigned best=0,bq=preferred,bk=0,brisk=0;uint32_t bend=0,bdelta=0;
  for(unsigned k=first;k<RT_AIS_WINDOW_SLOTS;k++){
   uint32_t delta=(k*80000u+2u)/3u-elapsed;
   if(delta+LEASE_TAIL_US>cap)break;
   for(unsigned q=0;q<2;q++){
-   unsigned gain=0;
-   for(unsigned len=1;len<=5;len++){
+   unsigned gain=0,risk=0;
+   for(unsigned len=1;len<=5&&k+len<=RT_AIS_WINDOW_SLOTS;len++){
     uint32_t end=delta+LEASE_TAIL_US+((len-1u)*80000u+2u)/3u;
     if(end>cap)break;
     gain+=!rt_rx_scan_known(r,q,current+k+len-1u);
+    unsigned cls=owner_class(a,owner[q][k+len-1u]);
+    if(cls)risk+=1u<<(3u*(cls-1u));
     if(!gain)continue;
-    if(gain>best||(gain==best&&(end<bend||(end==bend&&
+    if(gain>best||(gain==best&&(risk>brisk||(risk==brisk&&(end<bend||(end==bend&&
       (r->scan_slots[q]<r->scan_slots[bq]||
-       (r->scan_slots[q]==r->scan_slots[bq]&&q==preferred&&bq!=preferred)))))){
-     best=gain;bq=q;bk=k;bend=end;bdelta=delta;
+       (r->scan_slots[q]==r->scan_slots[bq]&&q==preferred&&bq!=preferred)))))))){
+     best=gain;brisk=risk;bq=q;bk=k;bend=end;bdelta=delta;
     }
    }
   }
@@ -109,6 +117,9 @@ static bool scan_lease(RtAisLease*out,const RtRxUnified*r,uint64_t current,uint3
  if(!best||!lease_make(out,bq,bend,current+bk,bdelta,false,budget,restore))return false;
  out->continuous=true; /* do not leave on an early CRC before the full slot */
  return true;
+}
+static unsigned owner_class(const RtTmrAis*a,unsigned id){
+ return id&&id!=RT_AIS_HINT?rt_ais_monitor_class(&a->store.records[id-1u]):RT_MONITOR_NORMAL;
 }
 static unsigned window_reward(RtTmrAis*a,unsigned owner,uint32_t ms,uint32_t ahead,unsigned q,uint32_t slot){
  if(!owner)return 0;
@@ -119,6 +130,21 @@ static unsigned window_reward(RtTmrAis*a,unsigned owner,uint32_t ms,uint32_t ahe
  unsigned value=!rt_fix_valid(&r->fix)?2000u:age<RT_RX_FRESH_MS?10u:1000u+(age<30000u?age/30u:1000u);
  unsigned missed=rt_ais_smart_misses(r,q,slot);
  return value>>missed;
+}
+/* One of every three candidate slots is reserved for exploration. Rotate
+   the residue each minute (2250 is divisible by 3). Emergency outranks it. */
+static unsigned priority_event(const RtTmrAis*a,unsigned id,unsigned value,bool unknown,uint64_t slot){
+ unsigned cls=owner_class(a,id),tier=0;
+ if(cls==RT_MONITOR_EMERGENCY)tier=6;
+ else if(unknown&&(slot+slot/RT_RX_SCAN_SLOTS)%3u==2u)tier=5;
+ else if(cls==RT_MONITOR_DANGER)tier=4;
+ else if(cls==RT_MONITOR_NEAR)tier=3;
+ else if(unknown)tier=2;
+ else if(value>=100u)tier=1;
+ unsigned detail=value>=100u?value/32u:value?1u:0u;
+ if(detail>63u)detail=63u;
+ if(tier==5u)detail=16u*cls+detail/4u; /* prefer important target within equal exploration */
+ return (tier<<6)|detail;
 }
 #else
 static unsigned reservation_reward(RtTmrAis*a,unsigned c,const RtAisReservation*r,uint32_t ms,uint32_t raw_ms,uint32_t delta){
@@ -157,45 +183,47 @@ bool rt_ais_smart_lease_coverage(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t bud
  while((first*80000u+2u)/3u<elapsed+lead)first++;
  if(first>=RT_AIS_WINDOW_SLOTS)return false;
  uint32_t delta=(first*80000u+2u)/3u-elapsed;
- unsigned selected=preferred,best=0,best_value=0;uint32_t appointment=UINT32_MAX;
- /* Compare appointments inside the same imminent voice quantum by value.
-    A later appointment outside it can wait until the next voice visit. */
+ unsigned selected=preferred,best=0,best_value=0,best_class=0;uint32_t appointment=UINT32_MAX;
+ uint32_t cap=budget<RT_RX_MAX_AIS_US-restore?budget:RT_RX_MAX_AIS_US-restore;
+ /* Ordinary predictions can wait for the next voice quantum. An important
+    target anywhere in the currently reachable grant is considered now. */
  for(unsigned k=first;k<RT_AIS_WINDOW_SLOTS;k++){
   uint32_t d=(k*80000u+2u)/3u-elapsed;
   unsigned a0=window_reward(a,owner[0][k],ms,d/1000u,0,(uint32_t)current+k),a1=window_reward(a,owner[1][k],ms,d/1000u,1,(uint32_t)current+k);
-  unsigned id0=owner[0][k],id1=owner[1][k];
-  if(id0&&id0!=RT_AIS_HINT&&a->store.records[id0-1u].emergency)a0+=16000u;
-  if(id1&&id1!=RT_AIS_HINT&&a->store.records[id1-1u].emergency)a1+=16000u;
-  unsigned value=a0>a1?a0:a1;
-  if(value<100)continue;
-  if(best&&d>=lead+voice_slot)break;
-  if(!best||value>best_value){appointment=d;selected=a0==a1?preferred:a0>a1?0u:1u;best=k;best_value=value;}
-  if(d>=lead+voice_slot)break;
+  unsigned c0=owner_class(a,owner[0][k]),c1=owner_class(a,owner[1][k]);
+  unsigned q0=c0!=c1?(c0>c1?0u:1u):a0==a1?preferred:a0>a1?0u:1u;
+  unsigned cls=q0?c1:c0,value=q0?a1:a0;
+  if(!cls&&value<100u)continue;
+  if(d+LEASE_TAIL_US>cap){if(!best){appointment=d;selected=q0;best=k;best_value=value;}break;}
+  if(d>=lead+voice_slot&&!cls){
+   if(!best){appointment=d;selected=q0;best=k;best_value=value;}
+   continue;
+  }
+  if(!best||cls>best_class||(cls==best_class&&value>best_value)){
+   appointment=d;selected=q0;best=k;best_value=value;best_class=cls;
+  }
  }
+ bool imminent=best&&(appointment<lead+voice_slot||best_class>=RT_MONITOR_NEAR);
  if(directed){
-  bool emergency=false;
-  if(best&&appointment<lead+voice_slot){
-   unsigned id=owner[selected][best];
-   emergency=id&&id!=RT_AIS_HINT&&a->store.records[id-1u].emergency;
+  bool emergency=imminent&&best_class==RT_MONITOR_EMERGENCY;
+  /* Known danger/near: two grants of three favour monitoring; ordinary
+     traffic: two of three favour reconnaissance. Emergency overrides. */
+  bool reserve_scan=best_class>=RT_MONITOR_NEAR?coverage->grants%3u==2u:coverage->grants%3u!=2u;
+  if(!emergency&&(!imminent||reserve_scan)){
+   if(scan_lease(out,coverage,a,owner,current,elapsed,first,budget,restore,preferred))return true;
   }
-  /* Two out of three grants prefer unvisited slots; the third can take
-     a valuable nearby appointment. An emergency is never deliberately
-     displaced. If no new slot fits, keep voice running and reconsider. */
-  if(!emergency&&(!best||appointment>=lead+voice_slot||coverage->grants%3u!=2u)){
-   if(scan_lease(out,coverage,current,elapsed,first,budget,restore,preferred))return true;
-  }
-  if(best&&appointment<lead+voice_slot){
+  if(imminent){
    if(!lease_make(out,selected,appointment+LEASE_TAIL_US,current+best,appointment,true,budget,restore))return false;
    unsigned id=owner[selected][best];if(id&&id!=RT_AIS_HINT)out->mmsi=a->store.records[id-1u].mmsi;
    return true;
   }
-  if(scan_lease(out,coverage,current,elapsed,first,budget,restore,preferred))return true;
+  if(scan_lease(out,coverage,a,owner,current,elapsed,first,budget,restore,preferred))return true;
   /* A once-per-second channel refresh still protects weak phase training
      and known traffic even if the remaining holes are temporarily out of reach. */
   if(explore)return discovery(out,q,s,time,lead,budget,restore);
   return false;
  }
- if(best&&appointment<lead+voice_slot){
+ if(imminent){
   if(!lease_make(out,selected,appointment+LEASE_TAIL_US,current+best,appointment,true,budget,restore))return false;
   unsigned id=owner[selected][best];if(id&&id!=RT_AIS_HINT)out->mmsi=a->store.records[id-1u].mmsi;
   return true;
@@ -204,7 +232,6 @@ bool rt_ais_smart_lease_coverage(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t bud
     after return, one voice visit and preparation. Never infer silence. */
  uint32_t normal=delta+LEASE_TAIL_US;
  if(normal<RT_RX_MIN_AIS_US)normal=RT_RX_MIN_AIS_US;
- uint32_t cap=budget<RT_RX_MAX_AIS_US-restore?budget:RT_RX_MAX_AIS_US-restore;
  if(appointment!=UINT32_MAX){
   uint32_t guard=restore+voice_slot+lead;
   if(appointment<guard||appointment-guard<normal)return false;
@@ -295,8 +322,7 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
   bool directed=scan_ready(coverage,s);
   for(unsigned k=0;k<RT_AIS_WINDOW_SLOTS;k++)for(unsigned q=0;q<2;q++){
    unsigned id=owner[q][k],value=window_reward(a,id,ms,k*80u/3u,q,(uint32_t)slot+k);
-   if(directed&&!rt_rx_scan_known(coverage,q,slot+k))value+=3000u;
-   if(directed&&id&&id!=RT_AIS_HINT&&a->store.records[id-1u].emergency)value+=16000u;
+   value=priority_event(a,id,value,directed&&!rt_rx_scan_known(coverage,q,slot+k),slot+k);
    if(value)event(rewards,&n,k,q,value);
   }
 #else
@@ -309,15 +335,15 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
 #endif
   /* Explore the other channel in low-cost windows, using only existing
    * observations; bonus smaller than a confirmed reservation. */
+  #ifdef RT_AIS_UNIFIED
+  if(ms-a->schedule.since>=1000u)event(rewards,&n,1,a->schedule.channel^1u,3u);
+  p=&a->plan;
+  if(!rt_ais_dp_priority(p,slot,e.epoch,e.generation,a->schedule.channel,RT_AIS_WINDOW_SLOTS,rewards,n))p=NULL;
+#else
   if(ms-a->schedule.since>=1000u)event(rewards,&n,1,a->schedule.channel^1u,150);
   p=&a->plan;
-  if(!rt_ais_dp_sparse(p,slot,e.epoch,e.generation,a->schedule.channel,
-#ifdef RT_AIS_UNIFIED
-    RT_AIS_WINDOW_SLOTS,
-#else
-    RT_AIS_HORIZON,
+  if(!rt_ais_dp_sparse(p,slot,e.epoch,e.generation,a->schedule.channel,RT_AIS_HORIZON,25,rewards,n))p=NULL;
 #endif
-    25,rewards,n))p=NULL;
  }
  RtAisPlanAction action=rt_tmr_ais_plan_step(a,io,x,p,&e,ms);
  if(action==RT_AIS_PLAN_BLOCKED){s->rf_slow=true;s->retry_us=time+60000000u;fallback(a,x);}else s->active=true;

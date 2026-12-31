@@ -65,6 +65,43 @@ static void pos(const RtFix*a,const RtFix*b,float*x,float*y){
  float d,b0;rt_nav_geometry(a,b,&d,&b0);
  *x=d*sinf(b0);*y=d*cosf(b0);
 }
+#ifdef RT_AIS_UNIFIED
+/* RF priority is independent of page, zoom and list sorting. Project
+ * both fixes to now, then test forward CPA. Distances are NM internally. */
+void rt_ais_monitor_refresh(RtAisStore*s,unsigned i,uint32_t now){
+ if(i>=RT_NAV_CAP)return;
+ RtAisRecord*a=&s->records[i];
+ if(!a->mmsi||!fresh(&a->fix,now,RT_TARGET_AGE_MS)){rt_ais_monitor_set(a,RT_MONITOR_NORMAL);return;}
+ if(!fresh(&s->own,now,RT_FIX_AGE_MS))return; /* retain last fresh risk during own GPS HOLD */
+ float x,y,ovx,ovy,tvx,tvy;pos(&s->own,&a->fix,&x,&y);
+ bool ov=velocity(&s->own,s->own.motion_valid,s->own.motion_valid,&ovx,&ovy);
+ bool tv=velocity(&a->fix,a->sog_valid,a->cog_valid,&tvx,&tvy);
+ if(a->stationary){tv=true;tvx=tvy=0;}
+ if(ov){float age=(now-s->own.ms)/60000.f;x-=ovx*age;y-=ovy*age;}
+ if(tv){float age=(now-a->fix.ms)/60000.f;x+=tvx*age;y+=tvy*age;}
+ const float danger2=(500.f/1852.f)*(500.f/1852.f);
+ float d2=x*x+y*y;
+ unsigned level=d2<=danger2?RT_MONITOR_DANGER:d2<=4.f?RT_MONITOR_NEAR:RT_MONITOR_NORMAL;
+ if(ov&&tv&&level!=RT_MONITOR_DANGER){
+  float vx=tvx-ovx,vy=tvy-ovy,v2=vx*vx+vy*vy;
+  if(v2>1e-12f){float t=-(x*vx+y*vy)/v2;
+   if(t>0.f&&t<=30.f){float cx=x+vx*t,cy=y+vy*t;if(cx*cx+cy*cy<=danger2)level=RT_MONITOR_DANGER;}
+  }
+ }
+ rt_ais_monitor_set(a,level);
+}
+void rt_ais_monitor_tick(RtAisStore*s,uint32_t now){
+ if(now-s->monitor_at<20u)return;
+ s->monitor_at=now;
+ /* At most one geometry calculation per service step; skip empty records.
+    48 active records are refreshed in ~960 ms of uninterrupted service. */
+ for(unsigned n=0;n<RT_NAV_CAP;n++){
+  unsigned i=s->monitor_cursor;if(i>=RT_NAV_CAP)i=0;
+  s->monitor_cursor=(uint8_t)((i+1u)%RT_NAV_CAP);
+  if(s->records[i].mmsi){rt_ais_monitor_refresh(s,i,now);break;}
+ }
+}
+#endif
 static int rank(const RtAisRow*r){return r->flags&1?0:r->flags&2?1:r->flags&4?2:r->flags&8?3:4;}
 static bool before(const RtAisRow*a,const RtAisRow*b,const RtAisStore*s,uint32_t now){
  int x=rank(a),y=rank(b);if(x!=y)return x<y;

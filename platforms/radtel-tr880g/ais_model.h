@@ -5,16 +5,27 @@ enum { RT_AIS_ALARM=1,RT_AIS_XING=2,RT_AIS_CPA=4,RT_AIS_NEAR=8 };
 #define RT_AIS_NONE 255u
 #ifdef RT_AIS_UNIFIED
 #define RT_AIS_TARGET_RES 6u
+typedef enum {RT_MONITOR_NORMAL,RT_MONITOR_NEAR,RT_MONITOR_DANGER,RT_MONITOR_EMERGENCY} RtAisMonitor;
 #endif
 typedef struct {uint32_t mmsi,first_ms,last_rx_ms;RtFix fix;char name[21];bool emergency:1,sog_valid:1,cog_valid:1,stationary:1,aton:1,base:1,virtual_aid:1;
  uint16_t length_m;uint8_t beam_m;union {uint8_t ship_type,aton_type;};
 #ifdef RT_AIS_UNIFIED
  /* Six independent SOTDMA occurrences, reset automatically upon MMSI eviction. */
  uint16_t reservations[RT_AIS_TARGET_RES];
- uint16_t reservation_misses; /* 2 bits per reservation, cleared with its key */
+ uint16_t reservation_misses; /* low 12: 2 bits/reservation; bits 12..13: cached RF priority */
 #endif
 } RtAisRecord;
-typedef struct {RtFix own;RtAisRecord records[RT_NAV_CAP];} RtAisStore;
+typedef struct {RtFix own;RtAisRecord records[RT_NAV_CAP];
+#ifdef RT_AIS_UNIFIED
+ uint32_t monitor_at;uint8_t monitor_cursor;
+#endif
+} RtAisStore;
+#ifdef RT_AIS_UNIFIED
+static inline unsigned rt_ais_monitor_class(const RtAisRecord*a){return a->emergency?RT_MONITOR_EMERGENCY:(a->reservation_misses>>12)&3u;}
+static inline void rt_ais_monitor_set(RtAisRecord*a,unsigned level){a->reservation_misses=(uint16_t)((a->reservation_misses&~0x3000u)|((level&3u)<<12));}
+void rt_ais_monitor_refresh(RtAisStore*,unsigned,uint32_t);
+void rt_ais_monitor_tick(RtAisStore*,uint32_t);
+#endif
 bool rt_ais_ingest(RtAisStore *,const RtAisMessage *,uint32_t);
 typedef struct {uint32_t mmsi,first_age_ms,distance_m;uint16_t bearing_cdeg,sog_ckn;float x,y,vx,vy,cpa_m,tcpa_min,xing_min;uint8_t flags,slot;bool stale,position,motion,sog_valid,bearing_valid;} RtAisRow;
 typedef struct {float horizon_min,cross_delta_min,cross_cpa_m;} RtAisPolicy;

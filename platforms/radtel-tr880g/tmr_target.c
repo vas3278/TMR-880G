@@ -1453,6 +1453,7 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
  tr_loop_clock(&loop,update_time());
  #ifdef RT_AIS_UNIFIED
  scan_mode2_update(update_time());
+ if(!ais.pending&&!ais.protected&&!ais.cancel)rt_ais_monitor_tick(&ais.store,loop.ms);
  #endif
  /* Finish initial blank + chart before starting the continuous receiver.
     If the LCD itself has failed, keep RF functionality independent. */
@@ -1998,6 +1999,8 @@ int bsp_target_service(void){
  ais.settings.gain=gTriple.ais.gain;
  ais.settings.rx_mode=gTriple.ais.rx_mode;ais.settings.range=gTriple.ais.range;
  if(ais_default_range!=gTriple.ais.range){ais_default_range=gTriple.ais.range;ais.scale=gTriple.ais.range;}
+ if(unified.mode==RT_RX_MODE_SHARED&&!raw&&!transmitter.active&&!transmitter.dirty)
+  rt_ais_monitor_tick(&ais.store,loop.ms);
  after=update_time();tr_loop_clock(&loop,after);
  if(!unified_offer(after,raw))return -1;
  #endif

@@ -41,3 +41,28 @@ bool rt_ais_dp_sparse(RtAisPlan*p,uint64_t slot,uint32_t epoch,uint32_t gen,unsi
  p->slot=slot;p->epoch=epoch;p->generation=gen;p->channel=(uint8_t)channel;p->horizon=1;
  p->decisions[0]=(uint8_t)action;p->value[0]=v[0];p->value[1]=v[1];p->valid=1;return true;
 }
+
+static int64_t priority_value(unsigned r){
+ unsigned tier=r>>6,detail=r&63u;
+ return tier?(INT64_C(1)<<(12u+6u*(tier-1u)))+detail:detail;
+}
+bool rt_ais_dp_priority(RtAisPlan*p,uint64_t slot,uint32_t epoch,uint32_t gen,unsigned channel,unsigned n,const RtAisRewardEvent*e,unsigned count){
+ if(!p)return false;
+ p->valid=0;
+ if(!n||n>63u||channel>1||slot>UINT64_MAX-(n-1u)||(!e&&count))return false;
+ for(unsigned i=0;i<count;i++)if(e[i].offset>=n||(i&&e[i].offset<=e[i-1].offset)||e[i].a>>6>6u||e[i].b>>6>6u)return false;
+ int64_t va=0,vb=0;unsigned action=0;
+ for(unsigned k=n;k--;){
+  unsigned a=0,b=0;
+  if(count&&e[count-1u].offset==k){--count;a=e[count].a;b=e[count].b;}
+  int64_t ra=va+priority_value(a),rb=vb+priority_value(b),sa=vb-2,sb=va-2;
+  action=(sa>ra?1u:0u)|(sb>rb?2u:0u);
+  va=sa>ra?sa:ra;vb=sb>rb?sb:rb;
+ }
+ p->slot=slot;p->epoch=epoch;p->generation=gen;p->channel=(uint8_t)channel;p->horizon=1;
+ p->decisions[0]=(uint8_t)action;
+ /* Legacy diagnostic values are bounded; exact priority stays local. */
+ p->value[0]=(int32_t)(va>INT32_MAX?INT32_MAX:va);
+ p->value[1]=(int32_t)(vb>INT32_MAX?INT32_MAX:vb);
+ p->valid=1;return true;
+}

@@ -6,7 +6,7 @@ _Static_assert(sizeof(RtAisSmart)<=472,"SMART RAM budget");
 static void clear_reservations(RtAisSmart*s){
  if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++){
   memset(s->store->records[i].reservations,0,sizeof s->store->records[i].reservations);
-  s->store->records[i].reservation_misses=0;
+  s->store->records[i].reservation_misses&=0xf000u; /* do not erase navigational risk on phase rebase */
  }
  rt_ais_smart_watch_reset(s);
  s->cursor_valid=false;s->hint[0]=s->hint[1]=0;
@@ -189,7 +189,8 @@ void rt_ais_smart_project(RtAisSmart*s,uint32_t slot,uint8_t owners[2][RT_AIS_WI
     d+=s->cursor-slot;
     if(d>=RT_AIS_WINDOW_SLOTS)continue;
     unsigned old=owners[q][d];
-    if(!old||a->emergency||(!s->store->records[old-1].emergency&&(int32_t)(a->fix.ms-s->store->records[old-1].fix.ms)<0))owners[q][d]=(uint8_t)(i+1u);
+    unsigned rank=rt_ais_monitor_class(a),previous=old?rt_ais_monitor_class(&s->store->records[old-1u]):0;
+    if(!old||rank>previous||(rank==previous&&(int32_t)(a->fix.ms-s->store->records[old-1u].fix.ms)<0))owners[q][d]=(uint8_t)(i+1u);
    }
   }
  }
@@ -238,7 +239,7 @@ void rt_ais_smart_watch_packet(RtAisSmart*s,unsigned q,uint32_t slot,uint32_t mm
  * display range. Close/closing and emergency contacts keep their announced
  * reservations. Without a recent reliable solution use the ordinary limit. */
 static unsigned miss_limit(const RtAisStore*s,const RtAisRecord*a,uint32_t now){
- if(a->emergency)return 0;
+ if(rt_ais_monitor_class(a)>=RT_MONITOR_NEAR)return 0;
  RtSolution z;
  if(rt_nav_fix_solution(&s->own,&a->fix,false,now,&z)){
   if(z.distance_m<=3704u||(z.radial_valid&&z.closing_cms>=50))return 0;

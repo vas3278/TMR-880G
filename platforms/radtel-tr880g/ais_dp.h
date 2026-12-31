@@ -13,6 +13,8 @@ typedef struct {uint16_t offset,a,b;} RtAisRewardEvent;
 /* Exact first action for sparse rewards, sorted unique offsets, zero
  * elsewhere. Whole runs of zero reward collapse to one recurrence. */
 bool rt_ais_dp_sparse(RtAisPlan*,uint64_t,uint32_t,uint32_t,unsigned,unsigned,uint16_t,const RtAisRewardEvent*,unsigned);
+/* Lexicographic events value=(tier<<6)|detail, tier 0..6; at most 63 slots. */
+bool rt_ais_dp_priority(RtAisPlan*,uint64_t,uint32_t,uint32_t,unsigned,unsigned,const RtAisRewardEvent*,unsigned);
 /* Nearest action only, stale/missing plan => stay. AUX revoke is handled by
  * RF owner before this function. True means spend this entire slot tuning. */
 bool rt_ais_dp_switch(const RtAisPlan *,uint64_t,uint32_t,uint32_t,unsigned,bool,bool,bool);

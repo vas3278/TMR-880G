@@ -146,7 +146,66 @@ static void prediction_misses(void){
  }
  puts("PASS per-MMSI confirmed misses, hit, other MMSI, partial/band, far/receding, close/approaching and emergency");
 }
-int main(void){prediction_misses();discovery_batch();directed_test();directed_full_scan();
+static void preventive_monitor(void){
+ static RtAisStore s;RtAisRecord*a=&s.records[0];
+ s.own=(RtFix){.lat_e7=600000000,.lon_e7=250000000,.valid=true,.motion_valid=true,.sog_ckn=0,.ms=1000};
+ a->mmsi=1234567;a->sog_valid=a->cog_valid=true;
+ a->fix=(RtFix){.lat_e7=600500000,.lon_e7=250000000,.valid=true,.motion_valid=true,.sog_ckn=1000,.cog_cdeg=18000,.ms=1000};
+ rt_ais_monitor_refresh(&s,0,1000);assert(rt_ais_monitor_class(a)==RT_MONITOR_DANGER); /* 3 NM, TCPA 18 min */
+ s.own.valid=false;rt_ais_monitor_refresh(&s,0,2000);assert(rt_ais_monitor_class(a)==RT_MONITOR_DANGER);
+ s.own.valid=true;a->fix.cog_cdeg=0;rt_ais_monitor_refresh(&s,0,2000);assert(rt_ais_monitor_class(a)==RT_MONITOR_NORMAL);
+ a->fix.lat_e7=600100000;rt_ais_monitor_refresh(&s,0,2000);assert(rt_ais_monitor_class(a)==RT_MONITOR_NEAR);
+ a->fix.lat_e7=601200000;a->fix.cog_cdeg=18000;rt_ais_monitor_refresh(&s,0,2000);assert(rt_ais_monitor_class(a)==RT_MONITOR_NORMAL); /* TCPA >30 min */
+ a->fix.lat_e7=600500000;rt_ais_monitor_refresh(&s,0,2000);assert(rt_ais_monitor_class(a)==RT_MONITOR_DANGER);
+ rt_ais_monitor_refresh(&s,0,181001);assert(rt_ais_monitor_class(a)==RT_MONITOR_NORMAL);
+ a->emergency=true;assert(rt_ais_monitor_class(a)==RT_MONITOR_EMERGENCY);
+ puts("PASS preventive CPA/TCPA, distance, receding, GPS HOLD, stale and emergency");
+}
+static void preventive_lease(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ rt_time_update(&ts,60000000u);ts.phase_last=ts.raw;ts.phase3=0;ts.hits=8;
+ ts.locked=ts.phase_rate=true;ts.uncertainty_ppm=250;a.smart.phase_epoch=ts.epoch;
+ unsigned current=(unsigned)rt_ais_smart_slot(&a.smart,ts.mono,NULL);
+ r.mode=RT_RX_MODE_SHARED;r.scan_active=r.scan_qualified=true;r.scan_epoch=ts.epoch;
+ a.store.records[0].mmsi=100000001;a.store.records[1].mmsi=100000002;
+ rt_ais_monitor_set(&a.store.records[1],RT_MONITOR_DANGER);
+ rt_ais_smart_reserve(&a.smart,100000001,0,current-10,0,11);
+ rt_ais_smart_reserve(&a.smart,100000002,1,current-10,0,13);
+ RtAisLease lease;
+ for(unsigned g=0;g<2;g++){
+  r.grants=g;assert(rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
+  assert(lease.predicted&&lease.channel==1&&lease.mmsi==100000002u&&lease.slot==current+3u);
+ }
+ r.grants=2;assert(rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
+ assert(lease.continuous&&!lease.predicted&&lease.channel==1); /* novel slots plus the danger when tied */
+ a.store.records[0].emergency=true;
+ assert(rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
+ assert(lease.predicted&&lease.channel==0&&lease.mmsi==100000001u);
+ /* A conflicting stale ordinary reservation cannot hide the danger. */
+ a.store.records[2].mmsi=100000003;a.store.records[1].fix.ms=59000;
+ rt_ais_smart_reserve(&a.smart,100000003,1,current-9,0,12);
+ uint8_t owner[2][RT_AIS_WINDOW_SLOTS];rt_ais_smart_project(&a.smart,current,owner);
+ assert(owner[1][3]==2);
+ rt_ais_smart_reset(&a.smart);assert(rt_ais_monitor_class(&a.store.records[1])==RT_MONITOR_DANGER);
+ puts("PASS danger beyond next voice quantum, two monitoring grants, one reconnaissance, emergency and conflicting owners");
+}
+static void priority_dp_test(void){
+ RtAisPlan p;RtAisRewardEvent ev[39];
+ for(unsigned i=0;i<39;i++)ev[i]=(RtAisRewardEvent){.offset=(uint16_t)i,.a=(4u<<6)|63u};
+ ev[1].b=6u<<6;
+ assert(rt_ais_dp_priority(&p,0,1,1,0,39,ev,39));
+ assert(rt_ais_dp_switch(&p,0,1,1,0,true,true,false)); /* one emergency beats all danger */
+ ev[0].a=6u<<6;ev[1].b=5u<<6;
+ assert(rt_ais_dp_priority(&p,0,1,1,0,39,ev,39));
+ assert(!rt_ais_dp_switch(&p,0,1,1,0,true,true,false)); /* don't drop present emergency */
+ ev[0].a=4u<<6;
+ assert(rt_ais_dp_priority(&p,0,1,1,0,39,ev,39));
+ assert(rt_ais_dp_switch(&p,0,1,1,0,true,true,false)); /* protected exploration beats danger */
+ puts("PASS lexicographic 39-slot emergency, protected exploration and preventive priority");
+}
+int main(void){preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;
