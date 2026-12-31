@@ -1331,9 +1331,8 @@ static void scan_mode2_update(uint32_t now){
    if(checked>start)rt_ais_smart_watch_finish(&ais.smart,ais.schedule.channel,(uint32_t)start,(uint32_t)checked,loop.ms);}
  }else if(ais.fast_queue_drop!=unified_scan_drops){rt_ais_smart_watch_reset(&ais.smart);unified_scan_drops=ais.fast_queue_drop;}
  /* Mark complete timer cells inside actual contiguous delivered samples. */
- if(b<=RT_SCAN_EDGE_US)return;
- uint64_t end=rt_rx_clock_slot(b-RT_SCAN_EDGE_US,0);
- uint64_t first=mode2_scan_first?rt_rx_clock_slot(mode2_scan_start+RT_SCAN_EDGE_US,0)+1u:mode2_scan_next;
+ uint64_t end=rt_rx_scan_capture_end(&unified,b);
+ uint64_t first=mode2_scan_first?rt_rx_scan_capture_first(&unified,mode2_scan_start):mode2_scan_next;
  if(end<=first)return;
  if(end-first>64u){mode2_scan_valid=false;return;}
  rt_rx_unified_scan_slots(&unified,now,ais.schedule.channel,first,(unsigned)(end-first));

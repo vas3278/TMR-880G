@@ -113,6 +113,16 @@ static inline uint32_t rt_rx_scan_error_us(const RtRxUnified*r){
 static inline uint32_t rt_rx_scan_padding(const RtRxUnified*r){
  uint32_t e=rt_rx_scan_error_us(r);return e>RT_RX_SCAN_PAD_CAP_US?RT_RX_SCAN_PAD_CAP_US:e;
 }
+/* AIS-only coverage requires real samples beyond both timer-cell edges,
+ * including accrued clock uncertainty. The start is anchored on the
+ * first delivered cell, the trailing edge follows the growing envelope. */
+static inline uint64_t rt_rx_scan_capture_first(const RtRxUnified*r,uint64_t start){
+ return rt_rx_clock_slot(start+RT_RX_ALIGN_MARGIN_US+rt_rx_scan_padding(r),0)+1u;
+}
+static inline uint64_t rt_rx_scan_capture_end(const RtRxUnified*r,uint64_t end){
+ uint32_t guard=RT_RX_ALIGN_MARGIN_US+rt_rx_scan_padding(r);
+ return rt_rx_clock_slot(end>guard?end-guard:0,0);
+}
 void rt_rx_unified_scan_slots(RtRxUnified*,uint32_t now,unsigned channel,uint64_t first,unsigned count);
 void rt_rx_unified_finish(RtRxUnified*,uint32_t,uint32_t);
 bool rt_rx_unified_done(const RtRxUnified*,uint32_t,bool busy,bool accepted);

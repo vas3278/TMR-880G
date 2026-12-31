@@ -415,38 +415,49 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
  rt_ais_smart_quality(s);
 #ifdef RT_AIS_UNIFIED
  if(coverage&&coverage->mode==RT_RX_MODE_AIS){
-  /* AIS-only uses the same deterministic zone grid. Between designated
-     zones stay on RF, rather than spending the spare time on voice. */
-  /* x->slot stores the end of the presently scheduled timer block in
-     this branch (not a phase-slot index). */
+  /* No voice budget here: one continuous timer minute on A, then B.
+     Advance only on actual full-cell coverage, not a phase/packet event.
+     A priority excursion contributes only its delivered cells to B;
+     on return A continues filling its holes, without resetting the map. */
   s->active=s->locked;
   if(!rt_tmr_ais_busy(a)&&(a->capture||a->schedule.phase==RT_AIS_STOP)){
-   uint32_t elapsed;uint64_t slot=rt_rx_clock_slot(time,&elapsed);
-   uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
-   uint32_t scan_lead=lead+rt_rx_scan_padding(coverage);
-   uint64_t z=(slot+2u)/3u;if(z*3u==slot&&elapsed)z++;
-   while(zone_delta(z,slot,elapsed)<scan_lead)z++;
-   unsigned q=a->schedule.channel,n=0;uint32_t d=zone_delta(z,slot,elapsed);
-   if(d<=scan_lead+12000u)rt_ais_zone_scan(z,&q,&n);
-   unsigned scan_q=q,best=0;
-   uint64_t tail=n?time+d+n*RT_RX_ZONE_US+rt_rx_scan_padding(coverage):0;
-   /* Predict on the AIS phase grid independently; hold the discovery
-      channel when the phase is absent or not sufficiently qualified. */
+   unsigned base=coverage->scan_slots[0]<RT_RX_SCAN_SLOTS?0u:1u;
+   unsigned q=base;
+   /* In this branch seen/slot describe a bounded priority excursion in
+      corrected monotonic microseconds, not a timer-grid appointment. */
+   if(x->seen&&time<x->slot)q=a->schedule.channel;
+   else x->seen=false;
    if(s->locked&&s->time&&rt_time_qualified(s->time)){
-    slot=rt_ais_smart_slot(s,time,&elapsed);z=(slot+2u)/3u;
-    if(z*3u==slot&&elapsed)z++;
-    uint32_t pl=lead+rt_time_error(s->time);
+    uint32_t elapsed;uint64_t slot=rt_ais_smart_slot(s,time,&elapsed);
+    uint64_t z=(slot+2u)/3u;if(z*3u==slot&&elapsed)z++;
+    uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
+    uint32_t error=rt_time_error(s->time),pl=lead+error;
     while(zone_delta(z,slot,elapsed)<pl)z++;
-    if(zone_delta(z,slot,elapsed)<=pl+12000u){
+    uint32_t d=zone_delta(z,slot,elapsed);
+    if(d<=pl+12000u){
      uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)z,ranks);
-     for(unsigned c=0;c<2;c++)if(ranks[c][0]>best&&
-       (!n||c==q||ranks[c][0]==RT_MONITOR_EMERGENCY||z%3u!=2u)){best=ranks[c][0];q=c;}
+     unsigned other=base^1u;
+     uint32_t tail=d+RT_RX_ZONE_US+error+RT_RX_ALIGN_MARGIN_US;
+     /* After the first nominal pass, do not repeatedly leave the same
+        unobserved timer cells for ordinary priority traffic. Emergency
+        appointments remain unconditional; no fabricated coverage. */
+     bool protect=false;
+     if(coverage->scan_clock_ms-coverage->scan_at_ms>=60000u*(base+1u)){
+      uint32_t pad=rt_rx_scan_padding(coverage);
+      uint64_t first=rt_rx_clock_slot(time>pad?time-pad:0,0);
+      uint64_t end=rt_rx_clock_slot(time+tail+lead+pad,0)+1u;
+      for(uint64_t k=first;k<end;k++)if(!rt_rx_scan_known(coverage,base,k)){protect=true;break;}
+     }
+     if(ranks[other][0]>ranks[base][0]&&
+        (!protect||ranks[other][0]==RT_MONITOR_EMERGENCY)){
+      q=other;
+      if(!x->seen||time+tail>x->slot)x->slot=time+tail;
+      x->seen=true;
+     }else if(ranks[base][0]==RT_MONITOR_EMERGENCY&&ranks[other][0]<RT_MONITOR_EMERGENCY){
+      q=base;x->seen=false;
+     }
     }
    }
-   if(x->seen&&time<x->slot&&q!=a->schedule.channel&&best<RT_MONITOR_EMERGENCY)
-    q=a->schedule.channel; /* preserve the compensated trailing edge */
-   if(q!=a->schedule.channel)x->seen=false;
-   if(n&&q==scan_q&&(!x->seen||tail>x->slot)){x->slot=tail;x->seen=true;}
    rt_tmr_ais_mode(a,q?RT_AIS_CH2:RT_AIS_CH1);
   }
   rt_tmr_ais_step(a,io,ms);return;

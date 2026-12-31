@@ -251,26 +251,44 @@ static void zone_model(bool intermittent){
 static bool mode2_tune(void*ctx,uint32_t hz){(void)ctx;assert(hz==161975000u||hz==162025000u);return true;}
 static bool mode2_capture(void*ctx){(void)ctx;return true;}
 static void mode2_pause(void*ctx){(void)ctx;}
-static void zone_mode2_model(void){
+static void zone_mode2_model(unsigned scenario){
+ bool priority=scenario!=0,emergency=scenario==2u;
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;RtAisPlanExec x={0};
- rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
  rt_rx_unified_init(&r,0);assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0));
  RtTmrAisIO io={.tune=mode2_tune,.capture=mode2_capture,.pause=mode2_pause};
- uint64_t next=0;bool live=false;uint32_t epoch=0;
- for(uint32_t ms=0;ms<300000u&&!r.scan_rounds;ms++){
+ uint64_t next=0,start=0;bool live=false,first=true;uint32_t epoch=0;unsigned tunes=0;
+ for(uint32_t ms=0;ms<(priority?190000u:245000u)&&r.scan_rounds<(priority?1u:2u);ms++){
   uint32_t us=ms*1000u;rt_time_update(&ts,us);
-  /* No packets, no phase, and arbitrary phase epoch changes. */
-  ts.epoch=ms/17000u;rt_rx_unified_scan_clock(&r,us,ts.mono,ts.raw,45);
+  if(priority){
+   ts.locked=ts.phase_rate=true;ts.hits=8;ts.phase_last=ts.raw;ts.phase3=0;
+   ts.phase_error_us=0;ts.uncertainty_ppm=45;
+   if(ms==1000u||ms==61000u){
+    a.store.records[0].mmsi=100000001u;
+    rt_ais_monitor_set(&a.store.records[0],RT_MONITOR_DANGER);
+    a.store.records[0].emergency=emergency&&ms==61000u;
+    uint32_t slot=(uint32_t)rt_ais_smart_slot(&a.smart,ts.mono,0);
+    rt_ais_smart_reserve(&a.smart,100000001u,1,slot,0,6u);
+   }
+  }else ts.epoch=ms/17000u; /* no packets, no phase, epoch changes */
+  rt_rx_unified_scan_clock(&r,us,ts.mono,ts.raw,45);
   if(a.capture)a.last_block_ms=ms;
   rt_tmr_ais_smart_step_coverage(&a,&io,&x,ms,us,&r);assert(!a.fault);
+  if(priority&&ms==1150u)assert(a.capture&&a.schedule.channel==1u); /* appointment */
+  if(priority&&ms==1500u)assert(a.capture&&a.schedule.channel==0u); /* back to A */
+  if(priority&&ms==60050u)assert(r.scan_slots[0]<RT_RX_SCAN_SLOTS); /* hole not fabricated */
+  if(priority&&ms==61150u)assert(a.capture&&a.schedule.channel==(emergency?1u:0u)); /* emergency can override repair */
   if(!a.capture){live=false;continue;}
-  if(!live||epoch!=a.schedule.epoch){live=true;epoch=a.schedule.epoch;next=rt_rx_clock_slot(ts.mono+500u,0)+1u;}
-  uint64_t end=rt_rx_clock_slot(ts.mono>500u?ts.mono-500u:0,0);
-  if(end>next){rt_rx_unified_scan_slots(&r,us,a.schedule.channel,next,(unsigned)(end-next));next=end;}
+  if(!live||epoch!=a.schedule.epoch){live=true;epoch=a.schedule.epoch;start=ts.mono;first=true;tunes++;}
+  if(first)next=rt_rx_scan_capture_first(&r,start);
+  uint64_t end=rt_rx_scan_capture_end(&r,ts.mono);
+  if(end>next){rt_rx_unified_scan_slots(&r,us,a.schedule.channel,next,(unsigned)(end-next));next=end;first=false;}
  }
- printf("zone AIS-only no phase: rounds=%u last=%u ms\n",r.scan_rounds,r.scan_last_ms);
- assert(r.scan_rounds==1&&r.scan_last_ms<300000u);
+ printf("AIS-only %s: rounds=%u last=%u ms tunes=%u\n",emergency?"emergency override":priority?"danger and hole repair":"no phase",r.scan_rounds,r.scan_last_ms,tunes);
+ if(emergency)assert(r.scan_rounds==1&&r.scan_last_ms>=180000u&&r.scan_last_ms<182000u&&tunes==6u);
+ else if(priority)assert(r.scan_rounds==1&&r.scan_last_ms>=120000u&&r.scan_last_ms<122000u&&tunes==4u);
+ else assert(r.scan_rounds==2&&r.scan_last_ms>=120000u&&r.scan_last_ms<120300u&&tunes==4u);
 }
 static void zone_budget_test(void){
  RtRxUnified r;rt_rx_unified_init(&r,0);r.enabled=r.seen=r.served=7;
@@ -311,7 +329,7 @@ static void zone_priority_test(void){
  assert(rt_rx_unified_stop_due(&r,us+1,true)); /* main PTT unconditionally preempts */
  puts("PASS zone priority merge: two, three, four zones; no extra if included, bitmap independence and hard PTT cap");
 }
-int main(void){zone_grid_test();zone_budget_test();zone_priority_test();zone_model(false);zone_model(true);zone_mode2_model();preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+int main(void){zone_grid_test();zone_budget_test();zone_priority_test();zone_model(false);zone_model(true);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;
