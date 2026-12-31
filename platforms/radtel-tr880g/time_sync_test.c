@@ -85,7 +85,7 @@ static void adaptive(void){
  s.gps_anchor=true;s.gps_raw=(uint32_t)s.raw-60000000u;s.gps_utc=0;
  uint32_t epoch=s.epoch;int32_t ppm=s.ppm;rt_time_gps(&s,(uint32_t)s.raw,60100u);
  assert(s.epoch==epoch&&s.ppm==ppm&&s.phase_rate);
- rt_time_update(&s,s.counter+91000000u);assert(!rt_time_qualified(&s));
+ rt_time_update(&s,s.counter+900000000u);assert(!rt_time_qualified(&s));
  uint8_t n=s.rate_count;ppm=s.ppm;assert(!rt_time_phase(&s,s.raw-18000u));
  assert(s.rate_count==n&&s.ppm==ppm&&!s.phase_rate&&!rt_time_qualified(&s));
 }
@@ -125,13 +125,82 @@ static void coherent_hold(void){
  assert(rt_time_packet_slot(&s,rt_time_at(&s,raw))==slot+1200u);
  assert(rt_time_qualified(&s)&&s.phase_error_us==500);
  printf("PASS long-window frequency, coherent HOLD recovery, same epoch, phase error %u us\n",s.phase_error_us);
+ /* More than 90 s is not by itself loss of the integer slot index.
+    Restore the trained uncertainty to model the learned oscillator. */
+ s.uncertainty_ppm=s.phase_uncertainty_ppm=19;
+ k+=5625u;raw=stamp(k,0);rt_time_update(&s,(uint32_t)(raw+18000));
+ assert(!rt_time_qualified(&s));
+ assert(rt_time_phase(&s,raw)&&s.epoch==epoch&&rt_time_qualified(&s));
+ printf("PASS 150s coherent HOLD without epoch reset\n");
  /* Ambiguous gap still resets the grid and cannot claim coverage. */
- rt_time_update(&s,s.counter+91000000u);assert(!rt_time_qualified(&s));
+ rt_time_update(&s,s.counter+900000000u);assert(!rt_time_qualified(&s));
  assert(!rt_time_phase(&s,s.raw-18000u)&&s.epoch!=epoch);
+}
+static void gps_blackout(void){
+ RtTimeSync s;rt_time_init(&s,0);
+ const uint64_t step=60218820u;
+ for(unsigned i=0;i<8;i++){
+  uint64_t raw=i*step;rt_time_update(&s,(uint32_t)raw);
+  rt_time_gps(&s,(uint32_t)raw,i*60000u);
+ }
+ assert(s.gps_trained&&s.gps_uncertainty_ppm<=40);
+ int32_t ppm=s.ppm;uint16_t unc=s.uncertainty_ppm;
+ uint64_t fit=s.gps_fit_at,mono=s.mono;
+ /* Outage exceeding old 15 minute expiry; missing GPS does not untrain. */
+ uint64_t t=38*step;rt_time_update(&s,(uint32_t)t);
+ uint32_t utc;assert(!rt_time_utc_ms(&s,&utc));
+ assert(s.ppm==ppm&&s.uncertainty_ppm==unc&&s.mono>mono);
+ rt_time_gps(&s,(uint32_t)t,38*60000u);
+ assert(s.gps_trained&&s.gps_fit_at==fit&&s.ppm==ppm&&s.uncertainty_ppm==unc);
+ t+=step;rt_time_update(&s,(uint32_t)t);
+ rt_time_gps(&s,(uint32_t)t,999u); /* UTC jump, discard window only */
+ assert(s.gps_trained&&s.ppm==ppm&&s.uncertainty_ppm==unc);
+ for(unsigned i=40;i<=46;i++){
+  t=i*step;rt_time_update(&s,(uint32_t)t);rt_time_gps(&s,(uint32_t)t,i*60000u);
+ }
+ assert(s.gps_trained&&s.gps_fit_at>fit&&s.uncertainty_ppm<=40&&s.ppm==ppm);
+ /* Stale 32 bit UTC must not look fresh after the raw counter wraps. */
+ uint64_t later=s.raw+UINT32_MAX;rt_time_update(&s,(uint32_t)later);
+ assert(!rt_time_utc_ms(&s,&utc));
+ printf("PASS GPS blackout, bad UTC, retraining and raw wrap: %+d ppm / %u ppm\n",ppm,unc);
+}
+static void calibrated_sparse_acq(void){
+ RtTimeSync s;rt_time_init(&s,0);
+ for(unsigned i=0;i<8;i++){
+  uint64_t t=i*60218820ull;rt_time_update(&s,(uint32_t)t);rt_time_gps(&s,(uint32_t)t,i*60000u);
+ }
+ assert(s.gps_trained&&s.uncertainty_ppm<=40&&!rt_time_qualified(&s));
+ uint64_t k=17000,raw=0;
+ for(unsigned i=0;i<3;i++){
+  k+=i==1?2437u:2731u;
+  raw=stamp(k,0);rt_time_update(&s,(uint32_t)(raw+18000));
+  bool accepted=rt_time_phase(&s,raw);
+  assert(accepted==(i==2)); 
+ }
+ assert(s.phase_rate&&rt_time_qualified(&s)&&s.hits==3);
+ printf("PASS calibrated sparse acquisition: 3 independent packets over >90s\n");
+}
+static void stale_calibration(void){
+ RtTimeSync s;rt_time_init(&s,0);
+ /* A real oscillator change is not a GPS dropout. A stale but precise
+    prior must not prevent independent recovery with six good packets. */
+ s.gps_trained=s.gps_rate=true;s.gps_ppm=s.ppm=-2800;
+ s.q24=(int32_t)((int64_t)s.ppm*16777216/1000000);
+ s.gps_uncertainty_ppm=s.uncertainty_ppm=35;
+ uint64_t k=10;unsigned good=0;
+ for(unsigned i=0;i<20;i++){
+  k+=53u+(i*79u)%163u;uint64_t raw=stamp(k,0);
+  rt_time_update(&s,(uint32_t)(raw+18000));
+  if(rt_time_phase(&s,raw))good++;
+ }
+ assert(good&&s.phase_rate&&s.rate_count&&s.ppm< -3500);
+ assert(s.uncertainty_ppm>=800); /* conflict cannot claim old precision */
+ printf("PASS stale calibrated prior: independently recover, widen conflicting rate envelope\n");
 }
 int main(void){
  RtTimeSync u;uint32_t utc;rt_time_init(&u,0);rt_time_gps(&u,0,86399500u);rt_time_update(&u,1000000);assert(rt_time_utc_ms(&u,&utc)&&utc==500u);
  assert(rt_time_sample_raw(0,0,0)==21);
  assert(rt_time_sample_raw(0,48000,0)==1000341);
- run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();gps_continuous();coherent_hold();
+ run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();gps_continuous();coherent_hold();gps_blackout();calibrated_sparse_acq();stale_calibration();
 }
+

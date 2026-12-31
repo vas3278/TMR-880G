@@ -5,11 +5,11 @@
 /* Timer is nominal 1 MHz. UTC labels are coarse NMEA, not PPS.
  * Never set monotonic time from a calendar sentence. */
 typedef struct {
- uint64_t raw,mono,phase_last,phase_ref,phase_ref_slot,gps_fit_at;
- uint32_t counter,fraction,gps_raw,gps_utc,utc_raw,utc_ms,epoch;
+ uint64_t raw,mono,phase_last,phase_ref,phase_ref_slot,gps_fit_at,gps_raw,utc_raw;
+ uint32_t counter,fraction,gps_utc,utc_ms,epoch;
  int32_t ppm,q24,phase3,ais_ppm,gps_ppm;
  uint32_t gps_rate_raw[6],gps_rate_utc[6]; /* 5-minute rolling raw/UTC series */
- uint32_t acquire[6]; /* raw-us low words, bounded 90 s span */
+ uint32_t acquire[6]; /* raw-us low words, bounded 90 s / calibrated 600 s span */
  /* Independent raw-time rate fits; signed correction is within +/-30000. */
  int16_t rate_samples[3],residual_us;
  uint16_t rate_bounds[3],ref_error_us;
@@ -30,3 +30,4 @@ bool rt_time_qualified(const RtTimeSync*);
 uint32_t rt_time_error(const RtTimeSync*);
 uint64_t rt_time_sample_raw(uint64_t,uint64_t,int32_t);
 #endif
+

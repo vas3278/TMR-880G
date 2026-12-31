@@ -7,7 +7,8 @@
 #define RATE_WINDOW_US 30000000u
 #define RATE_LONG_WINDOW_US 120000000u
 #define RATE_LONG_MAX_US 210000000u
-#define RATE_MAX_US 90000000u
+#define ACQ_COLD_US 90000000u
+#define ACQ_TRAINED_US 600000000u
 #define PHASE_STAMP_US 500u /* empirical engineering floor, not a PPS bound */
 #define PHASE_TRACK_MAX_US 10000u /* strictly below half a slot (13.333 ms) */
 /* Assumed oscillator drift allowance between independent observations.
@@ -16,6 +17,8 @@
 #define RATE_TRAINING_FLOOR 100u
 #define GPS_RATE_POINTS 6u
 #define GPS_MIN_PAIR_US 120000000u
+#define GPS_LONG_PAIR_US 240000000u
+#define GPS_MAX_PAIR_US 600000000u
 #define GPS_JITTER_FLOOR_US 3000u /* engineering allowance, not a PPS bound */
 _Static_assert(sizeof(RtTimeSync)<=224,"time service RAM");
 static int32_t abs32(int32_t x){return x<0?-x:x;}
@@ -53,17 +56,19 @@ static uint16_t clamp_ppm(uint32_t v){return (uint16_t)(v>30000u?30000u:v);}
 static uint16_t phase_uncertainty(const RtTimeSync*s){return s->phase_uncertainty_ppm?s->phase_uncertainty_ppm:s->uncertainty_ppm;}
 /* A coarse serial estimate only bootstraps the oscillator. A trained
  * independent GPS slope and AIS slope compete by their measured envelopes.
- * If disagreeing, retain AIS and widen rather than invent precision. */
+ * If disagreeing, retain AIS and widen rather than invent precision.
+ * A learned rate belongs to the oscillator, not to the availability of
+ * GPS sentences: no age-based expiry or coarse reinitialization. */
 static void choose_frequency(RtTimeSync*s){
  int32_t target=0;uint32_t unc=30000,old_unc=phase_uncertainty(s);
  if(s->rate_count){target=s->ais_ppm;unc=s->ais_uncertainty_ppm;
-  if(s->gps_trained&&s->raw-s->gps_fit_at<=900000000u){
+  if(s->gps_trained){
    uint32_t diff=(uint32_t)abs32(s->gps_ppm-s->ais_ppm);
    if(diff>(uint32_t)s->ais_uncertainty_ppm+s->gps_uncertainty_ppm){
     uint32_t conflict=diff+s->gps_uncertainty_ppm;if(conflict>unc)unc=conflict;
    }else if(s->gps_uncertainty_ppm<unc){target=s->gps_ppm;unc=s->gps_uncertainty_ppm;}
   }
- }else if(s->gps_rate){target=s->gps_ppm;unc=s->gps_trained&&s->raw-s->gps_fit_at<=900000000u?s->gps_uncertainty_ppm:2000u;}
+ }else if(s->gps_rate){target=s->gps_ppm;unc=s->gps_trained?s->gps_uncertainty_ppm:2000u;}
  uint32_t swing=(uint32_t)abs32(target-s->ppm);
  /* Never shrink past phase uncertainty retroactively after a rate update. */
  if(s->phase_rate&&s->hits){
@@ -112,33 +117,52 @@ static void gps_push(RtTimeSync*s,uint32_t raw,uint32_t utc){
 }
 static void gps_fit(RtTimeSync*s){
  if(s->gps_count<GPS_RATE_POINTS)return;
- int32_t slopes[15];unsigned n=0;uint32_t shortest=UINT32_MAX;
+ /* Prefer long baselines when at least three are available. Shorter
+    pairs still check consistency beyond their own serial timestamp error. */
+ int32_t slopes[15];uint32_t spans[15];unsigned n=0,long_n=0;
  for(unsigned i=0;i<s->gps_count;i++)for(unsigned j=i+1;j<s->gps_count;j++){
   uint32_t dt=s->gps_rate_raw[j]-s->gps_rate_raw[i];
   if(dt<GPS_MIN_PAIR_US)continue;
   uint32_t du=(s->gps_rate_utc[j]+DAY_MS-s->gps_rate_utc[i])%DAY_MS;
   int64_t p=((int64_t)du*1000-dt)*1000000/dt;
-  if(p< -30000||p>30000){s->gps_trained=false;s->gps_uncertainty_ppm=2000;return;}
-  unsigned k=n++;while(k&&slopes[k-1]>p){slopes[k]=slopes[k-1];k--;}slopes[k]=(int32_t)p;
-  if(dt<shortest)shortest=dt;
+  if(p< -30000||p>30000)return; /* bad window, retain the last fit */
+  unsigned k=n++;while(k&&slopes[k-1]>p){slopes[k]=slopes[k-1];spans[k]=spans[k-1];k--;}
+  slopes[k]=(int32_t)p;spans[k]=dt;if(dt>=GPS_LONG_PAIR_US)long_n++;
  }
  if(n<3)return;
- int32_t median=slopes[n/2];uint32_t spread=(uint32_t)abs32(slopes[0]-median);
- uint32_t high=(uint32_t)abs32(slopes[n-1]-median);if(high>spread)spread=high;
- s->gps_ppm=median;s->gps_uncertainty_ppm=clamp_ppm(spread+ppm_bound(2u*GPS_JITTER_FLOOR_US,shortest)+RATE_DRIFT_MARGIN);
+ uint32_t min_span=long_n>=3?GPS_LONG_PAIR_US:GPS_MIN_PAIR_US,shortest=UINT32_MAX;
+ unsigned count=0;int32_t selected[15];
+ for(unsigned i=0;i<n;i++)if(spans[i]>=min_span){
+  selected[count++]=slopes[i];if(spans[i]<shortest)shortest=spans[i];
+ }
+ int32_t median=selected[count/2];
+ uint32_t spread=(uint32_t)abs32(selected[0]-median),high=(uint32_t)abs32(selected[count-1]-median);
+ if(high>spread)spread=high;
+ uint32_t unc=spread+ppm_bound(2u*GPS_JITTER_FLOOR_US,shortest)+RATE_DRIFT_MARGIN;
+ for(unsigned i=0;i<n;i++){
+  uint32_t diff=(uint32_t)abs32(slopes[i]-median);
+  uint32_t noise=ppm_bound(2u*GPS_JITTER_FLOOR_US,spans[i]);
+  if(diff>noise&&diff-noise+RATE_DRIFT_MARGIN>unc)unc=diff-noise+RATE_DRIFT_MARGIN;
+ }
+ s->gps_ppm=median;s->gps_uncertainty_ppm=clamp_ppm(unc);
  s->gps_trained=true;s->gps_fit_at=s->raw;
 }
 void rt_time_gps(RtTimeSync*s,uint32_t raw,uint32_t utc){
  if(utc>=DAY_MS)return;
- s->utc_ms=utc;s->utc_raw=raw;s->utc_valid=true;
- if(!s->gps_anchor){s->gps_raw=raw;s->gps_utc=utc;s->gps_anchor=true;gps_push(s,raw,utc);return;}
- uint32_t dt=raw-s->gps_raw,du=(utc+DAY_MS-s->gps_utc)%DAY_MS;
+ uint32_t age=(uint32_t)s->raw-raw;
+ if(age>10000000u||age>s->raw)return; /* actual 64-bit stamp across timer wrap */
+ uint64_t stamp=s->raw-age;
+ s->utc_ms=utc;s->utc_raw=stamp;s->utc_valid=true;
+ if(!s->gps_anchor){s->gps_raw=stamp;s->gps_utc=utc;s->gps_anchor=true;gps_push(s,raw,utc);return;}
+ if(stamp<s->gps_raw)return;
+ uint64_t dt=stamp-s->gps_raw;uint32_t du=(utc+DAY_MS-s->gps_utc)%DAY_MS;
  if(dt<60000000u)return;
- s->gps_raw=raw;s->gps_utc=utc;
- int64_t p=((int64_t)du*1000-dt)*1000000/dt;
- if(dt>180000000u||du<57000u||du>185000u||p< -30000||p>30000){
-  s->gps_count=0;gps_push(s,raw,utc);s->gps_trained=false;s->gps_uncertainty_ppm=2000;
-  choose_frequency(s);return;
+ s->gps_raw=stamp;s->gps_utc=utc;
+ int64_t p=dt<=GPS_MAX_PAIR_US?((int64_t)du*1000-(int64_t)dt)*1000000/(int64_t)dt:INT64_MAX;
+ if(dt>GPS_MAX_PAIR_US||du<57000u||du>619000u||p< -30000||p>30000){
+  /* Loss of serial observations, UTC jumps and long gaps invalidate only
+     the candidate window; not the oscillator's learned correction. */
+  s->gps_count=0;gps_push(s,raw,utc);return;
  }
  if(!s->gps_trained){
   s->gps_ppm=s->gps_rate?(3*s->gps_ppm+(int32_t)p)/4:(int32_t)p;
@@ -147,9 +171,8 @@ void rt_time_gps(RtTimeSync*s,uint32_t raw,uint32_t utc){
  s->gps_rate=true;gps_push(s,raw,utc);gps_fit(s);choose_frequency(s);
 }
 bool rt_time_utc_ms(const RtTimeSync*s,uint32_t*out){
- uint32_t age=(uint32_t)s->raw-s->utc_raw;
- if(!out||!s->utc_valid||age>10000000u)return false;
- *out=(s->utc_ms+(uint32_t)(scale(s,age)/1000u))%DAY_MS;return true;
+ if(!out||!s->utc_valid||s->raw<s->utc_raw||s->raw-s->utc_raw>10000000u)return false;
+ *out=(s->utc_ms+(uint32_t)(scale(s,s->raw-s->utc_raw)/1000u))%DAY_MS;return true;
 }
 uint64_t rt_time_at(const RtTimeSync*s,uint64_t raw){
  if(raw>=s->raw)return s->mono+scale(s,raw-s->raw);
@@ -176,17 +199,20 @@ uint64_t rt_time_packet_slot(const RtTimeSync*s,uint64_t mono){
 uint32_t rt_time_error(const RtTimeSync*s){
  if(!s->hits||s->raw<s->phase_last)return UINT32_MAX;
  uint64_t age=s->raw-s->phase_last;
- if(age>90000000u)return UINT32_MAX;
- return s->phase_error_us+(uint32_t)(age*phase_uncertainty(s)/1000000u);
+ uint64_t error=s->phase_error_us+age*phase_uncertainty(s)/1000000u;
+ return error>=UINT32_MAX?UINT32_MAX:(uint32_t)error;
 }
 bool rt_time_qualified(const RtTimeSync*s){return s->locked&&s->phase_rate&&rt_time_error(s)<=1500u;}
 /* A sparse AIS stream cannot assume the integer number of elapsed slots
  * while the HICK rate is unknown. Fit all bounded rate hypotheses against
- * six timestamps, independently of instantaneous phase uncertainty. Reject
+ * independent timestamps, bounded by the calibrated rate when available. Reject
  * ambiguous or incoherent fits; a gap never manufactures a lock. */
 static bool acquire_phase(RtTimeSync*s,uint64_t raw){
+ bool trained=(s->gps_trained||s->rate_count==3)&&s->uncertainty_ppm<250u;
+ uint32_t window=trained?ACQ_TRAINED_US:ACQ_COLD_US;
+ if(s->acquire_count&&raw-s->phase_last>window)s->acquire_count=0;
  uint32_t t=(uint32_t)raw;
- while(s->acquire_count&&t-s->acquire[0]>90000000u){
+ while(s->acquire_count&&t-s->acquire[0]>window){
   --s->acquire_count;memmove(s->acquire,s->acquire+1,s->acquire_count*sizeof(uint32_t));
  }
  if(s->acquire_count&&t-s->acquire[s->acquire_count-1]<1000000u){s->phase_last=raw;return false;}
@@ -197,36 +223,57 @@ static bool acquire_phase(RtTimeSync*s,uint64_t raw){
  }
  s->acquire[s->acquire_count++]=t;
  s->hits=s->acquire_count;s->phase_last=raw;
- if(s->acquire_count<6)return false;
+ unsigned count=s->acquire_count;
+ if(count<(trained?3u:6u))return false;
  uint32_t span=t-s->acquire[0];if(span<15000000u)return false;
- /* Candidate range ±3%; at most 204 integer slot counts over 90 s.
-    Endpoints fix the slope, intermediate timestamps disambiguate it. */
+ /* Endpoints fix the slope, intermediate timestamps disambiguate it. */
  uint64_t span3=(uint64_t)span*3;
- unsigned lo=(unsigned)((span3*97+7999999u)/8000000u),hi=(unsigned)(span3*103/8000000u);
+ /* Trained rate plus the endpoint timing error bounds the integer slot
+    hypotheses. A coarse untrained oscillator still uses the full +/-3%. */
+ int32_t low=-30000,high=30000;
+ if(trained){
+  int32_t bound=s->uncertainty_ppm+(int32_t)ppm_bound(2u*PHASE_STAMP_US,span);
+  if(s->ppm-bound>low)low=s->ppm-bound;
+  if(s->ppm+bound<high)high=s->ppm+bound;
+ }
  unsigned matches=0;int32_t ppm=0,err=0;
- for(unsigned k=lo;k<=hi;k++){
-  int32_t p=(int32_t)(((int64_t)k*SLOT3-(int64_t)span3)*1000000/(int64_t)span3);
-  if(s->gps_rate&&abs32(p-s->gps_ppm)>3000)continue;
-  int32_t worst=0;
-  for(unsigned j=1;j<5;j++){
-   int64_t d=(uint32_t)(s->acquire[j]-s->acquire[0]);
-   int32_t e=abs32(wrap((int32_t)((d*3+d*3*p/1000000)%SLOT3)));
-   if(e>worst)worst=e;
-   if(worst>2100)break;
+ for(unsigned pass=0;pass<2;pass++){
+  unsigned lo=(unsigned)((span3*(1000000+low)+80000000000ull-1u)/80000000000ull),
+           hi=(unsigned)(span3*(1000000+high)/80000000000ull);
+  matches=0;
+  for(unsigned k=lo;k<=hi;k++){
+   int32_t p=(int32_t)(((int64_t)k*SLOT3-(int64_t)span3)*1000000/(int64_t)span3);
+   if(!trained&&s->gps_rate&&abs32(p-s->gps_ppm)>3000)continue;
+   int32_t worst=0;
+   for(unsigned j=1;j+1<count;j++){
+    int64_t d=(uint32_t)(s->acquire[j]-s->acquire[0]);
+    int32_t e=abs32(wrap((int32_t)((d*3+d*3*p/1000000)%SLOT3)));
+    if(e>worst)worst=e;
+    if(worst>2100)break;
+   }
+   if(worst>2100)continue;
+   if(++matches>1)return false;
+   ppm=p;err=worst;
   }
-  if(worst>2100)continue;
-  if(++matches>1)return false;
-  ppm=p;err=worst;
+  if(matches==1)break;
+  /* A stale calibrated prior must not prevent recovery indefinitely.
+     Only six observations may retry a wider independent fit; keep the
+     maximum work comparable to the old 90-second cold acquisition. */
+  if(!trained||count!=6||pass)return false;
+  int32_t bound=span<=ACQ_COLD_US?30000:3000;
+  low=span<=ACQ_COLD_US?-30000:s->ppm-bound;
+  high=span<=ACQ_COLD_US?30000:s->ppm+bound;
+  if(low< -30000)low=-30000;
+  if(high>30000)high=30000;
  }
  if(matches!=1)return false;
  s->phase_error_us=(uint16_t)(500+err/3);s->ref_error_us=s->phase_error_us;
  s->residual_valid=false;
- if(s->rate_count)s->ais_ppm=ppm; /* new phase fit, retain prior bounds */
  rate_sample(s,ppm,ppm_bound(2u*s->phase_error_us,span));
  s->phase3=(int32_t)((rt_time_at(s,raw)*3u+SLOT3-6000u)%SLOT3);
  s->phase_last=s->phase_ref=raw;s->phase_ref_slot=rt_time_packet_slot(s,rt_time_at(s,raw));
  s->phase_uncertainty_ppm=s->uncertainty_ppm;
- s->hits=6;s->misses=s->acquire_count=0;s->locked=s->phase_rate=true;s->epoch++;
+ s->hits=(uint8_t)count;s->misses=s->acquire_count=0;s->locked=s->phase_rate=true;s->epoch++;
  return true;
 }
 bool rt_time_phase(RtTimeSync*s,uint64_t raw){
@@ -234,7 +281,7 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
  if(!s->phase_rate)return acquire_phase(s,raw);
  /* The integer slot count becomes ambiguous after a large predicted drift.
     Reacquire from new timestamps, retaining the numerical rate as a seed. */
- if(s->hits&&(raw-s->phase_last>RATE_MAX_US||s->phase_error_us+(raw-s->phase_last)*phase_uncertainty(s)/1000000u+PHASE_STAMP_US>=PHASE_TRACK_MAX_US)){phase_reset(s);return acquire_phase(s,raw);}
+ if(s->hits&&(s->phase_error_us+(raw-s->phase_last)*phase_uncertainty(s)/1000000u+PHASE_STAMP_US>=PHASE_TRACK_MAX_US)){phase_reset(s);return acquire_phase(s,raw);}
  uint64_t mono=rt_time_at(s,raw);
  uint64_t t3=mono*3u;
  int32_t observed=(int32_t)((t3+SLOT3-6000u)%SLOT3);
@@ -289,4 +336,5 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
  if(s->hits>=4&&s->phase_rate&&!s->locked){s->locked=true;s->epoch++;}
  return s->locked;
 }
+
 
