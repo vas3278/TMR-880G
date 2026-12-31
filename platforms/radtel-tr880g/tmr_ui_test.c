@@ -574,8 +574,8 @@ int main(int argc,char **argv){
   cases++;
  }
  v.language=0;v.submenu=TR_STATUS_SCAN;rs.scan_qualified=false;rs.mode=RT_RX_MODE_AIS;transition(&u,&v);
- assert(occurrences("TOTAL HLD")==1&&occurrences("66.6%")==1);
- rs.scan_active=false;rs.scan_slots[0]=rs.scan_slots[1]=0;transition(&u,&v);assert(occurrences("TOTAL ACQ")==1);
+ assert(occurrences("TOTAL CLK")==1&&occurrences("66.6%")==1);
+ rs.scan_active=false;rs.scan_slots[0]=rs.scan_slots[1]=0;transition(&u,&v);assert(occurrences("TOTAL --")==1);
  v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;v.submenu=TR_STATUS_SCAN;
  rs.mode=RT_RX_MODE_TMR;transition(&u,&v);assert(occurrences("TOTAL")==1&&occurrences("--")==7);
  v.menu=v.submenu=0;transition(&u,&v);

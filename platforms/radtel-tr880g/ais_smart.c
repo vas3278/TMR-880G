@@ -6,7 +6,6 @@ _Static_assert(sizeof(RtAisSmart)<=472,"SMART RAM budget");
 static void clear_reservations(RtAisSmart*s){
  if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++){
   memset(s->store->records[i].reservations,0,sizeof s->store->records[i].reservations);
-  s->store->records[i].last_zone=0;
   s->store->records[i].reservation_misses&=0xf000u; /* do not erase navigational risk on phase rebase */
  }
  rt_ais_smart_watch_reset(s);
@@ -310,14 +309,16 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  observe(s,q,p,n,(uint32_t)(raw/1000u));
  bool observed=rt_time_phase(s->time,raw);
  rt_ais_smart_quality(s);
- if(!observed||!s->locked)return;
  unsigned type=bits(p,0,6);uint32_t m=bits(p,8,30);
  if(!m||m>999999999u)return;
- uint32_t slot=(uint32_t)rt_time_packet_slot(s->time,rt_time_at(s->time,raw));
 #ifdef RT_AIS_UNIFIED
  if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->store->records[i].mmsi==m){
-  s->store->records[i].last_zone=(uint16_t)(1u+q*750u+(slot%2250u)/3u);break;
+  s->store->records[i].last_zone=(uint16_t)(1u+q*750u+rt_time_at(s->time,raw)/80000u%750u);break;
  }
+#endif
+ if(!observed||!s->locked)return;
+ uint32_t slot=(uint32_t)rt_time_packet_slot(s->time,rt_time_at(s->time,raw));
+#ifdef RT_AIS_UNIFIED
  rt_ais_smart_watch_packet(s,q,slot,m);
  if(type==20){
   unsigned best=2250u,end=(n-2u)*8u;

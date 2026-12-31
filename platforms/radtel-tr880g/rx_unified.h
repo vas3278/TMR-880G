@@ -21,6 +21,7 @@
 #define RT_RX_SCAN_BYTES ((RT_RX_SCAN_SLOTS+7u)/8u)
 #define RT_RX_STATS_BINS 12u
 #define RT_RX_STATS_BIN_US 5000000u
+#define RT_RX_SCAN_PAD_CAP_US 20000u /* never block discovery on an untrained clock */
 #define RT_RX_ALIGN_MARGIN_US 500u /* cooperative launch allowance */
 
 typedef enum {RT_RX_MODE_SHARED=1,RT_RX_MODE_AIS=2,RT_RX_MODE_TMR=3} RtRxMode;
@@ -35,7 +36,7 @@ typedef struct {
  /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
  uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];
  uint16_t stat_count[RT_RX_STATS_BINS];
- /* Exact unique slot coverage across recurring AIS minute frames. */
+ /* Coverage of local recurring 60-second timer cells, independent of AIS phase. */
  uint64_t scan_total_ms,scan_grid_raw,scan_grid_error_scaled;
  int32_t scan_grid_phase3,scan_grid_ppm;
  uint16_t scan_grid_unc,scan_bias;
@@ -99,6 +100,19 @@ void rt_rx_unified_scan_phase(RtRxUnified*,uint32_t now,uint32_t ms,uint32_t epo
  * old/new grid correspondence can be established. */
 void rt_rx_unified_scan_grid(RtRxUnified*,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified,
  uint64_t raw,int32_t phase3,int32_t ppm,uint16_t uncertainty,uint32_t error);
+/* Timer cells have the nominal AIS slot duration but no AIS phase origin. */
+static inline uint64_t rt_rx_clock_slot(uint64_t mono,uint32_t*elapsed){
+ uint64_t cell=mono/RT_RX_ZONE_US;uint32_t t=(uint32_t)(mono%RT_RX_ZONE_US)*3u;
+ if(elapsed)*elapsed=(t%80000u)/3u;
+ return cell*3u+t/80000u;
+}
+void rt_rx_unified_scan_clock(RtRxUnified*,uint32_t now,uint64_t mono,uint64_t raw,uint16_t uncertainty);
+static inline uint32_t rt_rx_scan_error_us(const RtRxUnified*r){
+ return r?(uint32_t)((r->scan_grid_error_scaled+999999u)/1000000u):0u;
+}
+static inline uint32_t rt_rx_scan_padding(const RtRxUnified*r){
+ uint32_t e=rt_rx_scan_error_us(r);return e>RT_RX_SCAN_PAD_CAP_US?RT_RX_SCAN_PAD_CAP_US:e;
+}
 void rt_rx_unified_scan_slots(RtRxUnified*,uint32_t now,unsigned channel,uint64_t first,unsigned count);
 void rt_rx_unified_finish(RtRxUnified*,uint32_t,uint32_t);
 bool rt_rx_unified_done(const RtRxUnified*,uint32_t,bool busy,bool accepted);

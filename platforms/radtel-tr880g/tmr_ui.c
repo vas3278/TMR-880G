@@ -1078,7 +1078,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(r&&r->mode!=RT_RX_MODE_TMR){
     uint32_t avg,max;rt_rx_unified_scan_stats(r,&avg,&max);
-    if(i==1){copy(m.line1,r->scan_qualified?"TOTAL OK":r->scan_active?"TOTAL HLD":"TOTAL ACQ");}
+    if(i==1){copy(m.line1,r->scan_active?"TOTAL CLK":"TOTAL --");}
     if(i<=3){unsigned p=rt_rx_scan_permille(r,i==1?2u:i-2u);snprintf(m.line2,sizeof m.line2,"%u.%u%%",p/10u,p%10u);}
     else if(i==4&&r->scan_active)status_seconds(m.line2,sizeof m.line2,r->scan_clock_ms-r->scan_at_ms);
     else if(i==5&&r->scan_rounds)status_seconds(m.line2,sizeof m.line2,r->scan_last_ms);
@@ -1111,7 +1111,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    static const char *const labels[]={"LOCK","PPM/UNC","ERR/RES","AGE S","ACQ/HITS","GPS PPM","GPS US"};
    copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(ts){
-    if(i==1)copy(m.line2,rt_time_qualified(ts)?"OK":ts->locked?"HOLD":"ACQ");
+    if(i==1)copy(m.line2,rt_time_qualified(ts)?"OK":ts->locked?"HOLD":ts->acq_reason==RT_ACQ_SPAN?"ACQ SPAN":ts->acq_reason==RT_ACQ_FIT?"ACQ FIT":ts->acq_reason==RT_ACQ_AMBIG?"ACQ AMB":"ACQ");
     else if(i==2){char x[12],y[12];status_signed(x,sizeof x,ts->ppm);status_count(y,sizeof y,ts->uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
     else if(i==3){char x[12]="--",y[12]="--";uint32_t e=rt_time_error(ts);if(ts->phase_rate&&e!=UINT32_MAX)status_count(x,sizeof x,e);if(ts->residual_valid)status_signed(y,sizeof y,ts->residual_us);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
     else if(i==4&&ts->hits&&ts->raw>=ts->phase_last)status_count(m.line2,sizeof m.line2,(ts->raw-ts->phase_last)/1000000u);
@@ -1150,6 +1150,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
  }
  Ui m={0};m.kind=7;m.bg=BG;m.fg=WHITE;
  if(page==TR_STATUS_DISPATCH){if(v->menu_value)copy(m.line1,lang(v,"M:ALL","M:ВСЕ"));else snprintf(m.line1,sizeof m.line1,"M:%lus",(unsigned long)(duration/1000000u));}
+ else if(page==TR_STATUS_SCAN&&r&&r->mode!=RT_RX_MODE_TMR){unsigned pad=(rt_rx_scan_padding(r)+999u)/1000u;snprintf(m.line1,sizeof m.line1,"PAD %u%sms",pad,rt_rx_scan_error_us(r)>RT_RX_SCAN_PAD_CAP_US?"+":"");}
  else copy(m.line1,"UP/DN");
  copy(m.line2,lang(v,"BACK","НАЗАД"));
  int e=submit(24,(lcdq_rect){0,RT_UI_MENU_FOOT_Y,RT_UI_W,44},&m);

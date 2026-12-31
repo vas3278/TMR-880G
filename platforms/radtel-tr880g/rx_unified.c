@@ -6,7 +6,7 @@ static void stats_clear_bins(RtRxUnified*r){
  memset(r->scan_count,0,sizeof r->scan_count);
 }
 static void scan_clear(RtRxUnified*r){
- memset(r->scan_map,0,sizeof r->scan_map);r->scan_slots[0]=r->scan_slots[1]=0;r->scan_seen=0;r->scan_bias=0;
+ memset(r->scan_map,0,sizeof r->scan_map);r->scan_slots[0]=r->scan_slots[1]=0;r->scan_seen=0;r->scan_bias=0;r->scan_grid_valid=false;r->scan_grid_error_scaled=0;
 }
 static void stats_reset(RtRxUnified*r,uint32_t now){
  stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=r->scan_grid_valid=false;
@@ -121,6 +121,21 @@ void rt_rx_unified_scan_grid(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t epo
   r->scan_grid_valid=true;r->scan_grid_raw=raw;r->scan_grid_phase3=phase3;r->scan_grid_ppm=ppm;
   r->scan_grid_unc=uncertainty;r->scan_grid_error_scaled=(uint64_t)error*1000000u;
  }
+}
+void rt_rx_unified_scan_clock(RtRxUnified*r,uint32_t now,uint64_t mono,uint64_t raw,uint16_t uncertainty){
+ /* Monotonic time is the permanent grid. Accumulate rate uncertainty
+    from the beginning of each coverage round, without per-tick rounding.
+    Only the planned RF padding is bounded; display the larger estimate. */
+ if(r->mode==RT_RX_MODE_TMR)return;
+ rt_rx_unified_scan_phase(r,now,(uint32_t)(mono/1000u),0,true);
+ if(r->scan_grid_valid){
+  uint64_t dt=raw>=r->scan_grid_raw?raw-r->scan_grid_raw:UINT64_MAX;
+  uint64_t rate=uncertainty>r->scan_grid_unc?uncertainty:r->scan_grid_unc;
+  const uint64_t cap=200000000000ull;
+  if(dt>60000000000ull||(rate&&dt>(cap-r->scan_grid_error_scaled)/rate))r->scan_grid_error_scaled=cap;
+  else r->scan_grid_error_scaled+=dt*rate;
+ }else{r->scan_grid_valid=true;r->scan_grid_error_scaled=0;}
+ r->scan_grid_raw=raw;r->scan_grid_unc=uncertainty;
 }
 void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64_t first,unsigned count){
  if(channel>1||!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive))return;

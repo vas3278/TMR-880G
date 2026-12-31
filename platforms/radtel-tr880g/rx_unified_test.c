@@ -257,5 +257,19 @@ static void grid_rebase(void){
  assert(r.scan_slots[0]==0&&r.scan_slots[1]==0&&r.scan_qualified);
  puts("coverage preserved on unique grid rebase; intersection on ambiguity; clear only if no proof");
 }
-int main(void){grid_rebase();measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+static void clock_padding(void){
+ RtRxUnified r;rt_rx_unified_init(&r,0);assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0));
+ rt_rx_unified_scan_clock(&r,0,0,0,45);
+ rt_rx_unified_scan_clock(&r,60000000u,60000000u,60000000u,45);
+ assert(rt_rx_scan_error_us(&r)==2700u&&rt_rx_scan_padding(&r)==2700u);
+ rt_rx_unified_scan_clock(&r,300000000u,300000000u,300000000u,45);
+ assert(rt_rx_scan_error_us(&r)==13500u);
+ rt_rx_unified_scan_clock(&r,600000000u,600000000u,600000000u,45);
+ assert(rt_rx_scan_error_us(&r)==27000u&&rt_rx_scan_padding(&r)==20000u);
+ rt_rx_unified_scan_slots(&r,600000000u,0,0,2250);
+ rt_rx_unified_scan_slots(&r,600000000u,1,0,2250);
+ assert(r.scan_rounds==1&&!rt_rx_scan_padding(&r));
+ puts("PASS independent timer: accumulated frequency uncertainty, bounded padding, reset after full round");
+}
+int main(void){clock_padding();grid_rebase();measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
 

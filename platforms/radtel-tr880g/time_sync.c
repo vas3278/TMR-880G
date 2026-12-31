@@ -40,7 +40,7 @@ uint32_t rt_time_update(RtTimeSync*s,uint32_t counter){
  return (uint32_t)s->mono;
 }
 static void phase_reset(RtTimeSync*s){
- s->locked=s->phase_rate=false;s->hits=s->misses=s->acquire_count=0;
+ s->locked=s->phase_rate=false;s->hits=s->misses=s->acquire_count=0;s->acq_reason=RT_ACQ_WAIT;
  s->residual_valid=false;s->phase_uncertainty_ppm=0;
  s->epoch++; /* rate models belong to the oscillator, not the slot epoch */
 }
@@ -224,8 +224,8 @@ static bool acquire_phase(RtTimeSync*s,uint64_t raw){
  s->acquire[s->acquire_count++]=t;
  s->hits=s->acquire_count;s->phase_last=raw;
  unsigned count=s->acquire_count;
- if(count<(trained?3u:6u))return false;
- uint32_t span=t-s->acquire[0];if(span<15000000u)return false;
+ if(count<(trained?3u:6u)){s->acq_reason=RT_ACQ_WAIT;return false;}
+ uint32_t span=t-s->acquire[0];if(span<15000000u){s->acq_reason=RT_ACQ_SPAN;return false;}
  /* Endpoints fix the slope, intermediate timestamps disambiguate it. */
  uint64_t span3=(uint64_t)span*3;
  /* Trained rate plus the endpoint timing error bounds the integer slot
@@ -252,22 +252,22 @@ static bool acquire_phase(RtTimeSync*s,uint64_t raw){
     if(worst>2100)break;
    }
    if(worst>2100)continue;
-   if(++matches>1)return false;
+   if(++matches>1){s->acq_reason=RT_ACQ_AMBIG;return false;}
    ppm=p;err=worst;
   }
   if(matches==1)break;
   /* A stale calibrated prior must not prevent recovery indefinitely.
      Only six observations may retry a wider independent fit; keep the
      maximum work comparable to the old 90-second cold acquisition. */
-  if(!trained||count!=6||pass)return false;
+  if(!trained||count!=6||pass){s->acq_reason=RT_ACQ_FIT;return false;}
   int32_t bound=span<=ACQ_COLD_US?30000:3000;
   low=span<=ACQ_COLD_US?-30000:s->ppm-bound;
   high=span<=ACQ_COLD_US?30000:s->ppm+bound;
   if(low< -30000)low=-30000;
   if(high>30000)high=30000;
  }
- if(matches!=1)return false;
- s->phase_error_us=(uint16_t)(500+err/3);s->ref_error_us=s->phase_error_us;
+ if(matches!=1){s->acq_reason=RT_ACQ_FIT;return false;}
+ s->acq_reason=RT_ACQ_OK;s->phase_error_us=(uint16_t)(500+err/3);s->ref_error_us=s->phase_error_us;
  s->residual_valid=false;
  rate_sample(s,ppm,ppm_bound(2u*s->phase_error_us,span));
  s->phase3=(int32_t)((rt_time_at(s,raw)*3u+SLOT3-6000u)%SLOT3);

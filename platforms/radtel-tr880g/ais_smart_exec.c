@@ -188,6 +188,7 @@ static bool zone_make(RtAisLease*out,unsigned q,uint64_t z,unsigned n,unsigned r
 }
 bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32_t priority,
  uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned preferred,const RtRxUnified*r,RtAisLease*out){
+ (void)ms; /* discovery deliberately has no packet-period fallback */
  if(!out||preferred>1u||restore>=RT_RX_ZONE_NORMAL_CAP_US)return false;
  *out=(RtAisLease){0};
  if(normal>RT_RX_ZONE_NORMAL_CAP_US-restore)normal=RT_RX_ZONE_NORMAL_CAP_US-restore;
@@ -195,33 +196,40 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  RtAisSmart*s=&a->smart;uint64_t time=rt_ais_smart_clock(s,us);rt_ais_smart_quality(s);
  bool fixed=a->settings.rx_mode!=TR_AIS_RX_SMART;
  if(fixed)preferred=a->settings.rx_mode;
- if(!s->locked||fixed){
-  /* Frequency-unqualified: useful continuous timed exploration, no
-     pretend slot coverage. Soft prediction uses its existing measured period. */
-  if(!fixed&&soft_lease(s,s->time?(uint32_t)(s->time->raw/1000u):ms,lead,voice_slot,normal,restore,out)){
-   out->continuous=true;s->active=true;return true;
-  }
+ if(fixed){
   unsigned n=normal>=lead+2u*RT_RX_ZONE_US?2u:normal>=lead+RT_RX_ZONE_US?1u:0u;
   if(!n)return false;
   *out=(RtAisLease){.normal_us=lead+n*RT_RX_ZONE_US,.hard_us=lead+n*RT_RX_ZONE_US,
    .channel=(uint8_t)preferred,.continuous=true,.zones=(uint8_t)n};
   s->active=false;return true;
  }
- s->active=true;
- uint32_t elapsed;uint64_t slot=rt_ais_smart_slot(s,time,&elapsed);
+ /* Discovery rests on monotonic calibrated time, never on an AIS epoch.
+    Predictions below use a separate phase grid and only when qualified. */
+ s->active=s->locked;
+ uint32_t elapsed;uint64_t slot=rt_rx_clock_slot(time,&elapsed);
  uint64_t first=(slot+2u)/3u;
+ if(first*3u==slot&&elapsed)first++;
+ uint32_t pad=rt_rx_scan_padding(r),scan_lead=lead+pad;
+ while(zone_delta(first,slot,elapsed)<scan_lead)first++;
+ const uint32_t base_guard=RT_RX_ALIGN_MARGIN_US+5000u+pad;
+ RtAisLease base={0};unsigned bn=0,bq=0;uint32_t bd=0,be=0;
+ for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
+  uint32_t d=zone_delta(first+i,slot,elapsed);
+  if(d>scan_lead+voice_slot)break;
+  unsigned q,n;if(!rt_ais_zone_scan(first+i,&q,&n))continue;
+  while(n&&!zone_make(&base,q,first+i,n,0,d,base_guard,normal))n--;
+  if(n){bn=n;bq=q;bd=d;be=d+n*RT_RX_ZONE_US;break;}
+ }
+ if(!s->locked||!s->time||!rt_time_qualified(s->time)){
+  if(bn){*out=base;return true;}return false;
+ }
+ /* Phase appointments keep their own origin; compare candidate time
+    intervals (not slot indices) with the independent discovery block. */
+ slot=rt_ais_smart_slot(s,time,&elapsed);first=(slot+2u)/3u;
  if(first*3u==slot&&elapsed)first++;
  while(zone_delta(first,slot,elapsed)<lead)first++;
  uint32_t guard=rt_time_error(s->time)+RT_RX_ALIGN_MARGIN_US+5000u;
- if(guard>8000u)return false;
- RtAisLease base={0};unsigned bidx=0,bn=0,bq=0;
- for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
-  uint32_t d=zone_delta(first+i,slot,elapsed);
-  if(d>lead+voice_slot)break; /* do another voice visit rather than wait */
-  unsigned q,n;if(!rt_ais_zone_scan(first+i,&q,&n))continue;
-  while(n&&!zone_make(&base,q,first+i,n,0,d,guard,normal))n--;
-  if(n){bidx=i;bn=n;bq=q;break;}
- }
+ if(guard>8000u){if(bn){*out=base;return true;}return false;}
  uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)first,ranks);
  RtAisLease best={0};unsigned best_score=0;
  bool protect=r&&r->grants%3u==2u;
@@ -232,20 +240,29 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
   for(unsigned n=1;n<=4u&&i+n<=RT_AIS_ZONE_LOOK;n++){
    unsigned x=ranks[q][i+n-1u];if(x>rank)rank=x;if(x)hits++;
    if(!rank)continue;
-   /* Do not enlarge an ordinary window unless a genuinely important
-      appointment needs the added zone(s). At most two exploration zones. */
    unsigned extra=n>2u?n-2u:0u;if(extra>hits)continue;
-   bool overlap=bn&&q==bq&&i<=bidx&&i+n>=bidx+bn;
-   if(overlap&&n>bn){
+   uint32_t e=d+n*RT_RX_ZONE_US;
+   bool adjacent=bn&&q==bq&&d<=be&&e>=bd;
+   if(adjacent&&n>bn){
     bool all_important=true;
-    for(unsigned j=i;j<i+n;j++)if((j<bidx||j>=bidx+bn)&&!ranks[q][j])all_important=false;
+    for(unsigned j=0;j<n;j++){
+     uint32_t a0=d+j*RT_RX_ZONE_US,a1=a0+RT_RX_ZONE_US;
+     if((a1<=bd||a0>=be)&&!ranks[q][i+j])all_important=false;
+    }
     if(!all_important)continue;
    }
-   if(protect&&bn&&!overlap&&rank<RT_MONITOR_EMERGENCY)continue;
+   if(protect&&bn&&!adjacent&&rank<RT_MONITOR_EMERGENCY)continue;
    RtAisLease candidate;
    uint32_t cap=priority>normal?priority:normal;
    if(!zone_make(&candidate,q,first+i,n,rank,d,guard,cap))continue;
-   unsigned score=rank*1000u+hits*100u+(overlap?40u:0u)+n*5u+(q==preferred);
+   if(adjacent){
+    uint32_t begin=d<bd?d:bd,end=e>be?e:be;
+    uint32_t tail=candidate.hard_us>base.hard_us?candidate.hard_us:base.hard_us;
+    if(end-begin>4u*RT_RX_ZONE_US||tail>cap)continue;
+    candidate.normal_us=candidate.hard_us=tail;
+    candidate.zones=(uint8_t)((end-begin+RT_RX_ZONE_US-1u)/RT_RX_ZONE_US);
+   }
+   unsigned score=rank*1000u+hits*100u+(adjacent?40u:0u)+n*5u+(q==preferred);
    if(score>best_score){best_score=score;best=candidate;}
   }
  }
@@ -400,36 +417,37 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
  if(coverage&&coverage->mode==RT_RX_MODE_AIS){
   /* AIS-only uses the same deterministic zone grid. Between designated
      zones stay on RF, rather than spending the spare time on voice. */
-  *x=(RtAisPlanExec){0};
-  if(!s->locked){
-   s->active=false;a->config.dwell_ms=1000u+((a->schedule.epoch%7u)*80u)/3u;
-   if(!rt_tmr_ais_busy(a))rt_tmr_ais_mode(a,RT_AIS_ALTERNATE);
-  }else if(!rt_tmr_ais_busy(a)&&(a->capture||a->schedule.phase==RT_AIS_STOP)){
-   uint32_t elapsed;uint64_t slot=rt_ais_smart_slot(s,time,&elapsed);
-   uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+rt_time_error(s->time)+3000u;
+  /* x->slot stores the end of the presently scheduled timer block in
+     this branch (not a phase-slot index). */
+  s->active=s->locked;
+  if(!rt_tmr_ais_busy(a)&&(a->capture||a->schedule.phase==RT_AIS_STOP)){
+   uint32_t elapsed;uint64_t slot=rt_rx_clock_slot(time,&elapsed);
+   uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
+   uint32_t scan_lead=lead+rt_rx_scan_padding(coverage);
    uint64_t z=(slot+2u)/3u;if(z*3u==slot&&elapsed)z++;
-   while(zone_delta(z,slot,elapsed)<lead)z++;
-   unsigned q=a->schedule.channel,n=0;
-   /* Do not retune early into an unrelated later block; select the
-      designated zone only within one short cooperative lead margin. */
-   for(unsigned i=0;i<4;i++){
-    uint32_t d=zone_delta(z+i,slot,elapsed);if(d>lead+12000u)break;
-    if(rt_ais_zone_scan(z+i,&q,&n))break;
-   }
-   /* No upcoming boundary: keep draining ADC/DMA instead of repeatedly
-      traversing the target database in the middle of a zone. */
-   uint8_t ranks[2][RT_AIS_ZONE_LOOK];
-   if(zone_delta(z,slot,elapsed)<=lead+12000u){
-    rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)z,ranks);
-   unsigned best=0;
-   for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
-    uint32_t d=zone_delta(z+i,slot,elapsed);if(d>lead+12000u)break;
-    for(unsigned c=0;c<2;c++)if(ranks[c][i]>best){
-     if(!n||c==q||ranks[c][i]==RT_MONITOR_EMERGENCY||(z+i)%3u!=2u){best=ranks[c][i];q=c;}
+   while(zone_delta(z,slot,elapsed)<scan_lead)z++;
+   unsigned q=a->schedule.channel,n=0;uint32_t d=zone_delta(z,slot,elapsed);
+   if(d<=scan_lead+12000u)rt_ais_zone_scan(z,&q,&n);
+   unsigned scan_q=q,best=0;
+   uint64_t tail=n?time+d+n*RT_RX_ZONE_US+rt_rx_scan_padding(coverage):0;
+   /* Predict on the AIS phase grid independently; hold the discovery
+      channel when the phase is absent or not sufficiently qualified. */
+   if(s->locked&&s->time&&rt_time_qualified(s->time)){
+    slot=rt_ais_smart_slot(s,time,&elapsed);z=(slot+2u)/3u;
+    if(z*3u==slot&&elapsed)z++;
+    uint32_t pl=lead+rt_time_error(s->time);
+    while(zone_delta(z,slot,elapsed)<pl)z++;
+    if(zone_delta(z,slot,elapsed)<=pl+12000u){
+     uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)z,ranks);
+     for(unsigned c=0;c<2;c++)if(ranks[c][0]>best&&
+       (!n||c==q||ranks[c][0]==RT_MONITOR_EMERGENCY||z%3u!=2u)){best=ranks[c][0];q=c;}
     }
    }
-   }
-   rt_tmr_ais_mode(a,q?RT_AIS_CH2:RT_AIS_CH1);s->active=true;
+   if(x->seen&&time<x->slot&&q!=a->schedule.channel&&best<RT_MONITOR_EMERGENCY)
+    q=a->schedule.channel; /* preserve the compensated trailing edge */
+   if(q!=a->schedule.channel)x->seen=false;
+   if(n&&q==scan_q&&(!x->seen||tail>x->slot)){x->slot=tail;x->seen=true;}
+   rt_tmr_ais_mode(a,q?RT_AIS_CH2:RT_AIS_CH1);
   }
   rt_tmr_ais_step(a,io,ms);return;
  }

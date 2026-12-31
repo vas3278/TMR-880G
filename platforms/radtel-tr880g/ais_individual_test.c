@@ -222,25 +222,54 @@ static void zone_grid_test(void){
  }
  puts("PASS four deterministic passes cover all 750 zones on both bands exactly once");
 }
-static void zone_model(void){
+static void zone_model(bool intermittent){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
  rt_rx_unified_init(&r,0);
  uint32_t us=0;unsigned steps=0,grants=0;
  for(;steps<30000u&&!r.scan_rounds;steps++){
-  rt_time_update(&ts,us);ts.hits=8;ts.locked=ts.phase_rate=true;ts.phase_last=ts.raw;ts.uncertainty_ppm=10;
-  rt_rx_unified_scan_phase(&r,us,us/1000u,ts.epoch,true);
+  rt_time_update(&ts,us);
+  /* No qualified phase at all in the first test; phase reset/slew in the
+     second must not alter either the discovery path or coverage. */
+  ts.locked=ts.phase_rate=intermittent&&(us/17000000u%3u==1u);ts.hits=ts.locked?8:0;
+  ts.phase_last=ts.raw;ts.uncertainty_ppm=45;ts.epoch=us/17000000u;
+  ts.phase3=intermittent?(int32_t)(ts.epoch*19271u%80000u):0;
+  rt_rx_unified_scan_clock(&r,us,ts.mono,ts.raw,45);
   RtAisLease lease;
   if(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,21000u,26300u,8000u,grants&1u,&r,&lease)){
    assert(lease.continuous&&!lease.slot_in_us&&!lease.priority&&lease.zones<=2u&&lease.hard_us<=214000u);
-   uint64_t first=rt_time_slot(&ts,ts.mono+20000u,0)+1u,end=rt_time_slot(&ts,ts.mono+lease.normal_us-4000u,0);
+   uint64_t first=rt_rx_clock_slot(ts.mono+20500u,0)+1u,end=rt_rx_clock_slot(ts.mono+lease.normal_us-4500u,0);
    if(end>first)rt_rx_unified_scan_slots(&r,us,lease.channel,first,(unsigned)(end-first));
    ++grants;r.grants++;
    us+=lease.normal_us+8000u+3u*26300u;
   }else us+=26300u;
  }
  printf("zone model: %u grants %u steps A=%u B=%u rounds=%u last=%u ms\n",grants,steps,r.scan_slots[0],r.scan_slots[1],r.scan_rounds,r.scan_last_ms);
+ assert(r.scan_rounds==1&&r.scan_last_ms<300000u);
+}
+static bool mode2_tune(void*ctx,uint32_t hz){(void)ctx;assert(hz==161975000u||hz==162025000u);return true;}
+static bool mode2_capture(void*ctx){(void)ctx;return true;}
+static void mode2_pause(void*ctx){(void)ctx;}
+static void zone_mode2_model(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;RtAisPlanExec x={0};
+ rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ rt_rx_unified_init(&r,0);assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0));
+ RtTmrAisIO io={.tune=mode2_tune,.capture=mode2_capture,.pause=mode2_pause};
+ uint64_t next=0;bool live=false;uint32_t epoch=0;
+ for(uint32_t ms=0;ms<300000u&&!r.scan_rounds;ms++){
+  uint32_t us=ms*1000u;rt_time_update(&ts,us);
+  /* No packets, no phase, and arbitrary phase epoch changes. */
+  ts.epoch=ms/17000u;rt_rx_unified_scan_clock(&r,us,ts.mono,ts.raw,45);
+  if(a.capture)a.last_block_ms=ms;
+  rt_tmr_ais_smart_step_coverage(&a,&io,&x,ms,us,&r);assert(!a.fault);
+  if(!a.capture){live=false;continue;}
+  if(!live||epoch!=a.schedule.epoch){live=true;epoch=a.schedule.epoch;next=rt_rx_clock_slot(ts.mono+500u,0)+1u;}
+  uint64_t end=rt_rx_clock_slot(ts.mono>500u?ts.mono-500u:0,0);
+  if(end>next){rt_rx_unified_scan_slots(&r,us,a.schedule.channel,next,(unsigned)(end-next));next=end;}
+ }
+ printf("zone AIS-only no phase: rounds=%u last=%u ms\n",r.scan_rounds,r.scan_last_ms);
  assert(r.scan_rounds==1&&r.scan_last_ms<300000u);
 }
 static void zone_budget_test(void){
@@ -282,7 +311,7 @@ static void zone_priority_test(void){
  assert(rt_rx_unified_stop_due(&r,us+1,true)); /* main PTT unconditionally preempts */
  puts("PASS zone priority merge: two, three, four zones; no extra if included, bitmap independence and hard PTT cap");
 }
-int main(void){zone_grid_test();zone_budget_test();zone_priority_test();zone_model();preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+int main(void){zone_grid_test();zone_budget_test();zone_priority_test();zone_model(false);zone_model(true);zone_mode2_model();preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

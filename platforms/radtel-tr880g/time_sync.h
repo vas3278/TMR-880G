@@ -4,6 +4,7 @@
 #include <stdbool.h>
 /* Timer is nominal 1 MHz. UTC labels are coarse NMEA, not PPS.
  * Never set monotonic time from a calendar sentence. */
+typedef enum {RT_ACQ_WAIT,RT_ACQ_SPAN,RT_ACQ_FIT,RT_ACQ_AMBIG,RT_ACQ_OK} RtAcqReason;
 typedef struct {
  uint64_t raw,mono,phase_last,phase_ref,phase_ref_slot,gps_fit_at,gps_raw,utc_raw;
  uint32_t counter,fraction,gps_utc,utc_ms,epoch;
@@ -14,7 +15,7 @@ typedef struct {
  int16_t rate_samples[3],residual_us;
  uint16_t rate_bounds[3],ref_error_us;
  uint16_t uncertainty_ppm,phase_error_us,phase_uncertainty_ppm,ais_uncertainty_ppm,gps_uncertainty_ppm;
- uint8_t hits,misses,acquire_count,rate_count,rate_next,gps_count;
+ uint8_t hits,misses,acquire_count,rate_count,rate_next,gps_count,acq_reason;
  bool gps_anchor,gps_rate,utc_valid,phase_rate,locked,residual_valid,gps_trained;
 } RtTimeSync;
 void rt_time_init(RtTimeSync*,uint32_t);

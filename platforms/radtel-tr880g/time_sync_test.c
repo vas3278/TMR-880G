@@ -54,6 +54,14 @@ static void ambiguous(void){
  /* Equal 4-second gaps alone cannot distinguish all possible integer
     slot counts over the initial +/-3% clock uncertainty. */
  for(unsigned i=1;i<20;i++){uint32_t t=i*4000000u+2000;rt_time_update(&s,t+10000);rt_time_phase(&s,t);assert(!rt_time_qualified(&s));}
+ assert(s.acq_reason==RT_ACQ_AMBIG);
+}
+static void acquisition_reason(void){
+ RtTimeSync s;rt_time_init(&s,0);
+ for(unsigned i=1;i<=6;i++){uint32_t t=i*1200000u;rt_time_update(&s,t+10000u);assert(!rt_time_phase(&s,t));}
+ assert(s.acquire_count==6&&s.acq_reason==RT_ACQ_SPAN);
+ rt_time_rebase(&s,s.counter,true);assert(s.acq_reason==RT_ACQ_WAIT);
+ puts("PASS acquisition diagnostics: six stamps without adequate baseline remain ACQ SPAN");
 }
 static uint64_t stamp(uint64_t slot,int32_t jitter){
  return (uint64_t)((int64_t)(slot*80000u/3u+2000u)*1003647/1000000+jitter);
@@ -201,6 +209,6 @@ int main(void){
  RtTimeSync u;uint32_t utc;rt_time_init(&u,0);rt_time_gps(&u,0,86399500u);rt_time_update(&u,1000000);assert(rt_time_utc_ms(&u,&utc)&&utc==500u);
  assert(rt_time_sample_raw(0,0,0)==21);
  assert(rt_time_sample_raw(0,48000,0)==1000341);
- run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();adaptive();gps_continuous();coherent_hold();gps_blackout();calibrated_sparse_acq();stale_calibration();
+ run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();acquisition_reason();adaptive();gps_continuous();coherent_hold();gps_blackout();calibrated_sparse_acq();stale_calibration();
 }
 
