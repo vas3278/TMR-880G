@@ -78,6 +78,38 @@ static bool soft_lease(RtAisSmart*s,uint32_t raw_ms,uint32_t lead,uint32_t voice
  out->soft=true;return true;
 }
 #ifdef RT_AIS_UNIFIED
+static bool scan_ready(const RtRxUnified*r,const RtAisSmart*s){
+ return r&&r->scan_active&&r->scan_qualified&&r->scan_epoch==s->phase_epoch&&
+  (r->mode==RT_RX_MODE_AIS||r->mode==RT_RX_MODE_SHARED);
+}
+/* Score reachable contiguous blocks by NEW complete slots, then earlier
+   finish and channel coverage. Never stretch the grant or credit a plan. */
+static bool scan_lease(RtAisLease*out,const RtRxUnified*r,uint64_t current,uint32_t elapsed,
+ unsigned first,uint32_t budget,uint32_t restore,unsigned preferred){
+ uint32_t cap=budget<RT_RX_MAX_AIS_US-restore?budget:RT_RX_MAX_AIS_US-restore;
+ unsigned best=0,bq=preferred,bk=0;uint32_t bend=0,bdelta=0;
+ for(unsigned k=first;k<RT_AIS_WINDOW_SLOTS;k++){
+  uint32_t delta=(k*80000u+2u)/3u-elapsed;
+  if(delta+LEASE_TAIL_US>cap)break;
+  for(unsigned q=0;q<2;q++){
+   unsigned gain=0;
+   for(unsigned len=1;len<=5;len++){
+    uint32_t end=delta+LEASE_TAIL_US+((len-1u)*80000u+2u)/3u;
+    if(end>cap)break;
+    gain+=!rt_rx_scan_known(r,q,current+k+len-1u);
+    if(!gain)continue;
+    if(gain>best||(gain==best&&(end<bend||(end==bend&&
+      (r->scan_slots[q]<r->scan_slots[bq]||
+       (r->scan_slots[q]==r->scan_slots[bq]&&q==preferred&&bq!=preferred)))))){
+     best=gain;bq=q;bk=k;bend=end;bdelta=delta;
+    }
+   }
+  }
+ }
+ if(!best||!lease_make(out,bq,bend,current+bk,bdelta,false,budget,restore))return false;
+ out->continuous=true; /* do not leave on an early CRC before the full slot */
+ return true;
+}
 static unsigned window_reward(RtTmrAis*a,unsigned owner,uint32_t ms,uint32_t ahead){
  if(!owner)return 0;
  if(owner==RT_AIS_HINT)return 150;
@@ -95,7 +127,7 @@ static unsigned reservation_reward(RtTmrAis*a,unsigned c,const RtAisReservation*
  return reward;
 }
 #endif
-bool rt_ais_smart_lease_with_restore(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t budget,uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned explore,unsigned preferred,RtAisLease*out){
+bool rt_ais_smart_lease_coverage(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t budget,uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned explore,unsigned preferred,const RtRxUnified*coverage,RtAisLease*out){
  if(out)out->cooldown=false;
  if(!out||restore>=RT_RX_MAX_AIS_US||preferred>1||budget<RT_RX_MIN_AIS_US||lead>RT_RX_MAX_AIS_US-LEASE_TAIL_US||a->settings.rx_mode>TR_AIS_RX_SMART)return false;
  RtAisSmart*s=&a->smart;uint64_t time=rt_ais_smart_clock(s,us);rt_ais_smart_quality(s);
@@ -106,7 +138,12 @@ bool rt_ais_smart_lease_with_restore(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t
  uint32_t raw_ms=s->time?(uint32_t)(s->time->raw/1000u):ms;
  unsigned q=preferred;if(fixed)q=a->settings.rx_mode;
  if(!fixed&&explore)q=(explore&(1u<<preferred))?preferred:preferred^1u;
- if(fixed||explore)return discovery(out,q,s,time,lead,budget,restore);
+ #ifdef RT_AIS_UNIFIED
+ bool directed=s->locked&&!fixed&&scan_ready(coverage,s);
+#else
+ (void)coverage;bool directed=false;
+#endif
+ if(fixed||(explore&&!directed))return discovery(out,q,s,time,lead,budget,restore);
  if(!s->locked){
   if(soft_lease(s,raw_ms,lead,voice_slot,budget,restore,out)){s->active=true;return true;}
   if(rt_ais_smart_cool(s,preferred,raw_ms)){s->active=true;out->cooldown=true;return false;}
@@ -127,6 +164,26 @@ bool rt_ais_smart_lease_with_restore(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t
   unsigned value=a0>a1?a0:a1;
   if(value<100)continue;
   appointment=d;selected=a0==a1?preferred:a0>a1?0u:1u;best=k;break;
+ }
+ if(directed){
+  bool emergency=false;
+  if(best&&appointment<lead+voice_slot){
+   unsigned id=owner[selected][best];
+   emergency=id&&id!=RT_AIS_HINT&&a->store.records[id-1u].emergency;
+  }
+  /* Two out of three grants prefer unvisited slots; the third can take
+     a valuable nearby appointment. An emergency is never deliberately
+     displaced. If no new slot fits, keep voice running and reconsider. */
+  if(!emergency&&(!best||appointment>=lead+voice_slot||coverage->grants%3u!=2u)){
+   if(scan_lease(out,coverage,current,elapsed,first,budget,restore,preferred))return true;
+  }
+  if(best&&appointment<lead+voice_slot)
+   return lease_make(out,selected,appointment+LEASE_TAIL_US,current+best,appointment,true,budget,restore);
+  if(scan_lease(out,coverage,current,elapsed,first,budget,restore,preferred))return true;
+  /* A once-per-second channel refresh still protects weak phase training
+     and known traffic even if the remaining holes are temporarily out of reach. */
+  if(explore)return discovery(out,q,s,time,lead,budget,restore);
+  return false;
  }
  if(best&&appointment<lead+voice_slot){
   return lease_make(out,selected,appointment+LEASE_TAIL_US,current+best,appointment,true,budget,restore);
@@ -181,6 +238,9 @@ bool rt_ais_smart_lease_with_restore(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t
  return lease_make(out,q,(uint32_t)best+LEASE_TAIL_US,best_slot,(uint32_t)best,true,budget,restore);
 #endif
 }
+bool rt_ais_smart_lease_with_restore(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t budget,uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned explore,unsigned preferred,RtAisLease*out){
+ return rt_ais_smart_lease_coverage(a,ms,us,budget,lead,voice_slot,restore,explore,preferred,NULL,out);
+}
 bool rt_ais_smart_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t budget,uint32_t lead,uint32_t voice_slot,unsigned explore,unsigned preferred,RtAisLease*out){
  return rt_ais_smart_lease_with_restore(a,ms,us,budget,lead,voice_slot,RT_RX_RESTORE_US,explore,preferred,out);
 }
@@ -188,14 +248,18 @@ static void fallback(RtTmrAis*a,RtAisPlanExec*x){
  a->smart.active=false;*x=(RtAisPlanExec){0};
  if(!rt_tmr_ais_busy(a))rt_tmr_ais_mode(a,RT_AIS_ALTERNATE);
 }
-void rt_tmr_ais_smart_step(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec*x,uint32_t ms,uint32_t us){
+void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec*x,uint32_t ms,uint32_t us,const RtRxUnified*coverage){
  RtAisSmart*s=&a->smart;uint64_t time=rt_ais_smart_clock(s,us);
+#ifndef RT_AIS_UNIFIED
+ (void)coverage;
+#endif
  if(a->settings.rx_mode!=TR_AIS_RX_SMART){
   s->active=false;*x=(RtAisPlanExec){0};rt_tmr_ais_step(a,io,ms);return;
  }
  rt_ais_smart_quality(s);
  if(s->rf_slow&&time>=s->retry_us){s->rf_slow=false;s->ready_mask=0;s->worst_ready_us=0;}
  if(!s->locked||s->ready_mask!=3u||s->rf_slow||time<s->lock_us||time-s->lock_us<60000000u){
+  if(coverage&&coverage->mode==RT_RX_MODE_AIS)a->config.dwell_ms=1000u+((a->schedule.epoch%7u)*80u)/3u;
   fallback(a,x);rt_tmr_ais_step(a,io,ms);return;
  }
  if(a->config.mode==RT_AIS_ALTERNATE){
@@ -216,8 +280,13 @@ void rt_tmr_ais_smart_step(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec*x,uint32
 #ifdef RT_AIS_UNIFIED
   RtAisRewardEvent rewards[RT_AIS_WINDOW_SLOTS];unsigned n=0;
   uint8_t owner[2][RT_AIS_WINDOW_SLOTS];rt_ais_smart_project(s,(uint32_t)slot,owner);
-  for(unsigned k=0;k<RT_AIS_WINDOW_SLOTS;k++)for(unsigned q=0;q<2;q++)
-   if(owner[q][k])event(rewards,&n,k,q,window_reward(a,owner[q][k],ms,k*80u/3u));
+  bool directed=scan_ready(coverage,s);
+  for(unsigned k=0;k<RT_AIS_WINDOW_SLOTS;k++)for(unsigned q=0;q<2;q++){
+   unsigned id=owner[q][k],value=window_reward(a,id,ms,k*80u/3u);
+   if(directed&&!rt_rx_scan_known(coverage,q,slot+k))value+=3000u;
+   if(directed&&id&&id!=RT_AIS_HINT&&a->store.records[id-1u].emergency)value+=16000u;
+   if(value)event(rewards,&n,k,q,value);
+  }
 #else
   RtAisRewardEvent rewards[RT_AIS_SMART_PER_CH*2u+1u];unsigned n=0;
   for(unsigned q=0;q<2;q++)for(unsigned i=0;i<RT_AIS_SMART_PER_CH;i++){
@@ -241,3 +310,5 @@ void rt_tmr_ais_smart_step(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec*x,uint32
  RtAisPlanAction action=rt_tmr_ais_plan_step(a,io,x,p,&e,ms);
  if(action==RT_AIS_PLAN_BLOCKED){s->rf_slow=true;s->retry_us=time+60000000u;fallback(a,x);}else s->active=true;
 }
+
+void rt_tmr_ais_smart_step(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec*x,uint32_t ms,uint32_t us){rt_tmr_ais_smart_step_coverage(a,io,x,ms,us,NULL);}

@@ -74,6 +74,9 @@ static bool unified_fault,status_deferred_save;
 static RtAisLease unified_lease;
 static uint32_t unified_capture_at,unified_frames_at,unified_voice_at;
 static bool unified_voice_timing,unified_ready_marked,unified_scan_phase_valid;
+static uint64_t mode2_scan_start,mode2_scan_next;
+static uint32_t mode2_scan_head;
+static bool mode2_scan_valid,mode2_scan_first;
 static uint32_t unified_scan_epoch,unified_scan_error,unified_scan_gaps,unified_scan_lost,unified_scan_overflow;
 static uint32_t ais_rf_ready_at,ais_settle_at;
 static bool ais_settle_pending;
@@ -715,10 +718,12 @@ static bool ais_capture(void *ctx){(void)ctx;bool ok=ais_adc&&!bsp_panel_ais_sta
  if(ok){uint32_t t=update_time();rt_ais_smart_capture(&ais.smart,ais.schedule.channel,t);
  #ifdef RT_AIS_UNIFIED
  rt_status_mark(&status,t,ais.schedule.channel?RT_STATUS_B:RT_STATUS_A);
- if(unified.ais){
+ if(unified.ais||unified.mode==RT_RX_MODE_AIS){
   unified_capture_at=t;unified_scan_phase_valid=rt_time_qualified(&timesync);
   unified_scan_epoch=timesync.epoch;unified_scan_error=rt_time_error(&timesync);
   unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;
+  if(unified.mode==RT_RX_MODE_AIS){mode2_scan_valid=unified_scan_phase_valid;mode2_scan_first=true;
+   mode2_scan_start=rt_time_sample_raw(ais.smart.capture_us,0,0);mode2_scan_head=0;}
  }
  gTriple.ais_last_b=ais.schedule.channel!=0;
 #if TR_FEATURE_TELEMETRY
@@ -731,6 +736,7 @@ static bool ais_capture(void *ctx){(void)ctx;bool ok=ais_adc&&!bsp_panel_ais_sta
 }
 static void ais_pause(void *ctx){(void)ctx;if(ais_adc)bsp_panel_ais_pause();
 #ifdef RT_AIS_UNIFIED
+ mode2_scan_valid=false;
  status_mark(update_time(),RT_STATUS_SWITCH);
 #if TR_FEATURE_TELEMETRY
  if(ais_window.active)rt_log_finish(&ais_window,&ais,&runtime.rx.wd,update_time(),
@@ -1180,6 +1186,7 @@ static void ais_pump(void *ctx){
  if(ais.protected&&u-ais_pump_at<100u)return;
  ais_pump_at=u;tr_loop_clock(&loop,u);ais.now=loop.ms;
  #ifdef RT_AIS_UNIFIED
+ if(mode2_scan_valid&&!rt_time_qualified(&timesync))mode2_scan_valid=false;
  if(rt_rx_unified_stop_due(&unified,u,ptt_ok&&bsp_panel_ptt())){
   ais.cancel=true;return;
  }
@@ -1273,6 +1280,35 @@ static void ais_settings_resume(void){
  ais.range.down_to=RT_AIS_RANGE_AUTO;
  ais_front_ready=false;ais_ui_priority=true;ui.ais_drawn=false;
 }
+#ifdef RT_AIS_UNIFIED
+/* Mode 2: incremental proof of delivered, contiguous samples. Never infer
+   coverage from dwell time or from a planned switch. Reanchor after loss. */
+static void scan_mode2_update(uint32_t now){
+ if(unified.mode!=RT_RX_MODE_AIS){mode2_scan_valid=false;return;}
+ bool phase=rt_time_qualified(&timesync);
+ rt_rx_unified_scan_phase(&unified,now,(uint32_t)(timesync.mono/1000u),timesync.epoch,phase);
+ if(!phase||!ais.capture||!ais.smart.capture_valid||!ais.head||ais.head!=ais.samples||
+    ais.incomplete||ais.fault||ais.pressure){mode2_scan_valid=false;return;}
+ uint64_t raw=rt_time_sample_raw(ais.smart.capture_us,ais.head-1u,0);
+ if(raw>timesync.raw)raw=timesync.raw;
+ if(!mode2_scan_valid||unified_scan_epoch!=timesync.epoch||ais.head<mode2_scan_head||
+    ais.gaps!=unified_scan_gaps||ais.lost_samples!=unified_scan_lost||ais.overflow!=unified_scan_overflow){
+  mode2_scan_valid=true;mode2_scan_first=true;mode2_scan_start=raw;mode2_scan_head=ais.head;
+  unified_scan_epoch=timesync.epoch;unified_scan_error=rt_time_error(&timesync);
+  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;
+  return;
+ }
+ mode2_scan_head=ais.head;
+ uint32_t e=rt_time_error(&timesync);if(e<unified_scan_error)e=unified_scan_error;
+ uint64_t b=rt_time_at(&timesync,raw);if(b<=e)return;
+ uint64_t end=rt_time_slot(&timesync,b-e,0);
+ uint64_t first=mode2_scan_first?rt_time_slot(&timesync,rt_time_at(&timesync,mode2_scan_start)+e,0)+1u:mode2_scan_next;
+ if(end<=first)return;
+ if(end-first>64u){mode2_scan_valid=false;return;}
+ rt_rx_unified_scan_slots(&unified,now,ais.schedule.channel,first,(unsigned)(end-first));
+ mode2_scan_next=end;mode2_scan_first=false;
+}
+#endif
 static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
  (void)start;
  if(ais_deferred_key!=KNONE){click=ais_deferred_key;ais_deferred_key=KNONE;}
@@ -1386,6 +1422,9 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
   ais_settings_pause();ais_save_pause=true;nv_force=true;return 0;
  }
  #endif
+ #ifdef RT_AIS_UNIFIED
+ scan_mode2_update(update_time());
+ #endif
  ais_pump(0);
  if(!ais_ui_priority&&!ais.fault&&!ais.incomplete){
   uint32_t t=update_time();decode_start=(uint32_t)timesync.raw;decode_timed_out=false;progress(3);
@@ -1399,6 +1438,9 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
    if(!ais.capture){ais.fault=true;ais.fault_code=6;}}
  }
  tr_loop_clock(&loop,update_time());
+ #ifdef RT_AIS_UNIFIED
+ scan_mode2_update(update_time());
+ #endif
  /* Finish initial blank + chart before starting the continuous receiver.
     If the LCD itself has failed, keep RF functionality independent. */
  if(!ais_front_ready){unsigned pending=0;if(lcd)bsp_panel_metrics(0,0,&pending);
@@ -1408,8 +1450,10 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
   #ifdef RT_AIS_UNIFIED
   if(ais.schedule.phase==RT_AIS_SETTLE&&(int32_t)(t-ais_rf_ready_at)>=0)timing_ais_ready(t);
   if(ais.schedule.phase!=RT_AIS_SETTLE||(int32_t)(t-ais_rf_ready_at)>=0)
-  #endif
+  rt_tmr_ais_smart_step_coverage(&ais,&ais_io,&ais_plan,loop.ms,t,&unified);
+  #else
   rt_tmr_ais_smart_step(&ais,&ais_io,&ais_plan,loop.ms,t);
+  #endif
  }
  if(!ais.fault&&loop.ms-ais_recovery_at>=60000u)ais_recovery_count=0;
  if(ais.fault&&ais_adc&&!radio.fault&&ais.fault_code>=4&&ais.fault_code<=6&&ais_recovery_count<3){
@@ -1623,8 +1667,8 @@ static bool unified_offer(uint32_t now,uint8_t raw){
     excludes any intentional wait for the next AIS slot. */
  uint32_t lead=rt_rx_unified_lead(&unified,gTriple.settle_ms);
  if(rt_time_qualified(&timesync))lead+=rt_time_error(&timesync)+RT_RX_ALIGN_MARGIN_US;
- if(!rt_ais_smart_lease_with_restore(&ais,loop.ms,now,budget,lead,per,back,rt_rx_unified_explore(&unified,now),
-                        rt_rx_unified_oldest(&unified,now),&lease)){if(lease.cooldown)rt_rx_count(&unified.cool_decisions);return true;}
+ if(!rt_ais_smart_lease_coverage(&ais,loop.ms,now,budget,lead,per,back,rt_rx_unified_explore(&unified,now),
+                        rt_rx_unified_oldest(&unified,now),&unified,&lease)){if(lease.cooldown)rt_rx_count(&unified.cool_decisions);return true;}
  uint32_t after=update_time();tr_loop_clock(&loop,after);
  uint32_t work=after-now;
  /* Keep the absolute planned slot/finish, never move it later with CPU work. */

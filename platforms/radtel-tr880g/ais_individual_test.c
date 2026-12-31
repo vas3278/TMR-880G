@@ -57,7 +57,26 @@ static void discovery_batch(void){
  assert(rt_ais_smart_lease_with_restore(&a,1000,1000000,60000,18000,26000,13000,3,0,&lease));
  assert(!lease.continuous&&lease.normal_us==60000u&&lease.hard_us==60000u);
 }
-int main(void){discovery_batch();
+static void directed_test(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+ TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+ rt_time_update(&ts,60000000u);ts.phase_last=ts.raw;ts.phase3=0;ts.hits=8;
+ ts.locked=ts.phase_rate=true;ts.uncertainty_ppm=250;
+ a.smart.phase_epoch=ts.epoch;
+ unsigned current=(unsigned)rt_ais_smart_slot(&a.smart,ts.mono,NULL);
+ r.mode=RT_RX_MODE_SHARED;r.scan_active=r.scan_qualified=true;r.scan_epoch=ts.epoch;
+ memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=2250;r.scan_slots[1]=2248;
+ for(unsigned i=3;i<=4;i++){unsigned k=(current+i)%2250u;r.scan_map[1][k>>3]&=(uint8_t)~(1u<<(k&7u));}
+ RtAisLease lease;
+ assert(rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
+ assert(lease.channel==1&&lease.continuous&&lease.slot<=current+3u&&lease.normal_us<=lease.hard_us);
+ assert(r.scan_slots[1]==2248&&!rt_rx_scan_known(&r,1,current+3u));
+ memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[1]=2250;
+ assert(!rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
+ puts("PASS directed exploration prefers remaining holes, never credits a plan");
+}
+int main(void){discovery_batch();directed_test();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

@@ -192,6 +192,20 @@ static void full_scan(void){
  assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,t)&&!r.scan_active);
  puts("PASS exact 4500 unique slots, minute wrap, phase loss/rebase, exclusive pause and config reset");
 }
+static void ais_only_scan(void){
+ RtRxUnified r;rt_rx_unified_init(&r,0);rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0);
+ r.exclusive=true;rt_rx_unified_scan_phase(&r,0,0,1,true);
+ rt_rx_unified_scan_slots(&r,1,0,0,2250);
+ rt_rx_unified_scan_slots(&r,1,1,2249,2250-1);
+ assert(rt_rx_scan_known(&r,1,4499)&&!rt_rx_scan_known(&r,1,2248));
+ assert(rt_rx_scan_permille(&r,0)==1000&&rt_rx_scan_permille(&r,1)==999&&rt_rx_scan_permille(&r,2)==999);
+ rt_rx_unified_scan_phase(&r,2,1000,1,false);
+ rt_rx_unified_scan_slots(&r,2,1,2248,1);assert(!r.scan_rounds);
+ rt_rx_unified_scan_phase(&r,3,2000,1,true);
+ rt_rx_unified_scan_slots(&r,3,1,2248,1);
+ assert(r.scan_rounds==1&&r.scan_last_ms==2000&&!rt_rx_scan_permille(&r,2));
+ puts("PASS AIS-only full scan, exact percentage, no credit during phase loss");
+}
 static void measured_switch(void){
  RtRxUnified r;rt_rx_unified_init(&r,0);
  assert(rt_rx_unified_voice_cost(&r,10,5)==15000u);
@@ -210,4 +224,4 @@ static void measured_switch(void){
  r.voice_visit_us=35000u;assert(rt_rx_unified_voice_cost(&r,10,5)==35000u);
  puts("PASS measured warm/cold/ready/return costs, no fixed RF padding");
 }
-int main(void){measured_switch();full_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+int main(void){measured_switch();full_scan();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}

@@ -52,6 +52,19 @@ static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg
  *avg=r->scan_rounds?(uint32_t)((r->scan_total_ms+r->scan_rounds/2u)/r->scan_rounds):0;
  *max=r->scan_max_ms;return count;
 }
+/* Read-only coverage priority; never create a bit based on a plan. */
+static inline bool rt_rx_scan_known(const RtRxUnified*r,unsigned channel,uint64_t slot){
+ unsigned k=(unsigned)(slot%RT_RX_SCAN_SLOTS);
+ return channel<2&&(r->scan_map[channel][k>>3]&(1u<<(k&7u)))!=0;
+}
+static inline unsigned rt_rx_scan_permille(const RtRxUnified*r,unsigned channel){
+ if(channel<2)return 1000u*(unsigned)r->scan_slots[channel]/RT_RX_SCAN_SLOTS;
+ unsigned n=2u*RT_RX_SCAN_SLOTS,v=r->scan_slots[0]+r->scan_slots[1];
+ if(r->mode==RT_RX_MODE_SHARED)for(unsigned i=0;i<3;i++)if(r->enabled&(1u<<i)){
+  n++;if(r->scan_seen&(1u<<i))v++;
+ }
+ return 1000u*v/n;
+}
 static inline void rt_rx_count(uint32_t*p){if(*p!=UINT32_MAX)++*p;}
 /* Only measured appointments; an unobserved slot is not a failed prediction. */
 static inline void rt_rx_prediction(RtRxUnified*r,bool hit,bool observed){

@@ -42,9 +42,9 @@ static void stats_sample(RtRxUnified*r,uint32_t age){
  }
 }
 static void scan_complete(RtRxUnified*r,uint32_t now){
- if(!r->scan_active||!r->scan_qualified||r->exclusive||r->mode!=RT_RX_MODE_SHARED||
+ if(!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive)||
     r->scan_slots[0]!=RT_RX_SCAN_SLOTS||r->scan_slots[1]!=RT_RX_SCAN_SLOTS||
-    (r->scan_seen&r->enabled)!=r->enabled)return;
+    (r->mode==RT_RX_MODE_SHARED&&(r->scan_seen&r->enabled)!=r->enabled))return;
  stats_roll(r,now);uint32_t ms=r->scan_clock_ms-r->scan_at_ms;
  r->scan_last_ms=ms;if(ms>r->scan_max_ms)r->scan_max_ms=ms;
  if(r->scan_rounds!=UINT32_MAX){r->scan_total_ms+=ms;++r->scan_rounds;}
@@ -52,7 +52,8 @@ static void scan_complete(RtRxUnified*r,uint32_t now){
  scan_clear(r);r->scan_at_ms=r->scan_clock_ms;
 }
 void rt_rx_unified_scan_phase(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified){
- if(r->mode!=RT_RX_MODE_SHARED)return;
+ if(r->mode==RT_RX_MODE_TMR)return;
+ if(r->mode==RT_RX_MODE_AIS)stats_roll(r,now);
  r->scan_clock_ms=ms;
  if(r->scan_active&&r->scan_epoch!=epoch){scan_clear(r);r->scan_active=false;}
  r->scan_qualified=qualified;
@@ -60,7 +61,7 @@ void rt_rx_unified_scan_phase(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t ep
  scan_complete(r,now);
 }
 void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64_t first,unsigned count){
- if(channel>1||!r->scan_active||!r->scan_qualified||r->exclusive||r->mode!=RT_RX_MODE_SHARED)return;
+ if(channel>1||!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive))return;
  unsigned slot=(unsigned)(first%RT_RX_SCAN_SLOTS);
  /* A real RF lease is at most 180 ms; bound work even on invalid input. */
  if(count>RT_RX_SCAN_SLOTS)count=RT_RX_SCAN_SLOTS;
