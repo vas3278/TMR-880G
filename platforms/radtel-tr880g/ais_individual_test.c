@@ -189,6 +189,11 @@ static void preventive_lease(void){
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];rt_ais_smart_project(&a.smart,current,owner);
  assert(owner[1][3]==2);
  rt_ais_smart_reset(&a.smart);assert(rt_ais_monitor_class(&a.store.records[1])==RT_MONITOR_DANGER);
+ a.store.records[0].emergency=false;
+ rt_ais_smart_reserve(&a.smart,100000001,0,current-10,0,12);
+ r.grants=2;
+ assert(rt_ais_smart_lease_coverage(&a,60000,60000000,70000,14000,60000,RT_RX_RESTORE_US,0,0,&r,&lease));
+ assert(lease.continuous&&!lease.predicted&&lease.normal_us<=70000u); /* unfit appointment cannot block useful discovery */
  puts("PASS danger beyond next voice quantum, two monitoring grants, one reconnaissance, emergency and conflicting owners");
 }
 static void priority_dp_test(void){

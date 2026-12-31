@@ -203,7 +203,7 @@ bool rt_ais_smart_lease_coverage(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t bud
    appointment=d;selected=q0;best=k;best_value=value;best_class=cls;
   }
  }
- bool imminent=best&&(appointment<lead+voice_slot||best_class>=RT_MONITOR_NEAR);
+ bool imminent=best&&appointment+LEASE_TAIL_US<=cap&&(appointment<lead+voice_slot||best_class>=RT_MONITOR_NEAR);
  if(directed){
   bool emergency=imminent&&best_class==RT_MONITOR_EMERGENCY;
   /* Known danger/near: two grants of three favour monitoring; ordinary
