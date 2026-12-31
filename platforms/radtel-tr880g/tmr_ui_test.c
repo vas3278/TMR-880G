@@ -529,7 +529,7 @@ int main(int argc,char **argv){
  v.channel_list=v.channel_delete=false;v.menu=v.submenu=0;transition(&u,&v);
  v.diagnostic=false;transition(&u,&v);
 #ifdef RT_AIS_UNIFIED
- static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.stat_sum_ms={300},.stat_max_ms={184},.stat_count={2},.deadline_misses=2,.scan_total_ms=900000,.scan_max_ms=600000,.scan_rounds=2,.scan_last_ms=600000,.scan_count={2},.scan_slots={1000,2000},.scan_qualified=true,.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
+ static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.stat_sum_ms={300},.stat_max_ms={184},.stat_count={2},.deadline_misses=2,.scan_total_ms=900000,.scan_max_ms=600000,.scan_rounds=2,.scan_last_ms=600000,.scan_count={2},.scan_slots={1000,2000},.scan_qualified=true,.scan_active=true,.scan_at_ms=2000,.scan_clock_ms=125000,.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
  rt_status_mark(&info,0,RT_STATUS_RX);rt_status_mark(&info,420000,RT_STATUS_TX);
  rt_status_mark(&info,450000,RT_STATUS_A);rt_status_mark(&info,700000,RT_STATUS_B);
  rt_status_mark(&info,940000,RT_STATUS_SWITCH);rt_status_mark(&info,1000000,RT_STATUS_IDLE);
@@ -550,9 +550,9 @@ int main(int argc,char **argv){
  rs.voice_visit_us=23000;rs.ready_us=21000;
  u.status=&info;u.rx_shared=&rs;u.ais_store=&ais_sample;u.now=1000;u.battery_valid=true;u.battery_dv=76;u.time_qualified=true;
  v.menu=TR_MENU_STATUS;v.menu_edit=false;v.engineering=0;v.menu_value=0;
- u.timing_valid=true;u.gps_cap_max_us=35;u.gps_parse_max_us=210;u.gps_fifo_peak=15;u.gps_uart_errors=17;u.gps_stage_overruns=3;u.settle_max_us=10250;u.switch_max_us=5000;
- for(unsigned l=0;l<2;l++)for(unsigned pg=1;pg<=9;pg++){
-  rs.mode=l&&pg==7?RT_RX_MODE_AIS:RT_RX_MODE_SHARED;
+ u.timing_valid=true;u.stack_guard_ok=true;u.gps_cap_max_us=35;u.gps_parse_max_us=210;u.gps_fifo_peak=15;u.gps_uart_errors=17;u.gps_stage_overruns=3;u.settle_max_us=10250;u.switch_max_us=5000;
+ for(unsigned l=0;l<2;l++)for(unsigned pg=1;pg<=TR_STATUS_PAGES;pg++){
+  rs.mode=l&&pg==TR_STATUS_SCAN?RT_RX_MODE_AIS:RT_RX_MODE_SHARED;
   if(pg==1&&l){v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;}
   v.language=l;v.submenu=pg;transition(&u,&v);
   assert(u.scene==16);
@@ -563,18 +563,21 @@ int main(int argc,char **argv){
    unsigned n=0;for(const unsigned char *p=(const unsigned char*)t->text;*p;p++)if((*p&0xc0)!=0x80)n++;
    assert(t->x==4u? n<=9u : n<=10u&&t->x+n*11u==221u);
   }
-  if(pg==1)assert(occurrences("42%")==1&&occurrences("150/184")==1);
-  if(pg==2)assert(occurrences("94%/100")==1&&occurrences("59/41")==1);
-  if(pg==3)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1);
-  if(pg==4)assert(occurrences("7.6 V")==2&&occurrences("01:23:45")==1);
-  if(pg==9)assert(occurrences("6/6")==1&&occurrences("-125/250")==1&&occurrences("750/-35")==1&&occurrences("6/0")==1&&occurrences("-126/80")==1&&occurrences("LOCK")==1);
-  if(pg==5)assert(occurrences("75%")==1&&occurrences("CRC OK")==1);
-  if(pg==6)assert(occurrences("35 us")==1&&occurrences("210 us")==1&&occurrences("15/24")==1&&occurrences("GPS U/B")==1&&occurrences("14/3")==1&&occurrences("10250 us")==1&&occurrences("184/2")==1);
-  if(pg==8)assert(occurrences("4.0/5.0")==1&&occurrences("18.0/18.0")==1&&occurrences("21.0/21.0")==1&&occurrences("6.0/6.0")==1);
-  if(pg==7)assert(occurrences("450 s")==1&&occurrences("600 s")==2&&occurrences("44.4%")==1&&occurrences("88.8%")==1&&occurrences("66.6%")==1&&occurrences("LAST 100%")==1&&occurrences("SCAN/MIN")==1);
+  if(pg==TR_STATUS_DISPATCH)assert(occurrences("42/3")==1&&occurrences("25/24")==1&&occurrences("6/0")==1&&occurrences("150/184")==1);
+  if(pg==TR_STATUS_SCAN)assert(occurrences("44.4%")==1&&occurrences("88.8%")==1&&occurrences("66.6%")==1&&occurrences("123 s")==1&&occurrences("600 s")==1&&occurrences("450/600")==1&&occurrences("LAST 100%")==1);
+  if(pg==TR_STATUS_AIS)assert(occurrences("94/6")==1&&occurrences("59/41")==1&&occurrences("IMPORTANT")==1);
+  if(pg==TR_STATUS_GPS)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1&&occurrences("15/24")==1&&occurrences("14/3")==1);
+  if(pg==TR_STATUS_TIME)assert(occurrences("-125/250")==1&&occurrences("750/-35")==1&&occurrences("0/6")==1&&occurrences("-126/80")==1&&occurrences("LOCK")==1&&occurrences("35/210")==1);
+  if(pg==TR_STATUS_RF)assert(occurrences("4.0/5.0")==1&&occurrences("18.0/18.0")==1&&occurrences("21.0/21.0")==1&&occurrences("6.0/6.0")==1&&occurrences("10.3")==1);
+  if(pg==TR_STATUS_SYSTEM)assert(occurrences("7.6 V")==2&&occurrences("01:23:45")==1&&occurrences("STACK")==1&&occurrences("OK")>=1);
   char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
   cases++;
  }
+ v.language=0;v.submenu=TR_STATUS_SCAN;rs.scan_qualified=false;rs.mode=RT_RX_MODE_AIS;transition(&u,&v);
+ assert(occurrences("TOTAL HLD")==1&&occurrences("66.6%")==1);
+ rs.scan_active=false;rs.scan_slots[0]=rs.scan_slots[1]=0;transition(&u,&v);assert(occurrences("TOTAL ACQ")==1);
+ v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;v.submenu=TR_STATUS_SCAN;
+ rs.mode=RT_RX_MODE_TMR;transition(&u,&v);assert(occurrences("TOTAL")==1&&occurrences("--")==7);
  v.menu=v.submenu=0;transition(&u,&v);
 #endif
 #ifdef TMR_UI_VISUAL_TEST

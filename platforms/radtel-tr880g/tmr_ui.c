@@ -569,7 +569,7 @@ static const char *sub_label(const TrDisplayView *v,unsigned m,unsigned i){
  static const char *const ch_en[]={"NEW","EDIT","DELETE"},*const ch_ru[]={"НОВЫЙ","ПРАВИТЬ","УДАЛИТЬ"};
  switch(m){
  #ifdef RT_AIS_UNIFIED
- case TR_MENU_STATUS:{static const char *const en[]={"DISPATCH","AIS","GPS","BATTERY","SMART (1)","TIMING","SCAN (1)","SWITCH MS","AIS PHASE"},*const ru[]={"ДИСПЕТЧ.","AIS","GPS","АКБ","SMART (1)","ТАЙМИНГИ","РАЗВЕДКА","ПЕРЕКЛ МС","ФАЗА AIS"};return i<TR_STATUS_PAGES?lang(v,en[i],ru[i]):"";}
+ case TR_MENU_STATUS:{static const char *const en[]={"DISPATCH","SCAN","AIS","GPS","TIME","RF MS","SYSTEM"},*const ru[]={"ДИСПЕТЧ.","РАЗВЕДКА","AIS","GPS","ВРЕМЯ","RF МС","СИСТЕМА"};return i<TR_STATUS_PAGES?lang(v,en[i],ru[i]):"";}
  case TR_MENU_AIR:{
   static const char *const names[]={"START","FREQ MHz","BLOCKS","ADC HZ","AF MODE","AF GAIN","AF1 GAIN","DAC GAIN","ALC","RF BW","WEAK BW","BW MODE","FM GAIN","HPF 300","LPF 3K","DEEMPH","COMPAND","SETTLE"};
   static const char *const ru[]={"СТАРТ","ЧАСТОТА","БЛОКИ","АЦП ГЦ","РЕЖИМ НЧ","УСИЛ. НЧ","УСИЛ.НЧ1","УС. ЦАП","ALC","ПОЛОСА","ПОЛ.СЛАБ","ШИР. КАН","УСИЛ. ЧМ","ФВЧ 300","ФНЧ 3К","ДЕЭМФАЗА","КОМПАНД.","ЗАДЕРЖКА"};
@@ -1026,6 +1026,17 @@ static void status_signed(char*b,size_t n,int32_t value){
  if(value<0){if(n==1){*b=0;return;}*b++='-';--n;}
  status_count(b,n,(uint32_t)(value<0?-(int64_t)value:value));
 }
+static void status_pair(char *b,size_t n,uint32_t a,uint32_t c){
+ char x[12],y[12];status_count(x,sizeof x,a);status_count(y,sizeof y,c);
+ snprintf(b,n,"%s/%s",x,y);
+}
+static void status_seconds(char*b,size_t n,uint32_t ms){
+ char x[12];status_count(x,sizeof x,ms/1000u);snprintf(b,n,"%s s",x);
+}
+static void status_ms(char*b,size_t n,uint32_t us){
+ if(us<99950u){unsigned d=(us+50u)/100u;snprintf(b,n,"%u.%u",d/10u,d%10u);}
+ else status_count(b,n,us/1000u);
+}
 static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
  if(u->scene!=16){int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
   bool first=!u->scene;u->scene=16;u->tx_known=false;
@@ -1035,137 +1046,110 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
  }
  if(status_rows(u,v,fault,tx_available,false,!u->ais_rx_off))return -1;
  const RtStatus*s=u->status;const RtTmrAis*a=u->ais_store;
+ const RtRxUnified*r=u->rx_shared;const RtTimeSync*ts=a?a->smart.time:0;
  unsigned page=v->submenu;uint64_t t[RT_STATUS_N]={0},duration=0;
  uint8_t pc[RT_STATUS_N]={0};
- if(s){duration=rt_status_times(s,page==1&&v->menu_value,t);rt_status_percent(t,duration,pc);}
+ if(s&&page==TR_STATUS_DISPATCH){duration=rt_status_times(s,v->menu_value!=0,t);rt_status_percent(t,duration,pc);}
  const RtFix*own=a?&a->store.own:0;
- bool fix=own&&rt_fix_valid(own)&&u->now-own->ms<=RT_FIX_AGE_MS;
- unsigned stored=0,fresh=0,coords=0,named=0,ages=0,maxage=0,maxdist=0;
- bool have_dist=false;
- if(page==2&&a&&!a->protected){
-  for(unsigned i=0;i<RT_NAV_CAP;i++){
-   const RtAisRecord*r=&a->store.records[i];if(!r->mmsi)continue;
-   stored++;if(r->name[0])named++;
-   if(u->now-r->last_rx_ms<=RT_TARGET_AGE_MS)fresh++;
-   if(rt_fix_valid(&r->fix)){coords++;unsigned age=(u->now-r->fix.ms)/1000u;if(age>180u)continue;
-    ages+=age;if(age>maxage)maxage=age;}
-  }
-  /* Reuse the production geographic model (only outside protected DMA work). */
-  rt_ais_analyze(&a->store,u->now,(RtAisPolicy){0,0,0},&u->ais_store->analysis);
-  for(unsigned i=0;i<a->analysis.count;i++){const RtAisRow*r=&a->analysis.rows[i];
-   if(!r->stale&&r->position&&r->distance_m!=UINT32_MAX){have_dist=true;if(r->distance_m>maxdist)maxdist=r->distance_m;}}
+ bool fix=rt_fix_valid(own)&&u->now-own->ms<=RT_FIX_AGE_MS;
+ unsigned stored=0,fresh=0,coords=0,important=0;
+ if(page==TR_STATUS_AIS&&a)for(unsigned j=0;j<RT_NAV_CAP;j++){
+  const RtAisRecord*z=&a->store.records[j];if(!z->mmsi)continue;
+  stored++;
+  if(u->now-z->last_rx_ms<=RT_TARGET_AGE_MS){fresh++;if(rt_ais_monitor_class(z)>=RT_MONITOR_NEAR)important++;}
+  if(rt_fix_valid(&z->fix)&&u->now-z->fix.ms<=RT_TARGET_AGE_MS)coords++;
  }
- unsigned validpos=0;if(page==2&&a)for(unsigned i=0;i<RT_NAV_CAP;i++)if(a->store.records[i].mmsi&&rt_fix_valid(&a->store.records[i].fix)&&u->now-a->store.records[i].fix.ms<=RT_TARGET_AGE_MS)validpos++;
  for(unsigned i=0;i<8;i++){
   Ui m={0};m.kind=UI_STATUS_ROW;m.bg=BG;m.fg=i?WHITE:SELECT_EDGE;
   if(!i){copy(m.line1,sub_label(v,TR_MENU_STATUS,page-1));snprintf(m.line2,sizeof m.line2,"%u/%u",page,TR_STATUS_PAGES);}
-  else if(page==1){
-   static const char *const en[]={"RADIO RX","RADIO TX","AIS A","AIS B","SWITCH","IDLE"},*const ru[]={"РАДИО RX","РАДИО TX","AIS A","AIS B","ПЕРЕСТР.","ПРОСТОЙ"};
-   if(i<=RT_STATUS_N){m.kind=UI_STATUS_BAR;m.cursor=(uint8_t)(i-1);m.strength=pc[i-1];copy(m.line1,lang(v,en[i-1],ru[i-1]));if(duration)snprintf(m.line2,sizeof m.line2,"%u%%",pc[i-1]);else copy(m.line2,"--");}
-   else{copy(m.line1,"AVG/MAX");uint32_t avg,max;if(u->rx_shared&&u->rx_shared->mode==RT_RX_MODE_SHARED&&u->rx_shared->enabled&&rt_rx_unified_stats(u->rx_shared,&avg,&max))
-     {char x[12],y[12];status_count(x,sizeof x,avg);status_count(y,sizeof y,max);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}else copy(m.line2,"--");}
-  }else if(page==2){
-   uint64_t fast=a?a->fast_ok:0,rescue=a?a->fast_rescued:0,ok=fast+rescue;
-   switch(i){
-    case 1:copy(m.line1,lang(v,"TARGETS","ЦЕЛИ"));snprintf(m.line2,sizeof m.line2,"%u/%u",stored,RT_NAV_CAP);break;
-    case 2:copy(m.line1,lang(v,"FRESH/POS","АКТ/КООР"));snprintf(m.line2,sizeof m.line2,"%u/%u",fresh,coords);break;
-    case 3:copy(m.line1,lang(v,"NAMED","ИМЕНА"));snprintf(m.line2,sizeof m.line2,"%u",named);break;
-    case 4:copy(m.line1,lang(v,"FRM A/B","КАДРЫ A/B"));if(a){char x[12],y[12];status_count(x,sizeof x,a->frames[0]);status_count(y,sizeof y,a->frames[1]);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}else copy(m.line2,"--");break;
-    case 5:copy(m.line1,lang(v,"FAST/ALL","БЫСТР/ВСЕ"));if(ok){char x[12];status_count(x,sizeof x,ok);snprintf(m.line2,sizeof m.line2,"%u%%/%s",(unsigned)((fast*100+ok/2)/ok),x);}else copy(m.line2,"--");break;
-    case 6:copy(m.line1,lang(v,"MAX RANGE","ДАЛЬНОСТЬ"));if(have_dist){unsigned nm=(unsigned)(((uint64_t)maxdist*10u+926u)/1852u);snprintf(m.line2,sizeof m.line2,"%u.%u NM",nm/10,nm%10);}else copy(m.line2,"--");break;
-    case 7:copy(m.line1,lang(v,"AGE A/M","ВОЗР СР/М"));if(validpos)snprintf(m.line2,sizeof m.line2,"%u/%u s",ages/validpos,maxage);else copy(m.line2,"--");break;
+  else if(page==TR_STATUS_DISPATCH){
+   static const char *const labels[]={"RX/TX %","AIS A/B %","SW/IDLE %","VRS A/M","VRS >300","GRANTS","ABORT"};
+   copy(m.line1,labels[i-1]);copy(m.line2,"--");
+   if(i<=3&&duration)snprintf(m.line2,sizeof m.line2,"%u/%u",pc[2u*(i-1)],pc[2u*(i-1)+1u]);
+   else if(i>=4&&r&&r->mode==RT_RX_MODE_SHARED){
+    uint32_t avg,max;
+    if(i==4&&r->enabled&&rt_rx_unified_stats(r,&avg,&max))status_pair(m.line2,sizeof m.line2,avg,max);
+    else if(i==5&&r->enabled)status_count(m.line2,sizeof m.line2,r->deadline_misses);
+    else if(i==6)status_count(m.line2,sizeof m.line2,r->grants);
+    else if(i==7)status_count(m.line2,sizeof m.line2,r->preemptions);
    }
-  }else if(page==3){
-   bool gga=fix&&s&&s->gga_ok&&u->now-s->gps_at<=5000u,gst=fix&&s&&s->gst_ok&&u->now-s->gst_at<=5000u;
-   switch(i){
-    case 1:copy(m.line1,"FIX AGE");if(rt_fix_valid(own))snprintf(m.line2,sizeof m.line2,"%lu.%lu s",(unsigned long)((u->now-own->ms)/1000u),(unsigned long)((u->now-own->ms)%1000u/100u));else copy(m.line2,"--");break;
-    case 2:case 3:{copy(m.line1,i==2?"LAT":"LON");if(fix){int32_t q=i==2?own->lat_e7:own->lon_e7;uint32_t mag=(uint32_t)(q<0?-(int64_t)q:q);snprintf(m.line2,sizeof m.line2,"%s%lu.%05lu",q<0?"-":"",(unsigned long)(mag/10000000u),(unsigned long)(mag%10000000u/100u));}else copy(m.line2,"--");break;}
-    case 4:copy(m.line1,"SAT/HDOP");if(gga)snprintf(m.line2,sizeof m.line2,"%u/%u.%02u",s->sats,s->hdop100/100,s->hdop100%100);else copy(m.line2,"--");break;
-    case 5:copy(m.line1,"H RMS GST");if(gst){unsigned cm=(unsigned)hypotf(s->lat_sd_cm,s->lon_sd_cm);snprintf(m.line2,sizeof m.line2,"%u.%u m",cm/100,cm%100/10);}else copy(m.line2,"--");break;
-    case 6:copy(m.line1,"KN/COG");if(fix&&own->motion_valid)snprintf(m.line2,sizeof m.line2,"%u.%u/%u",own->sog_ckn/100u,own->sog_ckn%100u/10u,own->cog_cdeg/100u);else copy(m.line2,"--");break;
-    case 7:{copy(m.line1,"SYNC/ERR");char errors[12];status_count(errors,sizeof errors,u->gps_uart_errors);snprintf(m.line2,sizeof m.line2,"%s/%s",u->time_qualified?"OK":"--",errors);break;}
-   }
-  }else if(page==4){
-   switch(i){
-    case 1:copy(m.line1,lang(v,"VOLTAGE","НАПРЯЖ."));if(u->battery_valid)snprintf(m.line2,sizeof m.line2,"%u.%u V",u->battery_dv/10,u->battery_dv%10);else copy(m.line2,"--");break;
-    case 2:copy(m.line1,lang(v,"LAST RX V","ПОСЛ. RX"));if(s&&s->batt_ok)snprintf(m.line2,sizeof m.line2,"%u.%u V",s->batt_dv/10,s->batt_dv%10);else copy(m.line2,"--");break;
-    case 3:copy(m.line1,lang(v,"AGE","ВОЗРАСТ"));if(s&&s->batt_ok)snprintf(m.line2,sizeof m.line2,"%lu s",(unsigned long)((u->now-s->batt_at)/1000u));else copy(m.line2,"--");break;
-    case 4:copy(m.line1,lang(v,"UPTIME","РАБОТА"));{uint64_t sum[RT_STATUS_N];uint64_t sec=s?rt_status_times(s,true,sum)/1000000u:0;
-     if(sec<36000000u){unsigned h=(unsigned)(sec/3600u);unsigned mm=(unsigned)(sec/60u%60u),ss=(unsigned)(sec%60u);
-      snprintf(m.line2,sizeof m.line2,"%02u:%02u:%02u",h,mm,ss);}
-     else{char days[12];status_count(days,sizeof days,sec/86400u);snprintf(m.line2,sizeof m.line2,"%s d",days);}}break;
-    case 5:copy(m.line1,lang(v,"AVG A","СР. ТОК"));copy(m.line2,"--");break;
-    case 6:copy(m.line1,lang(v,"TIME LEFT","ОСТАЛОСЬ"));copy(m.line2,"--");break;
-    case 7:copy(m.line1,lang(v,"CALIB.","КАЛИБР."));copy(m.line2,lang(v,"REQUIRED","НУЖНА"));break;
-   }
-  }
-  if(page==6&&i){
-   const uint32_t values[]={u->gps_cap_max_us,u->gps_parse_max_us,u->gps_fifo_peak,u->gps_uart_errors,u->settle_max_us,u->switch_max_us};
-   static const char *const labels[]={"GPS CAP","GPS PARSE","GPS FIFO","GPS U/B","SETTLE","SWITCH","MAX/>300"};
-   copy(m.line1,labels[i-1]);
-   if(i==3)snprintf(m.line2,sizeof m.line2,"%u/24",u->gps_fifo_peak);
-   else if(i==4){char x[12],y[12];status_count(x,sizeof x,u->gps_uart_errors-u->gps_stage_overruns);status_count(y,sizeof y,u->gps_stage_overruns);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
-   else if(i==7){if(u->rx_shared&&u->rx_shared->mode==RT_RX_MODE_SHARED&&u->rx_shared->enabled){
-     char x[12],y[12];uint32_t avg,max;if(rt_rx_unified_stats(u->rx_shared,&avg,&max))status_count(x,sizeof x,max);else snprintf(x,sizeof x,"--");status_count(y,sizeof y,u->rx_shared->deadline_misses);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);
-    }else copy(m.line2,"--");}
-   else if(u->timing_valid&&values[i-1]){if(values[i-1]<10000000u)snprintf(m.line2,sizeof m.line2,"%lu us",(unsigned long)values[i-1]);else snprintf(m.line2,sizeof m.line2,"%lu ms",(unsigned long)(values[i-1]/1000u));}
-   else copy(m.line2,"--");
-  }
-  if(page==5&&i){
-   const RtRxUnified*r=u->rx_shared;
-   const uint32_t values[]={r?r->pred_ok:0,r?r->pred_empty:0,r?r->pred_abort:0,r?r->soft_grants:0,r?r->cool_decisions:0,r?r->grants:0};
-   static const char *const labels[]={"CRC OK","NO CRC","ABORT","SOFT","COOLDOWN","GRANTS"};
-   if(i<=6){copy(m.line1,labels[i-1]);if(r)status_count(m.line2,sizeof m.line2,values[i-1]);else copy(m.line2,"--");}
-   else{copy(m.line1,"SLOT OK %");uint64_t n=(uint64_t)values[0]+values[1];if(n)snprintf(m.line2,sizeof m.line2,"%u%%",(unsigned)((100ull*values[0]+n/2)/n));else copy(m.line2,"--");}
-  }
-  if(page==7&&i&&i<=7){
-   static const char *const labels[]={"SCAN AVG","SCAN MAX","SCAN/MIN","AIS A","AIS B","SCAN LAST","TOTAL --"};
-   copy(m.line1,labels[i-1]);const RtRxUnified*r=u->rx_shared;
+  }else if(page==TR_STATUS_SCAN){
+   static const char *const labels[]={"TOTAL","AIS A","AIS B","ELAPSED","LAST 100%","AVG/MAX S","ROUNDS"};
+   copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(r&&r->mode!=RT_RX_MODE_TMR){
-    uint32_t avg,max,count=rt_rx_unified_scan_stats(r,&avg,&max);
-    if(i==3)status_count(m.line2,sizeof m.line2,count);
-    else if(i==4||i==5||i==7){unsigned p=rt_rx_scan_permille(r,i==7?2u:i-4u);
-     snprintf(m.line2,sizeof m.line2,"%u.%u%%",p/10u,p%10u);
-     if(i==7)copy(m.line1,r->scan_qualified?"TOTAL OK":"TOTAL --");
-    }
-    else if(r->scan_rounds){if(i==6)copy(m.line1,"LAST 100%");char x[12];status_count(x,sizeof x,(i==1?avg:i==2?max:r->scan_last_ms)/1000u);snprintf(m.line2,sizeof m.line2,"%s s",x);}
-    else copy(m.line2,"--");
-   }else copy(m.line2,"--");
-  }
-  if(page==8&&i&&i<=7){
-   static const char *const labels[]={"WARM RF","COLD RF","AIS READY","AIS BACK","VOICE VIS","LEAD EST","BACK EST"};
-   const RtRxUnified*r=u->rx_shared;copy(m.line1,labels[i-1]);copy(m.line2,"--");
-   if(r&&u->timing_valid){
-    if(i<=RT_RX_SW_COUNT){
-     const RtRxSwitchStats*s=&r->switch_stats[i-1];
-     if(s->count){unsigned avg=(unsigned)(s->total/s->count),max=s->max;
-      if(max<99950u){avg=(avg+50u)/100u;max=(max+50u)/100u;
-       snprintf(m.line2,sizeof m.line2,"%u.%u/%u.%u",avg/10u,avg%10u,max/10u,max%10u);}
-      else{char x[12],y[12];status_count(x,sizeof x,avg/1000u);status_count(y,sizeof y,max/1000u);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
-     }
-    }else{
-     uint32_t us=i==5?r->voice_visit_us:i==6?r->ready_us:r->restore_us;
-     if(us){unsigned d=(us+50u)/100u;snprintf(m.line2,sizeof m.line2,"%u.%u",d/10u,d%10u);}
-    }
+    uint32_t avg,max;rt_rx_unified_scan_stats(r,&avg,&max);
+    if(i==1){copy(m.line1,r->scan_qualified?"TOTAL OK":r->scan_active?"TOTAL HLD":"TOTAL ACQ");}
+    if(i<=3){unsigned p=rt_rx_scan_permille(r,i==1?2u:i-2u);snprintf(m.line2,sizeof m.line2,"%u.%u%%",p/10u,p%10u);}
+    else if(i==4&&r->scan_active)status_seconds(m.line2,sizeof m.line2,r->scan_clock_ms-r->scan_at_ms);
+    else if(i==5&&r->scan_rounds)status_seconds(m.line2,sizeof m.line2,r->scan_last_ms);
+    else if(i==6&&r->scan_rounds)status_pair(m.line2,sizeof m.line2,avg/1000u,max/1000u);
+    else if(i==7)status_count(m.line2,sizeof m.line2,r->scan_rounds);
    }
-  }
-  if(page==9&&i&&i<=7){
-   static const char *const labels[]={"ACQ","PPM/UNC","ERR/RES","AGE S","HITS/MISS","GPS PPM","LOCK"};
-   const RtTimeSync*ts=a?a->smart.time:0;copy(m.line1,labels[i-1]);copy(m.line2,"--");
+  }else if(page==TR_STATUS_AIS){
+   static const char *const labels[]={"TARGETS","FRESH/POS","IMPORTANT","FRM A/B","FAST/RES","FAST BAD","LOST/OVF"};
+   copy(m.line1,labels[i-1]);copy(m.line2,"--");if(a)switch(i){
+    case 1:status_pair(m.line2,sizeof m.line2,stored,RT_NAV_CAP);break;
+    case 2:status_pair(m.line2,sizeof m.line2,fresh,coords);break;
+    case 3:status_count(m.line2,sizeof m.line2,important);break;
+    case 4:status_pair(m.line2,sizeof m.line2,a->frames[0],a->frames[1]);break;
+    case 5:status_pair(m.line2,sizeof m.line2,a->fast_ok,a->fast_rescued);break;
+    case 6:status_count(m.line2,sizeof m.line2,a->fast_bad);break;
+    case 7:status_pair(m.line2,sizeof m.line2,a->lost_samples,a->overflow);break;
+   }
+  }else if(page==TR_STATUS_GPS){
+   bool gga=fix&&s&&s->gga_ok&&u->now-s->gps_at<=5000u,gst=fix&&s&&s->gst_ok&&u->now-s->gst_at<=5000u;
+   copy(m.line2,"--");
+   switch(i){
+    case 1:copy(m.line1,"FIX AGE");if(rt_fix_valid(own))status_seconds(m.line2,sizeof m.line2,u->now-own->ms);break;
+    case 2:case 3:{copy(m.line1,i==2?"LAT":"LON");if(fix){int32_t q=i==2?own->lat_e7:own->lon_e7;uint32_t mag=(uint32_t)(q<0?-(int64_t)q:q);snprintf(m.line2,sizeof m.line2,"%s%lu.%05lu",q<0?"-":"",(unsigned long)(mag/10000000u),(unsigned long)(mag%10000000u/100u));}break;}
+    case 4:copy(m.line1,"SAT/HDOP");if(gga)snprintf(m.line2,sizeof m.line2,"%u/%u.%02u",s->sats,s->hdop100/100,s->hdop100%100);break;
+    case 5:copy(m.line1,"H RMS GST");if(gst){unsigned cm=(unsigned)hypotf(s->lat_sd_cm,s->lon_sd_cm);snprintf(m.line2,sizeof m.line2,"%u.%u m",cm/100,cm%100/10);}break;
+    case 6:copy(m.line1,"GPS FIFO");snprintf(m.line2,sizeof m.line2,"%u/24",u->gps_fifo_peak);break;
+    case 7:copy(m.line1,"UART/FIFO");status_pair(m.line2,sizeof m.line2,u->gps_uart_errors>=u->gps_stage_overruns?u->gps_uart_errors-u->gps_stage_overruns:0,u->gps_stage_overruns);break;
+   }
+  }else if(page==TR_STATUS_TIME){
+   static const char *const labels[]={"LOCK","PPM/UNC","ERR/RES","AGE S","ACQ/HITS","GPS PPM","GPS US"};
+   copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(ts){
-    if(i==1)snprintf(m.line2,sizeof m.line2,"%u/6",ts->phase_rate?6u:(unsigned)ts->acquire_count);
+    if(i==1)copy(m.line2,rt_time_qualified(ts)?"OK":ts->locked?"HOLD":"ACQ");
     else if(i==2){char x[12],y[12];status_signed(x,sizeof x,ts->ppm);status_count(y,sizeof y,ts->uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
     else if(i==3){char x[12]="--",y[12]="--";uint32_t e=rt_time_error(ts);if(ts->phase_rate&&e!=UINT32_MAX)status_count(x,sizeof x,e);if(ts->residual_valid)status_signed(y,sizeof y,ts->residual_us);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
     else if(i==4&&ts->hits&&ts->raw>=ts->phase_last)status_count(m.line2,sizeof m.line2,(ts->raw-ts->phase_last)/1000000u);
-    else if(i==5)snprintf(m.line2,sizeof m.line2,"%u/%u",(unsigned)ts->hits,(unsigned)ts->misses);
-    else if(i==6){if(ts->gps_rate){char x[12],y[12];status_signed(x,sizeof x,ts->gps_ppm);status_count(y,sizeof y,ts->gps_uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}else copy(m.line2,"--");}
-    else if(i==7)copy(m.line2,rt_time_qualified(ts)?"OK":ts->locked?"HOLD":"ACQ");
+    else if(i==5)status_pair(m.line2,sizeof m.line2,ts->acquire_count,ts->hits);
+    else if(i==6&&ts->gps_rate){char x[12],y[12];status_signed(x,sizeof x,ts->gps_ppm);status_count(y,sizeof y,ts->gps_uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
+   }
+   if(i==7&&u->timing_valid)status_pair(m.line2,sizeof m.line2,u->gps_cap_max_us,u->gps_parse_max_us);
+  }else if(page==TR_STATUS_RF){
+   static const char *const labels[]={"WARM RF","COLD RF","AIS READY","AIS BACK","VOICE VIS","SETTLE","SWITCH"};
+   copy(m.line1,labels[i-1]);copy(m.line2,"--");
+   if(u->timing_valid){
+    if(r&&i<=RT_RX_SW_COUNT){
+     const RtRxSwitchStats*z=&r->switch_stats[i-1];
+     if(z->count){uint32_t avg=(uint32_t)(z->total/z->count),max=z->max;
+      if(max<99950u){char x[12],y[12];status_ms(x,sizeof x,avg);status_ms(y,sizeof y,max);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
+      else status_pair(m.line2,sizeof m.line2,avg/1000u,max/1000u);
+     }
+    }else if(i>RT_RX_SW_COUNT){
+     uint32_t us=i==5?(r?r->voice_visit_us:0):i==6?u->settle_max_us:u->switch_max_us;
+     if(us)status_ms(m.line2,sizeof m.line2,us);
+    }
+   }
+  }else if(page==TR_STATUS_SYSTEM){
+   switch(i){
+    case 1:copy(m.line1,lang(v,"VOLTAGE","НАПРЯЖ."));if(u->battery_valid)snprintf(m.line2,sizeof m.line2,"%u.%u V",u->battery_dv/10,u->battery_dv%10);else copy(m.line2,"--");break;
+    case 2:copy(m.line1,lang(v,"LAST RX V","ПОСЛ. RX"));if(s&&s->batt_ok)snprintf(m.line2,sizeof m.line2,"%u.%u V",s->batt_dv/10,s->batt_dv%10);else copy(m.line2,"--");break;
+    case 3:copy(m.line1,lang(v,"BAT AGE","АКБ ВОЗР."));if(s&&s->batt_ok)status_seconds(m.line2,sizeof m.line2,u->now-s->batt_at);else copy(m.line2,"--");break;
+    case 4:copy(m.line1,lang(v,"UPTIME","РАБОТА"));{uint64_t sec=s?rt_status_times(s,true,t)/1000000u:0;
+      if(sec<3600000u)snprintf(m.line2,sizeof m.line2,"%02u:%02u:%02u",(unsigned)(sec/3600u),(unsigned)(sec/60u%60u),(unsigned)(sec%60u));
+      else{char days[12];status_count(days,sizeof days,sec/86400u);snprintf(m.line2,sizeof m.line2,"%s d",days);}}break;
+    case 5:copy(m.line1,"STACK");copy(m.line2,u->stack_guard_ok?"OK":"ERR");break;
+    default:break;
    }
   }
   if(submit(6+i,(lcdq_rect){0,(uint16_t)(MENU_Y+i*MENU_H),RT_UI_W,MENU_H},&m))return -1;
  }
  Ui m={0};m.kind=7;m.bg=BG;m.fg=WHITE;
- if(page==1){if(v->menu_value)copy(m.line1,lang(v,"M:ALL","M:ВСЕ"));else snprintf(m.line1,sizeof m.line1,"M:%lus",(unsigned long)(duration/1000000u));}
+ if(page==TR_STATUS_DISPATCH){if(v->menu_value)copy(m.line1,lang(v,"M:ALL","M:ВСЕ"));else snprintf(m.line1,sizeof m.line1,"M:%lus",(unsigned long)(duration/1000000u));}
  else copy(m.line1,"UP/DN");
  copy(m.line2,lang(v,"BACK","НАЗАД"));
  int e=submit(24,(lcdq_rect){0,RT_UI_MENU_FOOT_Y,RT_UI_W,44},&m);
@@ -1463,3 +1447,4 @@ int rt_tmr_ui_ais(RtTmrUi *u,const RtTmrAis *a,unsigned first){
 #else
 #include "tmr_ais_ui_live.inc"
 #endif
+

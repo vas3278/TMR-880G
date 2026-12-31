@@ -277,9 +277,9 @@ int main(int argc,char **argv){
  assert(P(150,112)==0xffff&&!q.zone[8].gen);
  snapshot(dir,"mode2-ais-only");
  page(&u,1,false);assert(model_has(30,"RXOFF"));
- v.menu=TR_MENU_STATUS;v.submenu=5;
+ v.menu=TR_MENU_STATUS;v.submenu=TR_STATUS_SCAN;
  assert(!rt_tmr_ui_update(&u,&v,false,true));drain();assert(!rt_tmr_ui_update(&u,&v,false,true));drain();
- assert(model_has(30,"RXOFF")&&model_has(6,"SMART"));v.menu=v.submenu=0;
+ assert(model_has(30,"RXOFF")&&model_has(6,"SCAN"));v.menu=v.submenu=0;
  u.tmr_rx_off=false;u.ais_rx_off=true;
  assert(!rt_tmr_ui_update(&u,&v,false,true));drain();assert(!rt_tmr_ui_update(&u,&v,false,true));drain();
  assert(model_has(5,"AIS RX OFF"));snapshot(dir,"mode3-tmr-only");

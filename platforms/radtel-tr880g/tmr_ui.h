@@ -8,7 +8,7 @@
 #endif
 typedef struct {
 #ifdef RT_AIS_UNIFIED
- const RtStatus *status;bool time_qualified,timing_valid;uint8_t gps_fifo_peak;
+ const RtStatus *status;bool time_qualified,timing_valid,stack_guard_ok;uint8_t gps_fifo_peak;
  uint32_t gps_cap_max_us,gps_parse_max_us,settle_max_us,switch_max_us;uint32_t gps_uart_errors,gps_stage_overruns; /* aggregate, software subset */void (*work_service)(void);
  const RtRxUnified *rx_shared;bool tmr_rx_off,ais_rx_off,ais_paused,ais_diag,ais_fault;uint32_t ais_selection_mmsi;unsigned ais_selection_index;
 #endif

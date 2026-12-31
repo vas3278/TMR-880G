@@ -289,7 +289,7 @@ static void ui_observation(void){
  ui.ais_store=&ais;ui.now=loop.ms;ui.radio_view=&view;
  #ifdef RT_AIS_UNIFIED
  ui.status=&status;ui.time_qualified=rt_time_qualified(&timesync);ui.gps_uart_errors=gps.errors;ui.gps_stage_overruns=gps.stage_overruns;
- ui.timing_valid=time_hw;ui.gps_fifo_peak=gps.stage_peak;ui.gps_cap_max_us=gps.capture_max_us;ui.gps_parse_max_us=gps.parse_max_us;
+ ui.timing_valid=time_hw;ui.stack_guard_ok=stack_ok();ui.gps_fifo_peak=gps.stage_peak;ui.gps_cap_max_us=gps.capture_max_us;ui.gps_parse_max_us=gps.parse_max_us;
  ui.rx_shared=&unified;ui.tmr_rx_off=ais_mode;ui.ais_rx_off=unified.mode==RT_RX_MODE_TMR;
  ui.ais_diag=TR_FEATURE_TELEMETRY&&gTriple.ais_log;
  ui.ais_paused=air_active||ais_settings_open||ais_save_pause||(runtime.keys.menu&&!status_open())||runtime.keys.station_control||runtime.keys.edit||
