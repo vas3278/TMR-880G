@@ -10,7 +10,7 @@ static void scan_clear(RtRxUnified*r){
 }
 static void stats_reset(RtRxUnified*r,uint32_t now){
  stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=r->scan_grid_valid=false;
- r->scan_total_ms=r->scan_last_ms=r->scan_max_ms=r->scan_rounds=0;
+ r->scan_total_ms=r->scan_last_ms=r->scan_max_ms=r->scan_rounds=0;r->scan_clock_error_us=0;
  memset(r->stat_sum_ms,0,sizeof r->stat_sum_ms);
  memset(r->stat_max_ms,0,sizeof r->stat_max_ms);
  memset(r->stat_count,0,sizeof r->stat_count);
@@ -122,20 +122,13 @@ void rt_rx_unified_scan_grid(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t epo
   r->scan_grid_unc=uncertainty;r->scan_grid_error_scaled=(uint64_t)error*1000000u;
  }
 }
-void rt_rx_unified_scan_clock(RtRxUnified*r,uint32_t now,uint64_t mono,uint64_t raw,uint16_t uncertainty){
- /* Monotonic time is the permanent grid. Accumulate rate uncertainty
-    from the beginning of each coverage round, without per-tick rounding.
-    Only the planned RF padding is bounded; display the larger estimate. */
+void rt_rx_unified_scan_clock(RtRxUnified*r,uint32_t now,uint64_t mono,uint32_t error_us){
+ /* Permanent local grid: only the time service estimates clock error.
+    Neither a reference update nor completion of a round changes that
+    estimate or the origin of the corrected monotonic timeline. */
  if(r->mode==RT_RX_MODE_TMR)return;
  rt_rx_unified_scan_phase(r,now,(uint32_t)(mono/1000u),0,true);
- if(r->scan_grid_valid){
-  uint64_t dt=raw>=r->scan_grid_raw?raw-r->scan_grid_raw:UINT64_MAX;
-  uint64_t rate=uncertainty>r->scan_grid_unc?uncertainty:r->scan_grid_unc;
-  const uint64_t cap=200000000000ull;
-  if(dt>60000000000ull||(rate&&dt>(cap-r->scan_grid_error_scaled)/rate))r->scan_grid_error_scaled=cap;
-  else r->scan_grid_error_scaled+=dt*rate;
- }else{r->scan_grid_valid=true;r->scan_grid_error_scaled=0;}
- r->scan_grid_raw=raw;r->scan_grid_unc=uncertainty;
+ r->scan_clock_error_us=error_us;
 }
 void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64_t first,unsigned count){
  if(channel>1||!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive))return;
@@ -290,4 +283,5 @@ unsigned rt_rx_unified_oldest(const RtRxUnified*r,uint32_t now){
  if(!(r->explored_mask&2u))return 1;
  return now-r->explored[0]>=now-r->explored[1]?0u:1u;
 }
+
 

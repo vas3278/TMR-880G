@@ -232,10 +232,11 @@ static void zone_model(unsigned scenario){
  rt_rx_unified_init(&r,0);
  bool intermittent=scenario==1,stress=scenario>=2;
  uint16_t unc=stress?2000:45;
+ ts.uncertainty_ppm=unc;ts.gps_uncertainty_ppm=unc;ts.gps_trained=ts.gps_rate=!stress;
  uint32_t us=0;unsigned steps=0,grants=0,productive=0,partial=0,repeat=0,missed=0;
  uint32_t last_progress=0,max_stall=0,minute=0;
- rt_rx_unified_scan_clock(&r,us,ts.mono,ts.raw,unc);
- if(stress)r.scan_grid_error_scaled=20000000000ull; /* PAD max, including cold-start debt */
+ rt_rx_unified_scan_clock(&r,us,ts.mono,rt_time_scan_error(&ts));
+
  if(scenario==3||scenario==5){
   /* Different sparse holes on A and B, including minute boundaries. */
   for(unsigned q=0;q<2;q++)for(unsigned k=0;k<RT_RX_SCAN_SLOTS;k++)
@@ -247,9 +248,9 @@ static void zone_model(unsigned scenario){
   rt_time_update(&ts,us);
   if(stress&&us/60000000u>minute){minute=us/60000000u;printf("stress %u minute %u covered %u/%u\n",scenario,minute,r.scan_slots[0],r.scan_slots[1]);}
   ts.locked=ts.phase_rate=intermittent&&(us/17000000u%3u==1u);ts.hits=ts.locked?8:0;
-  ts.phase_last=ts.raw;ts.uncertainty_ppm=unc;ts.epoch=us/17000000u;
+  ts.phase_last=ts.raw;ts.uncertainty_ppm=unc;ts.gps_fit_at=ts.raw;ts.epoch=us/17000000u;
   ts.phase3=intermittent?(int32_t)(ts.epoch*19271u%80000u):0;
-  rt_rx_unified_scan_clock(&r,us,ts.mono,ts.raw,unc);
+  rt_rx_unified_scan_clock(&r,us,ts.mono,rt_time_scan_error(&ts));
   RtAisLease lease;
   uint32_t lead=stress?19500u:21000u,back=8000u,per=stress?26000u:26300u;
   uint32_t normal=stress?(213000u-(steps%5u)*(scenario==4?2000u:7000u)):214000u;
@@ -259,7 +260,7 @@ static void zone_model(unsigned scenario){
    unsigned before=r.scan_slots[0]+r.scan_slots[1],count=0;
    /* Deliberately lose one entire acquisition in 11, and vary warm/ADC costs. */
    uint32_t end_us=us+lease.normal_us;
-   rt_time_update(&ts,end_us);rt_rx_unified_scan_clock(&r,end_us,ts.mono,ts.raw,unc);
+   rt_time_update(&ts,end_us);rt_rx_unified_scan_clock(&r,end_us,ts.mono,rt_time_scan_error(&ts));
    if(stress&&scenario!=5&&grants%(scenario==4?46u:11u)==4u)missed++;
    else if(end>first){count=(unsigned)(end-first);rt_rx_unified_scan_slots(&r,end_us,lease.channel,first,count);}
    unsigned after=r.scan_rounds?2u*RT_RX_SCAN_SLOTS:r.scan_slots[0]+r.scan_slots[1];
@@ -299,7 +300,7 @@ static void zone_mode2_model(unsigned scenario){
     rt_ais_smart_reserve(&a.smart,100000001u,1,slot,0,6u);
    }
   }else ts.epoch=ms/17000u; /* no packets, no phase, epoch changes */
-  rt_rx_unified_scan_clock(&r,us,ts.mono,ts.raw,45);
+  rt_rx_unified_scan_clock(&r,us,ts.mono,rt_time_scan_error(&ts));
   if(a.capture)a.last_block_ms=ms;
   rt_tmr_ais_smart_step_coverage(&a,&io,&x,ms,us,&r);assert(!a.fault);
   if(priority&&ms==1150u)assert(a.capture&&a.schedule.channel==1u); /* appointment */
@@ -386,4 +387,5 @@ int main(void){zone_grid_test();zone_budget_test();zone_priority_test();zone_mod
  puts("PASS individual SOTDMA occurrences, expiry, new slot, record eviction and reset");
  capacity_test();lease_test();
 }
+
 

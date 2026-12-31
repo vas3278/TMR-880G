@@ -1292,7 +1292,7 @@ static void ais_settings_resume(void){
 /* Mode 2: incremental proof of delivered, contiguous samples. Never infer
    coverage from dwell time or from a planned switch. Reanchor after loss. */
 static void scan_grid_update(uint32_t now){
- rt_rx_unified_scan_clock(&unified,now,timesync.mono,timesync.raw,timesync.uncertainty_ppm);
+ rt_rx_unified_scan_clock(&unified,now,timesync.mono,rt_time_scan_error(&timesync));
 }
 /* 0.5 ms edge allowance for sampling/timestamp granularity; not a phase
    uncertainty bound. The grid is a local timer minute, not AIS slot IDs. */
@@ -2024,4 +2024,5 @@ int bsp_target_service(void){
  #endif
  return 0;
 }
+
 

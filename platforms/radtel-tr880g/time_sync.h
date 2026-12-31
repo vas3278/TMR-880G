@@ -29,6 +29,9 @@ uint64_t rt_time_slot(const RtTimeSync*,uint64_t,uint32_t*);
 bool rt_time_phase(RtTimeSync*,uint64_t);
 bool rt_time_qualified(const RtTimeSync*);
 uint32_t rt_time_error(const RtTimeSync*);
+/* Current engineering envelope for recurring local timer cells, not UTC/AIS phase. */
+uint32_t rt_time_scan_error(const RtTimeSync*);
 uint64_t rt_time_sample_raw(uint64_t,uint64_t,int32_t);
 #endif
+
 

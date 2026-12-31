@@ -42,6 +42,7 @@ typedef struct {
  uint16_t scan_grid_unc,scan_bias;
  bool scan_grid_valid;
  uint32_t scan_at_ms,scan_clock_ms,scan_epoch,scan_last_ms,scan_max_ms,scan_rounds;
+ uint32_t scan_clock_error_us; /* current time-service envelope; independent of coverage */
  uint16_t scan_count[RT_RX_STATS_BINS],scan_slots[2];
  uint8_t scan_map[2][RT_RX_SCAN_BYTES],scan_seen,stat_index;
  bool scan_active,scan_qualified;
@@ -106,15 +107,15 @@ static inline uint64_t rt_rx_clock_slot(uint64_t mono,uint32_t*elapsed){
  if(elapsed)*elapsed=(t%80000u)/3u;
  return cell*3u+t/80000u;
 }
-void rt_rx_unified_scan_clock(RtRxUnified*,uint32_t now,uint64_t mono,uint64_t raw,uint16_t uncertainty);
+void rt_rx_unified_scan_clock(RtRxUnified*,uint32_t now,uint64_t mono,uint32_t error_us);
 static inline uint32_t rt_rx_scan_error_us(const RtRxUnified*r){
- return r?(uint32_t)((r->scan_grid_error_scaled+999999u)/1000000u):0u;
+ return r?(r->scan_grid_valid?(uint32_t)((r->scan_grid_error_scaled+999999u)/1000000u):r->scan_clock_error_us):0u;
 }
 static inline uint32_t rt_rx_scan_padding(const RtRxUnified*r){
  uint32_t e=rt_rx_scan_error_us(r);return e>RT_RX_SCAN_PAD_CAP_US?RT_RX_SCAN_PAD_CAP_US:e;
 }
 /* AIS-only coverage requires real samples beyond both timer-cell edges,
- * including accrued clock uncertainty. The start is anchored on the
+ * including the current time-service allowance. The start is anchored on the
  * first delivered cell, the trailing edge follows the growing envelope. */
 static inline uint64_t rt_rx_scan_capture_first(const RtRxUnified*r,uint64_t start){
  return rt_rx_clock_slot(start+RT_RX_ALIGN_MARGIN_US+rt_rx_scan_padding(r),0)+1u;
@@ -131,4 +132,5 @@ void rt_rx_unified_end(RtRxUnified*,bool);
 unsigned rt_rx_unified_explore(const RtRxUnified*,uint32_t);
 unsigned rt_rx_unified_oldest(const RtRxUnified*,uint32_t);
 #endif
+
 

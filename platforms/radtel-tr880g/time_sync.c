@@ -202,6 +202,43 @@ uint32_t rt_time_error(const RtTimeSync*s){
  uint64_t error=s->phase_error_us+age*phase_uncertainty(s)/1000000u;
  return error>=UINT32_MAX?UINT32_MAX:(uint32_t)error;
 }
+/* A recurring local minute compares two timestamps one minute apart.
+ * Use the current joint oscillator rate envelope over that horizon, plus
+ * holdover from a trustworthy reference. AIS anchors phase; a trained GPS
+ * rate fit anchors frequency only (serial NMEA is not PPS).
+ * Never integrate from the start of a coverage round. The monotonic
+ * timeline is not stepped or re-epoch'd by either source.
+ * This is a planning allowance, not a proof of absolute air-slot phase. */
+static uint32_t scan_envelope(uint64_t age,uint32_t floor,uint16_t ppm){
+ const uint32_t cap=200000u; /* report saturation, not a physical bound */
+ if(floor>=cap)return cap;
+ if(age>UINT64_MAX/UINT16_MAX-60000000u)return cap;
+ uint64_t scaled=(age+60000000u)*ppm;
+ if(scaled>(uint64_t)(cap-floor)*1000000u)return cap;
+ return floor+(uint32_t)((scaled+999999u)/1000000u);
+}
+uint32_t rt_time_scan_error(const RtTimeSync*s){
+ uint32_t best=scan_envelope(0,0,s->uncertainty_ppm);
+ bool reference=false;
+ if(s->locked&&s->phase_rate&&s->hits&&s->raw>=s->phase_last){
+  uint16_t unc=phase_uncertainty(s);
+  if(unc<s->uncertainty_ppm)unc=s->uncertainty_ppm;
+  best=scan_envelope(s->raw-s->phase_last,s->phase_error_us,unc);
+  reference=true;
+ }
+ if(s->gps_trained&&s->gps_rate&&s->raw>=s->gps_fit_at){
+  uint16_t unc=s->uncertainty_ppm;
+  /* Retain the joint-source conflict margin even when GPS is fresh. */
+  if(unc<s->gps_uncertainty_ppm)unc=s->gps_uncertainty_ppm;
+  uint32_t gps=scan_envelope(s->raw-s->gps_fit_at,GPS_JITTER_FLOOR_US,unc);
+  if(!reference||gps<best)best=gps;
+  reference=true;
+ }
+ /* Cold or reacquiring without an independent fit: allow discovery but
+    do not advertise small timing uncertainty. */
+ if(!reference&&best<20001u)best=20001u;
+ return best;
+}
 bool rt_time_qualified(const RtTimeSync*s){return s->locked&&s->phase_rate&&rt_time_error(s)<=1500u;}
 /* A sparse AIS stream cannot assume the integer number of elapsed slots
  * while the HICK rate is unknown. Fit all bounded rate hypotheses against
@@ -336,5 +373,6 @@ bool rt_time_phase(RtTimeSync*s,uint64_t raw){
  if(s->hits>=4&&s->phase_rate&&!s->locked){s->locked=true;s->epoch++;}
  return s->locked;
 }
+
 
 

@@ -129,7 +129,9 @@ static void coherent_hold(void){
  s.phase_uncertainty_ppm=120; s.uncertainty_ppm=120;
  k+=1200u;raw=stamp(k,0)+2200u; /* +69 ppm accumulated clock change over 32 s */rt_time_update(&s,(uint32_t)(raw+18000));
  assert(!rt_time_qualified(&s));
+ uint32_t pad_hold=rt_time_scan_error(&s);
  assert(rt_time_phase(&s,raw)&&s.epoch==epoch);
+ assert(rt_time_scan_error(&s)<pad_hold);
  assert(rt_time_packet_slot(&s,rt_time_at(&s,raw))==slot+1200u);
  assert(rt_time_qualified(&s)&&s.phase_error_us==500);
  printf("PASS long-window frequency, coherent HOLD recovery, same epoch, phase error %u us\n",s.phase_error_us);
@@ -154,10 +156,12 @@ static void gps_blackout(void){
  assert(s.gps_trained&&s.gps_uncertainty_ppm<=40);
  int32_t ppm=s.ppm;uint16_t unc=s.uncertainty_ppm;
  uint64_t fit=s.gps_fit_at,mono=s.mono;
+ uint32_t pad_trained=rt_time_scan_error(&s);assert(pad_trained<10000u);
  /* Outage exceeding old 15 minute expiry; missing GPS does not untrain. */
  uint64_t t=38*step;rt_time_update(&s,(uint32_t)t);
  uint32_t utc;assert(!rt_time_utc_ms(&s,&utc));
  assert(s.ppm==ppm&&s.uncertainty_ppm==unc&&s.mono>mono);
+ assert(rt_time_scan_error(&s)>20000u);
  rt_time_gps(&s,(uint32_t)t,38*60000u);
  assert(s.gps_trained&&s.gps_fit_at==fit&&s.ppm==ppm&&s.uncertainty_ppm==unc);
  t+=step;rt_time_update(&s,(uint32_t)t);
@@ -167,6 +171,7 @@ static void gps_blackout(void){
   t=i*step;rt_time_update(&s,(uint32_t)t);rt_time_gps(&s,(uint32_t)t,i*60000u);
  }
  assert(s.gps_trained&&s.gps_fit_at>fit&&s.uncertainty_ppm<=40&&s.ppm==ppm);
+ assert(rt_time_scan_error(&s)<10000u);
  /* Stale 32 bit UTC must not look fresh after the raw counter wraps. */
  uint64_t later=s.raw+UINT32_MAX;rt_time_update(&s,(uint32_t)later);
  assert(!rt_time_utc_ms(&s,&utc));
@@ -205,10 +210,34 @@ static void stale_calibration(void){
  assert(s.uncertainty_ppm>=800); /* conflict cannot claim old precision */
  printf("PASS stale calibrated prior: independently recover, widen conflicting rate envelope\n");
 }
+static void scan_time_envelope(void){
+ RtTimeSync s;rt_time_init(&s,0);
+ assert(rt_time_scan_error(&s)>20000u);
+ s.uncertainty_ppm=61;s.locked=s.phase_rate=true;s.hits=8;
+ s.phase_uncertainty_ppm=61;s.phase_error_us=500;
+ assert(rt_time_scan_error(&s)==4160u);
+ rt_time_update(&s,300000000u);
+ assert(rt_time_scan_error(&s)==22460u);
+ uint64_t mono=s.mono;
+ s.phase_last=s.raw; /* accepted coherent AIS observation */
+ assert(rt_time_scan_error(&s)==4160u&&s.mono==mono);
+ s.locked=s.phase_rate=false;
+ assert(rt_time_scan_error(&s)>20000u);
+ s.gps_trained=s.gps_rate=true;s.gps_fit_at=s.raw;s.gps_uncertainty_ppm=61;
+ assert(rt_time_scan_error(&s)==6660u);
+ rt_time_update(&s,600000000u);
+ assert(rt_time_scan_error(&s)==24960u);
+ s.gps_fit_at=s.raw; /* new validated long-baseline GPS rate fit */
+ assert(rt_time_scan_error(&s)==6660u);
+ s.uncertainty_ppm=1000; /* disagreement between rate sources */
+ assert(rt_time_scan_error(&s)>=63000u);
+ puts("PASS fresh AIS/GPS references, HOLD growth, recovery, conflict and cold PAD");
+}
 int main(void){
  RtTimeSync u;uint32_t utc;rt_time_init(&u,0);rt_time_gps(&u,0,86399500u);rt_time_update(&u,1000000);assert(rt_time_utc_ms(&u,&utc)&&utc==500u);
  assert(rt_time_sample_raw(0,0,0)==21);
  assert(rt_time_sample_raw(0,48000,0)==1000341);
- run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();acquisition_reason();adaptive();gps_continuous();coherent_hold();gps_blackout();calibrated_sparse_acq();stale_calibration();
+ scan_time_envelope();run(25000);run(-25000);run(1000);run(-1000);sparse(17000);sparse(-11000);ambiguous();acquisition_reason();adaptive();gps_continuous();coherent_hold();gps_blackout();calibrated_sparse_acq();stale_calibration();
 }
+
 
