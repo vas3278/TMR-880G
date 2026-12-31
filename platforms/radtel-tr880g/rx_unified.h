@@ -31,7 +31,7 @@ typedef struct {
  uint32_t last[3],since,until,finish,explored[2],started,voice_visit_us,ready_us;
  uint32_t warm_us,restore_us; /* learned planning envelopes, not delays */
  RtRxSwitchStats switch_stats[RT_RX_SW_COUNT];
- uint32_t grants,deadline_misses,preemptions,max_age_us,scan_new_grants;
+ uint32_t grants,deadline_misses,preemptions,max_age_us,scan_new_grants,chase_grants;
  uint32_t pred_ok,pred_empty,pred_abort,soft_grants,cool_decisions;
  /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
  uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];
@@ -92,6 +92,18 @@ uint32_t rt_rx_unified_budget(const RtRxUnified*,uint32_t,uint32_t);
 bool rt_rx_unified_start(RtRxUnified*,uint32_t,uint32_t,unsigned);
 uint32_t rt_rx_unified_zone_budget(const RtRxUnified*,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered,bool priority);
 bool rt_rx_unified_start_zone(RtRxUnified*,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority);
+/* Sparse-hole chase may yield after a fresh partial voice round, never
+ * extend the normal RF cap or waive per-channel return deadlines. */
+uint32_t rt_rx_unified_chase_budget(const RtRxUnified*,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered);
+bool rt_rx_unified_start_chase(RtRxUnified*,uint32_t now,uint32_t budget,unsigned channel,uint32_t back);
+static inline bool rt_rx_scan_chasing(const RtRxUnified*r){
+ if(!r||!r->scan_active)return false;
+ unsigned covered=r->scan_slots[0]+r->scan_slots[1];
+ /* After a full minute all remaining cells have had a chance to recur;
+    increasingly prioritize them as the round becomes sparse/old. */
+ uint32_t age=r->scan_clock_ms-r->scan_at_ms;
+ return age>=60000u&&(covered>=4050u||(age>=180000u&&covered>=3600u));
+}
 typedef enum {RT_RX_WAIT_RF,RT_RX_WAIT_SLOT,RT_RX_CAPTURE,RT_RX_MISSED_SLOT} RtRxCaptureGate;
 RtRxCaptureGate rt_rx_unified_capture_gate(uint32_t now,uint32_t ready_at,uint32_t started,uint32_t slot_in_us,uint32_t phase_error_us);
 void rt_rx_unified_captured(RtRxUnified*,uint32_t);

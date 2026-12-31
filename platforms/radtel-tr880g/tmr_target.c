@@ -1570,9 +1570,12 @@ static bool unified_release(bool urgent){
   uint64_t end_raw=rt_time_sample_raw(ais.smart.capture_us,ais.head-1u,0);
   if(end_raw>timesync.raw)end_raw=timesync.raw;
   uint64_t b=rt_time_at(&timesync,end_raw);
-  if(b>RT_SCAN_EDGE_US){
-   uint64_t first=rt_rx_clock_slot(scan_capture_start+RT_SCAN_EDGE_US,0)+1u;
-   uint64_t end=rt_rx_clock_slot(b-RT_SCAN_EDGE_US,0);
+  /* PAD was required around the planned hole. Any other completely
+     delivered local cell in that guard also constitutes local evidence. */
+  uint32_t edge=RT_SCAN_EDGE_US;
+  if(b>edge){
+   uint64_t first=rt_rx_clock_slot(scan_capture_start+edge,0)+1u;
+   uint64_t end=rt_rx_clock_slot(b-edge,0);
    if(end>first&&end-first<=14u)rt_rx_unified_scan_slots(&unified,at,unified.channel,first,(unsigned)(end-first));
   }
   /* A missed MMSI remains phase-dependent and requires fully decoded
@@ -1624,7 +1627,8 @@ static bool unified_release(bool urgent){
 static bool unified_acquire(uint32_t now,const RtAisLease*lease){
  unsigned channel=lease->channel;
  uint32_t back=rt_rx_unified_restore_cost(&unified);if(back<RT_RX_RESTORE_US)back=RT_RX_RESTORE_US;
- if(!rt_rx_unified_start_zone(&unified,now,lease->hard_us,channel,back,lease->priority>=RT_MONITOR_NEAR))return true;
+ if(!(lease->chase?rt_rx_unified_start_chase(&unified,now,lease->hard_us,channel,back):
+      rt_rx_unified_start_zone(&unified,now,lease->hard_us,channel,back,lease->priority>=RT_MONITOR_NEAR)))return true;
  status_mark(update_time(),RT_STATUS_SWITCH);
  if(lease->soft)rt_rx_count(&unified.soft_grants);
  unified_lease=*lease;rt_rx_unified_finish(&unified,now,lease->normal_us);
@@ -1702,12 +1706,16 @@ static bool unified_offer(uint32_t now,uint8_t raw){
  uint32_t back=rt_rx_unified_restore_cost(&unified);if(back<RT_RX_RESTORE_US)back=RT_RX_RESTORE_US;
  uint32_t budget=rt_rx_unified_zone_budget(&unified,now,per,back,gTriple.cursor,ordered,false);
  uint32_t priority=rt_rx_unified_zone_budget(&unified,now,per,back,gTriple.cursor,ordered,true);
+ bool partial=unified.served!=unified.enabled;
+ if(partial&&ordered&&ais.settings.rx_mode==TR_AIS_RX_SMART)budget=rt_rx_unified_chase_budget(&unified,now,per,back,gTriple.cursor,ordered);
  if(budget<RT_RX_MIN_AIS_US&&priority<RT_RX_MIN_AIS_US)return true;
  RtAisLease lease;
  uint32_t lead=rt_rx_unified_lead(&unified,gTriple.settle_ms);
  if(rt_time_qualified(&timesync))lead+=rt_time_error(&timesync)+RT_RX_ALIGN_MARGIN_US;
  if(!rt_ais_zone_lease(&ais,loop.ms,now,budget,priority,lead,per,back,
                         rt_rx_unified_oldest(&unified,now),&unified,&lease))return true;
+ if(ais.settings.rx_mode==TR_AIS_RX_SMART&&ordered&&rt_ais_zone_wait_voice(&unified,&lease,lead,per))return true;
+ if(partial){if(!rt_ais_zone_chase_due(&unified,&lease,lead,per))return true;lease.chase=true;}
  uint32_t after=update_time();tr_loop_clock(&loop,after);
  uint32_t work=after-now;
  /* Keep the absolute planned slot/finish, never move it later with CPU work. */

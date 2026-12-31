@@ -225,9 +225,9 @@ uint32_t rt_rx_unified_budget(const RtRxUnified*r,uint32_t now,uint32_t voice_re
 /* A zone grant follows a full VRS round. Reserve each subsequent voice
  * visit in cursor order when it is ordinary round-robin; SQL0 and other
  * non-ordinary visits use a conservative full-round reserve. */
-uint32_t rt_rx_unified_zone_budget(const RtRxUnified*r,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered,bool priority){
+static uint32_t zone_budget(const RtRxUnified*r,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered,bool priority,bool chase){
  if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||
-    r->served!=r->enabled||cursor>=3u)return 0;
+    (chase?(r->enabled&&!r->served):r->served!=r->enabled)||cursor>=3u)return 0;
  uint32_t cap=priority?RT_RX_ZONE_PRIORITY_CAP_US:RT_RX_ZONE_NORMAL_CAP_US;
  uint32_t target=priority?RT_RX_ZONE_PRIORITY_VOICE_US:RT_RX_TARGET_US;
  if(back>=cap||per>target/3u)return 0;
@@ -241,11 +241,24 @@ uint32_t rt_rx_unified_zone_budget(const RtRxUnified*r,uint32_t now,uint32_t per
  }
  return cap;
 }
-bool rt_rx_unified_start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority){
+uint32_t rt_rx_unified_zone_budget(const RtRxUnified*r,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered,bool priority){
+ return zone_budget(r,now,per,back,cursor,ordered,priority,false);
+}
+uint32_t rt_rx_unified_chase_budget(const RtRxUnified*r,uint32_t now,uint32_t per,uint32_t back,unsigned cursor,bool ordered){
+ return rt_rx_scan_chasing(r)?zone_budget(r,now,per,back,cursor,ordered,false,true):0;
+}
+static bool start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority,bool chase){
  uint32_t cap=priority?RT_RX_ZONE_PRIORITY_CAP_US:RT_RX_ZONE_NORMAL_CAP_US;
- if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||r->served!=r->enabled||
+ if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(chase?(r->enabled&&!r->served):r->served!=r->enabled)||
     channel>1||back>=cap||budget<RT_RX_MIN_AIS_US||budget>cap-back)return false;
  r->ais=true;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
+}
+bool rt_rx_unified_start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority){
+ return start_zone(r,now,budget,channel,back,priority,false);
+}
+bool rt_rx_unified_start_chase(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back){
+ if(!rt_rx_scan_chasing(r)||!start_zone(r,now,budget,channel,back,false,true))return false;
+ inc(&r->chase_grants);return true;
 }
 bool rt_rx_unified_start(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel){
  if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(r->enabled&&!r->served)||channel>1||budget<RT_RX_MIN_AIS_US||budget>RT_RX_MAX_AIS_US)return false;

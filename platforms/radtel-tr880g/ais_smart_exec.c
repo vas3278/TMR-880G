@@ -183,7 +183,7 @@ static bool zone_make(RtAisLease*out,unsigned q,uint64_t z,unsigned n,unsigned r
  uint32_t end=delta+n*RT_RX_ZONE_US+guard;
  if(n<1u||n>4u||end>cap||end<RT_RX_MIN_AIS_US)return false;
  *out=(RtAisLease){.slot=z*RT_RX_ZONE_SLOTS,.normal_us=end,.hard_us=end,
-  .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)n,.priority=(uint8_t)rank};
+  .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)n,.priority=(uint8_t)rank,.due_us=delta};
  /* Capture immediately after RF settle, not at the nominal zone boundary. */
  return true;
 }
@@ -204,41 +204,45 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
    .channel=(uint8_t)preferred,.continuous=true,.zones=(uint8_t)n};
   s->active=false;return true;
  }
- /* Choose holes from the actual reachable local timer cells. Capture
-    begins immediately after SETTLE; even the uncertainty margins carry
-    useful local coverage. Never discard such a hole just because its
-    additional PAD does not fit: reserve the available guard within the
-    cap, and credit only the actual contiguous samples on release.
-    This is not a claim of absolute physical AIS phase coverage. */
+ /* Look through the entire feasible interval before committing RF.
+    Require PAD on BOTH sides of nominal cells; capture starts immediately
+    after settle. Actual fully sampled neighbouring local cells also count.
+    In an old sparse round, the earliest expiring hole outranks quantity. */
  s->active=s->locked;
  uint32_t pad=rt_rx_scan_padding(r),base_guard=RT_RX_ALIGN_MARGIN_US+5000u;
- uint64_t scan_first=rt_rx_clock_slot(time+lead+RT_RX_ALIGN_MARGIN_US,0)+1u;
- uint64_t first_at=(scan_first/3u)*RT_RX_ZONE_US+((scan_first%3u)*RT_RX_ZONE_US+2u)/3u;
- uint32_t bd=(uint32_t)(first_at-time),be=0;
- RtAisLease base={0};unsigned bn=0,bq=0,best_new=0;
+ bool chase=rt_rx_scan_chasing(r);
+ uint64_t scan_first=rt_rx_clock_slot(time+lead+RT_RX_ALIGN_MARGIN_US+pad,0)+1u;
+ uint32_t bd=0,be=0;
+ RtAisLease base={0};unsigned bn=0,bq=0,best_new=0,best_first=UINT32_MAX;
  unsigned index=(unsigned)(scan_first%RT_RX_SCAN_SLOTS);
  for(unsigned q=0;q<2;q++){
   if(r&&r->scan_slots[q]==RT_RX_SCAN_SLOTS)continue;
-  unsigned fresh=0;
-  /* Six nominal cells plus at most one incidental cell in PAD. */
+  unsigned fresh=0,first_new=UINT32_MAX;
+  /* Known leading cells may be skipped in the logical block: RF can
+     start ahead of a sparse hole without requiring its earlier neighbours. */
   for(unsigned n=1;n<=2u*RT_RX_ZONE_SLOTS+1u;n++){
    uint64_t end_slot=scan_first+n;
    uint64_t end_at=(end_slot/3u)*RT_RX_ZONE_US+((end_slot%3u)*RT_RX_ZONE_US+2u)/3u;
-   uint32_t end=(uint32_t)(end_at-time),tail=end+base_guard;
-   if(tail>normal)break; /* actual sample margin is mandatory */
-   if(n>2u*RT_RX_ZONE_SLOTS&&!pad)break;
-   tail=normal-tail<pad?normal:tail+pad; /* variable overlap, never exceed cap */
-   if(tail<RT_RX_MIN_AIS_US)tail=RT_RX_MIN_AIS_US;
+   uint32_t end=(uint32_t)(end_at-time),tail=end+base_guard+pad;
    if(tail>normal)break;
    if(r&&rt_rx_scan_known(r,q,index+n-1u))continue;
+   if(first_new==UINT32_MAX)first_new=n-1u;
+   if(n-first_new>2u*RT_RX_ZONE_SLOTS)break;
    fresh++;
-   if(fresh<best_new||(fresh==best_new&&bn&&
+   if(tail<RT_RX_MIN_AIS_US)tail=RT_RX_MIN_AIS_US;
+   if(tail>normal)break;
+   bool earlier=chase&&first_new<best_first;
+   if(!earlier&&(chase&&first_new>best_first))continue;
+   if(!earlier&&(fresh<best_new||(fresh==best_new&&bn&&
       (tail>base.hard_us||(tail==base.hard_us&&
        ((r&&r->scan_slots[q]>r->scan_slots[bq])||
-        ((!r||r->scan_slots[q]==r->scan_slots[bq])&&q!=preferred))))))continue;
-   bn=(n+RT_RX_ZONE_SLOTS-1u)/RT_RX_ZONE_SLOTS;if(bn>2u)bn=2u;
-   bq=q;be=end;best_new=fresh;
-   base=(RtAisLease){.slot=scan_first,.normal_us=tail,.hard_us=tail,
+        ((!r||r->scan_slots[q]==r->scan_slots[bq])&&q!=preferred)))))))continue;
+   bn=(n-first_new+RT_RX_ZONE_SLOTS-1u)/RT_RX_ZONE_SLOTS;if(bn>2u)bn=2u;
+   bq=q;be=end;best_new=fresh;best_first=first_new;
+   uint64_t hole=scan_first+first_new;
+   uint64_t begin=(hole/3u)*RT_RX_ZONE_US+((hole%3u)*RT_RX_ZONE_US+2u)/3u;
+   bd=(uint32_t)(begin-time);
+   base=(RtAisLease){.slot=hole,.due_us=bd,.normal_us=tail,.hard_us=tail,
     .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)bn};
   }
  }
@@ -254,14 +258,14 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  if(guard>8000u){if(bn){*out=base;return true;}return false;}
  uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)first,ranks);
  RtAisLease best={0};unsigned best_score=0;
- bool protect=r&&r->grants%3u==2u;
+ bool protect=r&&(chase||r->grants%3u==2u);
  for(unsigned q=0;q<2;q++)for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
   uint32_t d=zone_delta(first+i,slot,elapsed);
-  if(d>lead+voice_slot)break;
+  if(d>lead+voice_slot&&(!bn||d>base.hard_us+restore+voice_slot+lead))break;
   unsigned rank=0,hits=0;
   for(unsigned n=1;n<=4u&&i+n<=RT_AIS_ZONE_LOOK;n++){
    unsigned x=ranks[q][i+n-1u];if(x>rank)rank=x;if(x)hits++;
-   if(!rank)continue;
+   if(!rank||(d>lead+voice_slot&&rank<RT_MONITOR_DANGER))continue;
    unsigned extra=n>2u?n-2u:0u;if(extra>hits)continue;
    uint32_t e=d+n*RT_RX_ZONE_US;
    bool adjacent=bn&&q==bq&&d<=be&&e>=bd;
@@ -273,7 +277,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
     }
     if(!all_important)continue;
    }
-   if(protect&&bn&&!adjacent&&rank<RT_MONITOR_EMERGENCY)continue;
+   if(protect&&bn&&!adjacent&&rank<RT_MONITOR_DANGER)continue;
    RtAisLease candidate;
    uint32_t cap=priority>normal?priority:normal;
    if(!zone_make(&candidate,q,first+i,n,rank,d,guard,cap))continue;
@@ -292,6 +296,20 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  if(best_score){*out=best;return true;}
  if(bn){*out=base;return true;}
  return false;
+}
+/* Use remaining measured voice visits as a forecast, never a delay.
+ * The next loop still checks physical VRS/ADC/PTT admission anew. */
+static uint32_t chase_guard(const RtRxUnified*r,const RtAisLease*l,uint32_t lead){
+ return lead+(l->priority?0u:rt_rx_scan_padding(r)+RT_RX_ALIGN_MARGIN_US);
+}
+bool rt_ais_zone_wait_voice(const RtRxUnified*r,const RtAisLease*l,uint32_t lead,uint32_t per){
+ if(!rt_rx_scan_chasing(r)||l->priority||!l->due_us||!r->enabled)return false;
+ return l->due_us>chase_guard(r,l,lead)+per+RT_RX_ALIGN_MARGIN_US;
+}
+bool rt_ais_zone_chase_due(const RtRxUnified*r,const RtAisLease*l,uint32_t lead,uint32_t per){
+ if(!rt_rx_scan_chasing(r)||!l->due_us||l->priority==RT_MONITOR_NEAR||!r->served||r->served==r->enabled)return false;
+ unsigned left=0;for(unsigned i=0;i<3;i++)if((r->enabled&~r->served)&(1u<<i))left++;
+ return l->due_us<=left*per+chase_guard(r,l,lead)+RT_RX_ALIGN_MARGIN_US;
 }
 #endif
 bool rt_ais_smart_lease_coverage(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t budget,uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned explore,unsigned preferred,const RtRxUnified*coverage,RtAisLease*out){
@@ -446,6 +464,21 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
   if(!rt_tmr_ais_busy(a)&&(a->capture||a->schedule.phase==RT_AIS_STOP)){
    unsigned base=coverage->scan_slots[0]<RT_RX_SCAN_SLOTS?0u:1u;
    unsigned q=base;
+   /* After a mostly covered A minute, use B while waiting for the
+      remaining A cells. Return before their leading PAD, then stay
+      until real samples mark the cell. No idle or extra RAM bitmap. */
+   if(base==0u&&coverage->scan_slots[0]>=2025u&&coverage->scan_slots[1]<RT_RX_SCAN_SLOTS&&
+      coverage->scan_clock_ms-coverage->scan_at_ms>=60000u){
+    uint32_t pad=rt_rx_scan_padding(coverage);
+    uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
+    bool on_a=a->capture&&a->schedule.channel==0u;
+    uint64_t start=on_a?(time>pad+RT_RX_AIS_SLOT_US?time-pad-RT_RX_AIS_SLOT_US:0):
+     time+lead+pad+RT_RX_ALIGN_MARGIN_US;
+    uint64_t k=rt_rx_clock_slot(start,0)+(on_a?0u:1u);
+    uint64_t end=rt_rx_clock_slot(time+lead+pad+2u*RT_RX_AIS_SLOT_US,0)+1u;
+    q=1u;
+    for(;k<end;k++)if(!rt_rx_scan_known(coverage,0u,k)){q=0u;break;}
+   }
    /* In this branch seen/slot describe a bounded priority excursion in
       corrected monotonic microseconds, not a timer-grid appointment. */
    if(x->seen&&time<x->slot)q=a->schedule.channel;
@@ -472,11 +505,11 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
       for(uint64_t k=first;k<end;k++)if(!rt_rx_scan_known(coverage,base,k)){protect=true;break;}
      }
      if(ranks[other][0]>ranks[base][0]&&
-        (!protect||ranks[other][0]==RT_MONITOR_EMERGENCY)){
+        (!protect||ranks[other][0]>=RT_MONITOR_DANGER)){
       q=other;
       if(!x->seen||time+tail>x->slot)x->slot=time+tail;
       x->seen=true;
-     }else if(ranks[base][0]==RT_MONITOR_EMERGENCY&&ranks[other][0]<RT_MONITOR_EMERGENCY){
+     }else if(ranks[base][0]>=RT_MONITOR_DANGER&&ranks[base][0]>=ranks[other][0]){
       q=base;x->seen=false;
      }
     }
@@ -540,4 +573,5 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
 }
 
 void rt_tmr_ais_smart_step(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec*x,uint32_t ms,uint32_t us){rt_tmr_ais_smart_step_coverage(a,io,x,ms,us,NULL);}
+
 
