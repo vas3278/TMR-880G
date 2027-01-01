@@ -14,6 +14,10 @@ typedef struct {uint32_t mmsi,first_ms,last_rx_ms;RtFix fix;char name[21];bool e
  uint16_t reservations[RT_AIS_TARGET_RES];
  uint16_t reservation_misses; /* low 12: 2 bits/reservation; bits 12..13: cached RF priority */
  uint16_t last_zone; /* 1..1500 = channel * 750 + timer zone + 1; zero if unknown */
+ /* One causal information recurrence per contact, independent of global
+    phase and of the eight-entry duplicate history. Cleared on eviction. */
+ uint32_t info_at,info_period;
+ uint8_t info_tag,info_intervals; /* low 7 type (56 = 24B), high bit channel */
 #endif
 } RtAisRecord;
 typedef struct {RtFix own;RtAisRecord records[RT_NAV_CAP];

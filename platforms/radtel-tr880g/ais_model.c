@@ -29,7 +29,7 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
  if(k<0){for(unsigned i=0;i<RT_NAV_CAP;i++)if(!s->records[i].mmsi){k=(int)i;break;}}
  bool usable=m->position&&fresh(&m->fix,now,RT_TARGET_AGE_MS);
  if(k<0){
-  uint32_t oldest=0;unsigned victim=4u;
+  uint32_t oldest=0;unsigned victim=4u,victim_info=0u;
   unsigned incoming=alarm(m->mmsi)?3u:0u;
 #ifdef RT_AIS_UNIFIED
   if(incoming==RT_MONITOR_NORMAL&&usable&&fresh(&s->own,now,RT_FIX_AGE_MS))
@@ -48,7 +48,11 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
       Do not run geometry 48 times in the decoder's protected path. */
    unsigned rank=live?level+1u:0u;
    uint32_t age=now-a->last_rx_ms;
-   if(k<0||rank<victim||(rank==victim&&age>oldest)){k=(int)i;oldest=age;victim=rank;}
+   /* At equal safety/freshness retain the more complete contact. */
+   unsigned info=(a->name[0]?4u:0u)+(a->ship_type!=0u)+(a->length_m!=0u)+(a->beam_m!=0u);
+   if(k<0||rank<victim||(rank==victim&&(info<victim_info||(info==victim_info&&age>oldest)))){
+    k=(int)i;oldest=age;victim=rank;victim_info=info;
+   }
   }
  }
  if(k<0)return false;

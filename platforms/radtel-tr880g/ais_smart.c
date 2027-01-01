@@ -178,6 +178,62 @@ void rt_ais_smart_reserve(RtAisSmart*s,uint32_t m,unsigned q,uint32_t slot,unsig
  if(distance(r[idx],origin)<=d)return;
 save:r[idx]=val;set_misses(a,idx,0);s->generation++;
 }
+unsigned rt_ais_smart_info_value(const RtAisRecord*a,unsigned type){
+ if(!a->mmsi||a->emergency||a->base)return 0;
+ bool name=!a->name[0];
+ bool fields=!a->ship_type||(!a->virtual_aid&&a->mmsi/10000000u!=98u&&(!a->length_m||!a->beam_m));
+ if(type==5u||type==19u||type==21u)return name?3u:fields?2u:0u;
+ if(type==24u)return name?3u:0u;
+ if(type==56u)return fields?2u:0u;
+ /* A dynamic appointment proves activity, not a future name packet. */
+ if(type==1u||type==2u||type==3u||type==18u||type==27u)return name||fields?1u:0u;
+ return 0;
+}
+void rt_ais_smart_info_observe(RtAisRecord*a,unsigned q,unsigned type,uint32_t ms){
+ unsigned value=rt_ais_smart_info_value(a,type);
+ if(!value||q>1u)return;
+ unsigned tag=type|(q<<7),old_value=rt_ais_smart_info_value(a,a->info_tag&127u);
+ uint32_t gap=ms-a->info_at;
+ /* A type that supplies missing fields is not evicted by position traffic. */
+ if(a->info_tag!=tag){
+  if(old_value>value&&gap<=900000u)return;
+  /* Retain a trained, equally valuable stream rather than churn by band/type. */
+  if(old_value==value&&gap<=(a->info_intervals?2u*a->info_period:(value>=2u?900000u:120000u)))return;
+  a->info_tag=(uint8_t)tag;a->info_at=ms;a->info_period=0;a->info_intervals=0;return;
+ }
+ if(!gap||(int32_t)gap<0)return;
+ if(gap>=100u&&gap<=(value>=2u?900000u:120000u)){
+  uint32_t e=a->info_period>gap?a->info_period-gap:gap-a->info_period;
+  if(a->info_intervals&&e<=26u){
+   a->info_period=(3u*a->info_period+gap+2u)/4u;
+   if(a->info_intervals<255u)a->info_intervals++;
+  }else{a->info_period=gap;a->info_intervals=1u;}
+ }else a->info_period=a->info_intervals=0;
+ a->info_at=ms;
+}
+unsigned rt_ais_smart_info_next(const RtAisRecord*a,uint32_t ms,uint32_t*delta,unsigned*q){
+ unsigned value=rt_ais_smart_info_value(a,a->info_tag&127u);
+ uint32_t age=ms-a->info_at;
+ if(!value||a->info_intervals<3u||age>=a->info_period)return 0;
+ *delta=a->info_period-age;*q=a->info_tag>>7;
+ return value;
+}
+void rt_ais_smart_zone_info(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t info[2][RT_AIS_ZONE_LOOK]){
+ memset(info,0,2u*RT_AIS_ZONE_LOOK);
+ advance(s,slot);
+ if(!s->store)return;
+ unsigned origin=s->cursor%2250u;
+ for(unsigned i=0;i<RT_NAV_CAP;i++){
+  const RtAisRecord*a=&s->store->records[i];
+  if(!rt_ais_smart_info_value(a,1u)||!rt_fix_valid(&a->fix)||
+     (s->time&&(uint32_t)(s->time->mono/1000u)-a->fix.ms>RT_TARGET_AGE_MS))continue;
+  for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)if(a->reservations[j]){
+   uint16_t r=a->reservations[j];unsigned q=(r&RF_CHANNEL)!=0;
+   uint32_t z=(s->cursor+distance(r,origin))/3u-first_zone;
+   if(z<RT_AIS_ZONE_LOOK)info[q][z]=1u;
+  }
+ }
+}
 void rt_ais_smart_zone_ranks(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK]){
  memset(ranks,0,2u*RT_AIS_ZONE_LOOK);
  advance(s,slot);
