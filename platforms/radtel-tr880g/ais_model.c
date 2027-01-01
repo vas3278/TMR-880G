@@ -11,7 +11,7 @@ static float course_sin(unsigned course){
  if(d>18000)d-=36000;
  if(d>9000)d=18000-d;
  else if(d<-9000)d=-18000-d;
- return sinf(d*(PI/18000.f));
+ return rt_nav_sin(d*(PI/18000.f));
 }
 static bool velocity(const RtFix*f,bool sv,bool cv,float*x,float*y){
  *x=*y=0;if(!sv||f->sog_ckn>10220)return false;
@@ -96,7 +96,7 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
 }
 static void pos(const RtFix*a,const RtFix*b,float*x,float*y){
  float d,b0;rt_nav_geometry(a,b,&d,&b0);
- *x=d*sinf(b0);*y=d*cosf(b0);
+ float sn,cs;rt_nav_sincos(b0,&sn,&cs);*x=d*sn;*y=d*cs;
 }
 #ifdef RT_AIS_UNIFIED
 /* RF priority is independent of page, zoom and list sorting. Project
@@ -164,7 +164,7 @@ void rt_ais_analyze_service(const RtAisStore*s,uint32_t now,RtAisPolicy policy,R
   RtAisRow*r=&out->rows[out->count++];r->mmsi=a->mmsi;r->slot=(uint8_t)i;r->first_age_ms=now-a->first_ms;r->stale=!live;r->distance_m=UINT32_MAX;r->cpa_m=INFINITY;r->tcpa_min=INFINITY;r->xing_min=INFINITY;
   if(a->emergency)r->flags|=RT_AIS_ALARM;
   if(out->own_fix&&(live||a->emergency)&&rt_fix_valid(t)){
-   r->position=true;pos(own,t,&r->x,&r->y);if(service)service();float dist=hypotf(r->x,r->y);r->distance_m=(uint32_t)lroundf(dist*1852);
+   r->position=true;pos(own,t,&r->x,&r->y);if(service)service();float dist=sqrtf(r->x*r->x+r->y*r->y);r->distance_m=(uint32_t)lroundf(dist*1852);
    if(dist>=1.f/1852){r->bearing_valid=true;r->bearing_cdeg=(uint16_t)((lroundf(atan2f(r->x,r->y)*18000/PI)+36000)%36000);}
   }
   if(live){r->sog_valid=a->sog_valid;r->sog_ckn=t->sog_ckn;r->motion=velocity(t,a->sog_valid,a->cog_valid,&r->vx,&r->vy);}
@@ -172,7 +172,7 @@ void rt_ais_analyze_service(const RtAisStore*s,uint32_t now,RtAisPolicy policy,R
   float age=(now-t->ms)/60000.f,oa=(now-own->ms)/60000.f;
   float x=r->x+r->vx*age-out->own_vx*oa,y=r->y+r->vy*age-out->own_vy*oa;
   float vx=r->vx-out->own_vx,vy=r->vy-out->own_vy,q=vx*vx+vy*vy;
-  if(q>1e-12f){float tm=-(x*vx+y*vy)/q;if(tm>0&&tm<=policy.horizon_min){r->tcpa_min=tm;r->cpa_m=1852*hypotf(x+vx*tm,y+vy*tm);r->flags|=RT_AIS_CPA;}}
+  if(q>1e-12f){float tm=-(x*vx+y*vy)/q;if(tm>0&&tm<=policy.horizon_min){r->tcpa_min=tm;float cx=x+vx*tm,cy=y+vy*tm;r->cpa_m=1852*sqrtf(cx*cx+cy*cy);r->flags|=RT_AIS_CPA;}}
   float det=out->own_vx*r->vy-out->own_vy*r->vx;
   if(fabsf(det)>1e-9f){float t1=(x*r->vy-y*r->vx)/det,t2=(x*out->own_vy-y*out->own_vx)/det;
    if(t1>0&&t2>0&&t1<=policy.horizon_min&&t2<=policy.horizon_min&&fabsf(t1-t2)<=policy.cross_delta_min&&r->cpa_m<=policy.cross_cpa_m){r->xing_min=t1;r->flags|=RT_AIS_XING;}}
@@ -210,11 +210,11 @@ float rt_ais_horizon(const RtAisView*v,float r){
  * Maximum vector = 18 pixels (two 9-pixel target markers). */
 float rt_ais_vector_time(const RtAisView*v,float r,unsigned pixels){
  if(!v->own_fix||r<=0||!pixels)return NAN;
- float vmax=v->own_motion?hypotf(v->own_vx,v->own_vy):0;
+ float vmax=v->own_motion?sqrtf(v->own_vx*v->own_vx+v->own_vy*v->own_vy):0;
  for(unsigned i=0;i<v->count;i++){
   const RtAisRow*a=&v->rows[i];
   if(a->position&&!a->stale&&a->motion&&a->x*a->x+a->y*a->y<=r*r)
-   vmax=fmaxf(vmax,hypotf(a->vx,a->vy));
+   vmax=fmaxf(vmax,sqrtf(a->vx*a->vx+a->vy*a->vy));
  }
  if(vmax<=0)return NAN;
  float t=fminf(995.f,18.f*r/(pixels*vmax));

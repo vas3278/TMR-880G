@@ -61,6 +61,9 @@ except subprocess.CalledProcessError:
 # primitive is inside the existing startup SRAM copy, and has no calls.
 symbol_lines=subprocess.check_output(["arm-none-eabi-nm","-S","--defined-only",elf],text=True).splitlines()
 symbols={line.split()[-1]:line.split() for line in symbol_lines if line.split()}
+# Production must never silently duplicate the frozen model matrices again.
+for table in ("ml_t","ml_t2","ml_e","ml_f"):
+    assert sum(line.split()[-1]==table for line in symbol_lines if line.split())==1, f"duplicate/missing model table: {table}"
 # Do not silently link software double arithmetic back into production.
 assert not any(re.match(r"__aeabi_(?:d(?:add|sub|rsub|mul|div|cmp|2|neg)|[iulf]+2d)",name) for name in symbols), "software double arithmetic linked"
 fp_dis=subprocess.check_output(["arm-none-eabi-objdump","-d",elf],text=True)

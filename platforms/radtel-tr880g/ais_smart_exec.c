@@ -197,12 +197,13 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
  if((r&&rt_rx_scan_chasing(r))||(have&&(protect||(r&&r->grants%3u!=0u))))return false;
  unsigned best=0;uint32_t best_due=UINT32_MAX;
  uint32_t now=(uint32_t)(s->time->raw/1000u);
+ uint64_t raw_floor=s->time->raw-s->time->raw%1000u;
  const uint32_t guard=RT_RX_AIS_SLOT_US;
  for(unsigned i=0;i<RT_NAV_CAP;i++){
   const RtAisRecord*a=&s->store->records[i];uint32_t delta;unsigned q;
   unsigned v=rt_ais_smart_info_next(a,now,&delta,&q);
   if(!v||delta>1000u)continue;
-  uint64_t at=rt_time_at(s->time,s->time->raw+(uint64_t)delta*1000u-s->time->raw%1000u);
+  uint64_t at=rt_time_at(s->time,raw_floor+(uint64_t)delta*1000u);
   if(at<s->time->mono)continue;
   uint32_t d=(uint32_t)(at-s->time->mono);
   if(d<lead+guard||d>=lead+guard+voice_slot)continue;
@@ -241,6 +242,11 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  uint32_t pad=rt_rx_scan_plan_padding(r),base_guard=RT_RX_ALIGN_MARGIN_US+5000u;
  bool chase=rt_rx_scan_chasing(r); /* admission/appointment protection only */
  uint64_t scan_first=rt_rx_clock_slot(time+lead+RT_RX_ALIGN_MARGIN_US+pad,0)+1u;
+ unsigned scan_local=rt_rx_scan_local(scan_first);
+ /* One absolute division; nearby slot offsets use exact rational 80/3
+    with the initial phase retained, never accumulate rounded durations. */
+ unsigned scan_phase=scan_local%RT_RX_ZONE_SLOTS;
+ uint32_t scan_origin=(uint32_t)((scan_first/RT_RX_ZONE_SLOTS)*RT_RX_ZONE_US-time);
  /* A refresh must not consume the next reachable occurrence of an
     existing hole on either band. Look only one RF/VRS turnover ahead,
     not through the whole bitmap. This also breaks phase-locked repeat
@@ -249,22 +255,25 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  if(r&&chase){
   uint64_t limit=rt_rx_clock_slot(time+normal+restore+3u*voice_slot+lead+pad+RT_RX_ALIGN_MARGIN_US,0)+1u;
   if(limit>scan_first+24u)limit=scan_first+24u;
-  for(uint64_t k=scan_first;k<limit;k++)if(!rt_rx_scan_known(r,0,k)||!rt_rx_scan_known(r,1,k)){next_hole=k;break;}
+  unsigned local=scan_local;
+  for(uint64_t k=scan_first;k<limit;k++,local=rt_rx_scan_next(local))
+   if(!rt_rx_scan_known_local(r,0,local)||!rt_rx_scan_known_local(r,1,local)){next_hole=k;break;}
  }
  uint32_t bd=0,be=0;
  RtAisLease base={0};unsigned bn=0,bq=0,best_new=0,best_age=0,best_refresh=0,best_full=0,best_n=0,best_hole=UINT32_MAX;
  for(unsigned q=0;q<2;q++){
   unsigned fresh=0,refresh=0,full_zones=0,age=0,age_first=0,first_new=UINT32_MAX;
   bool age_full=false;
-  for(unsigned n=1;n<=2u*RT_RX_ZONE_SLOTS;n++){
+  unsigned local=scan_local;
+  for(unsigned n=1;n<=2u*RT_RX_ZONE_SLOTS;n++,local=rt_rx_scan_next(local)){
    uint64_t end_slot=scan_first+n;
-   uint64_t end_at=(end_slot/3u)*RT_RX_ZONE_US+((end_slot%3u)*RT_RX_ZONE_US+2u)/3u;
-   uint32_t end=(uint32_t)(end_at-time),tail=end+base_guard+pad;
+   uint32_t end=scan_origin+((scan_phase+n)*RT_RX_ZONE_US+2u)/3u,tail=end+base_guard+pad;
    if(tail>normal)break;
-   bool new_cell=!r||!rt_rx_scan_known(r,q,end_slot-1u);
-   bool full=n>=RT_RX_ZONE_SLOTS&&end_slot%RT_RX_ZONE_SLOTS==0u;
-   unsigned rank=rt_rx_zone_rank(r,q,end_slot-1u);
-   unsigned urgency=rank>=4u?8u:rt_rx_zone_age(r,q,end_slot-1u);
+   bool new_cell=!r||!rt_rx_scan_known_local(r,q,local);
+   bool full=n>=RT_RX_ZONE_SLOTS&&(scan_phase+n)%RT_RX_ZONE_SLOTS==0u;
+   unsigned zone_age=rt_rx_zone_age_local(r,q,local);
+   unsigned rank=rt_rx_zone_rank_local(r,q,local,zone_age);
+   unsigned urgency=rank>=4u?8u:zone_age;
    if(new_cell){fresh++;if(first_new==UINT32_MAX)first_new=n-1u;}
    if(full){full_zones++;if(urgency>=2u)refresh++;}
    /* A complete zone receives historical credit; an incomplete one is
@@ -299,11 +308,10 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
    if(!better)continue;
    bn=(n+RT_RX_ZONE_SLOTS-1u)/RT_RX_ZONE_SLOTS;
    bq=q;be=end;best_new=fresh;best_age=age;best_refresh=refresh;best_full=full_zones;best_n=n;best_hole=first_new;
-   uint64_t begin=(scan_first/3u)*RT_RX_ZONE_US+((scan_first%3u)*RT_RX_ZONE_US+2u)/3u;
-   bd=(uint32_t)(begin-time);
-   uint64_t due=scan_first+((chase&&fresh)?first_new:age_first);
-   uint64_t at_us=(due/3u)*RT_RX_ZONE_US+((due%3u)*RT_RX_ZONE_US+2u)/3u;
-   base=(RtAisLease){.slot=scan_first,.due_us=(uint32_t)(at_us-time),.normal_us=tail,.hard_us=tail,
+   bd=scan_origin+(scan_phase*RT_RX_ZONE_US+2u)/3u;
+   unsigned due=scan_phase+((chase&&fresh)?first_new:age_first);
+   uint32_t at_us=scan_origin+(due*RT_RX_ZONE_US+2u)/3u;
+   base=(RtAisLease){.slot=scan_first,.due_us=at_us,.normal_us=tail,.hard_us=tail,
     .channel=(uint8_t)q,.continuous=true,.zones=(uint8_t)bn,.age_rank=(uint8_t)rt_rx_age_rank(age),
     .age_full=age_full,.has_hole=fresh!=0u,.scan_end_slot=end_slot};
   }

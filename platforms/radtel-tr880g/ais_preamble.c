@@ -297,7 +297,7 @@ static void handoff(PreFit*r,int32_t st,int polarity,RtMlCandidate*out){
 }
 /* Refine a localized training+flag peak, without searching another
  * position. The block detector and the original scanner share this fit. */
-bool rt_pre_refine(const RtMlInput*in,unsigned bestpos,unsigned best,RtMlCandidate*out){
+__attribute__((optimize("O2"))) bool rt_pre_refine(const RtMlInput*in,unsigned bestpos,unsigned best,RtMlCandidate*out){
  if(!in||!out||bestpos>=in->count||in->count-bestpos<PRE_N||in->count>32000u)return false;
   PreFit r={.in=in};
   fit_snapshot(&r,bestpos);if(fit_canceled(in))return false;
@@ -394,7 +394,7 @@ static int64_t pre_gain(Moments m){
 static void insert_i32(int32_t*a,unsigned n,int32_t v){
  while(n&&a[n-1]>v){a[n]=a[n-1];n--;}a[n]=v;
 }
-bool rt_pre_block_quality(const RtMlInput*in,const RtMlCandidate*c){
+__attribute__((optimize("O2"))) bool rt_pre_block_quality(const RtMlInput*in,const RtMlCandidate*c){
  PreFit r={.in=in};fit_snapshot(&r,c->coarse_pos);
  Moments cycles[6]={{0}},tr={0},fl={0};
  for(unsigned t=8;t<40;t++){

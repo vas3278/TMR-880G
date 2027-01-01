@@ -19,6 +19,12 @@ bool rt_nav_mark(RtNav *,uint32_t);
 bool rt_nav_select(RtNav *,uint32_t,uint32_t);
 void rt_nav_ack(RtNav *);
 bool rt_nav_clear_search(RtNav *);
+/* Bounded navigation angles: |rad| <= 3*pi, finite.
+ * Compute only requested components; shared range reduction for pairs. */
+void rt_nav_sincos(float rad,float*s,float*c);
+static inline float rt_nav_sin(float rad){float s;rt_nav_sincos(rad,&s,0);return s;}
+static inline float rt_nav_cos(float rad){float c;rt_nav_sincos(rad,0,&c);return c;}
+/* All navigation vectors are finite and bounded (far below sqrt(FLT_MAX)). */
 void rt_nav_geometry(const RtFix *,const RtFix *,float *distance_nm,float *bearing_rad);
 bool rt_nav_fix_solution(const RtFix *,const RtFix *,bool local_point,uint32_t,RtSolution *);
 bool rt_nav_solution(const RtNav *,uint32_t,RtSolution *);

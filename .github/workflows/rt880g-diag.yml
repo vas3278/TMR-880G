@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [main, optimized]
     paths:
       - 'platforms/radtel-tr880g/**'
       - 'triple/**'
@@ -56,6 +56,8 @@ jobs:
       - name: AIS MLSE host and Cortex-M4 compilation
         run: |
           cd platforms/radtel-tr880g
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all optimization_test.c navigation.c -lm -o /tmp/optimization_test
+          /tmp/optimization_test
           cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_RS_TEST ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_mlse_test.c -lm -o /tmp/ais_mlse_test
           /tmp/ais_mlse_test
           cc -std=c11 -O2 -Wall -Wextra -Werror ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_mlse_replay.c -o /tmp/ais_mlse_replay

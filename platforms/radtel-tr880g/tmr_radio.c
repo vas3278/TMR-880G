@@ -6,18 +6,15 @@
  * All writes to B and TX functions are absent. */
 static bool put(RtTmrRadio *r,uint8_t reg,uint16_t v){return !bsp_rf_rx_write(r->rf,reg,v);}
 static bool get(RtTmrRadio *r,uint8_t reg,uint16_t *v){return !bsp_rf_rx_read(r->rf,reg,v)&&*v!=0xffffu;}
-void rt_tmr_radio_quiet(RtTmrRadio *r){
+static __attribute__((noinline,noclone)) void quiet_common(RtTmrRadio*r,bool off){
  bool audio=!bsp_rf_rx_audio(r->rf,false);
  bool a=put(r,0x33,0),b=put(r,0x36,0x007f),c=put(r,0x30,0);
+ bool d=!off||put(r,0x37,0x1d0f);
  r->tuned=false;r->muted=true;
- if(!audio||!a||!b||!c)r->fault=true;
+ if((!off&&!audio)||!a||!b||!c||!d)r->fault=true;
 }
-void rt_tmr_radio_off(RtTmrRadio *r){
- (void)bsp_rf_rx_audio(r->rf,false);
- bool a=put(r,0x33,0),b=put(r,0x36,0x007f),c=put(r,0x30,0),d=put(r,0x37,0x1d0f);
- r->tuned=false;r->muted=true;
- if(!a||!b||!c||!d)r->fault=true;
-}
+void rt_tmr_radio_quiet(RtTmrRadio*r){quiet_common(r,false);}
+void rt_tmr_radio_off(RtTmrRadio*r){quiet_common(r,true);}
 static bool fail(RtTmrRadio *r){r->errors++;r->fault=true;rt_tmr_radio_off(r);return false;}
 void rt_tmr_radio_init(RtTmrRadio *r,bsp_rf *rf){memset(r,0,sizeof *r);r->rf=rf;r->muted=true;r->rx_dac_gain=TR_RX_DAC_DEFAULT;
 #ifdef RT_AIS_UNIFIED

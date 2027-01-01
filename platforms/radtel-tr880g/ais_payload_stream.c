@@ -1,3 +1,4 @@
+#include "ais_wire.h"
 #include "ais_payload_stream.h"
 #include "ais_mlse_model.h"
 #include <string.h>
@@ -241,7 +242,7 @@ static void dc_fit(RtPayloadStream*r,Window*w,uint32_t gain){
  }
 }
 static void crc_byte(RtPayloadStream*r,uint8_t v){
- r->crc^=v;for(unsigned j=0;j<8;j++)r->crc=(uint16_t)((r->crc>>1)^((r->crc&1)?0x8408u:0));
+ r->crc=rt_ais_crc_byte(r->crc,v);
 }
 static void decided(RtPayloadStream*r,unsigned level){
  unsigned bit=level==r->prev;r->prev=(uint8_t)level;

@@ -1076,23 +1076,35 @@ static __attribute__((noinline,noclone)) void status_count(char *b,size_t n,uint
  if(v>=1000000000u){v/=1000000000u;suffix="G";}
  else if(v>=1000000u){v/=1000000u;suffix="M";}
  else if(v>=10000u){v/=1000u;suffix="k";}
- snprintf(b,n,"%u%s",(unsigned)v,suffix);
+ if(!n)return;
+ char rev[10];unsigned k=0,u=(unsigned)v;
+ do{rev[k++]=(char)('0'+u%10u);u/=10u;}while(u);
+ size_t used=0;while(k&&used+1u<n)b[used++]=rev[--k];
+ if(!k&&*suffix&&used+1u<n)b[used++]=*suffix;
+ b[used]=0;
 }
 static __attribute__((noinline,noclone)) void status_signed(char*b,size_t n,int32_t value){
  if(!n)return;
  if(value<0){if(n==1){*b=0;return;}*b++='-';--n;}
  status_count(b,n,(uint32_t)(value<0?-(int64_t)value:value));
 }
+static __attribute__((noinline,noclone)) void status_join(char*b,size_t n,const char*x,const char*sep,const char*y){
+ if(!n)return;
+ size_t u=0;
+ const char*parts[3]={x,sep,y};
+ for(unsigned i=0;i<3;i++)for(const char*p=parts[i];*p&&u+1u<n;p++)b[u++]=*p;
+ b[u]=0;
+}
 static __attribute__((noinline,noclone)) void status_pair(char *b,size_t n,uint32_t a,uint32_t c){
  char x[12],y[12];status_count(x,sizeof x,a);status_count(y,sizeof y,c);
- snprintf(b,n,"%s/%s",x,y);
+ status_join(b,n,x,"/",y);
 }
 static __attribute__((noinline,noclone)) void status_phase_pair(char*b,size_t n,int32_t signed_value,uint32_t unsigned_value){
  char x[12],y[12];status_signed(x,sizeof x,signed_value);status_count(y,sizeof y,unsigned_value);
- snprintf(b,n,"%s/%s",x,y);
+ status_join(b,n,x,"/",y);
 }
 static __attribute__((noinline,noclone)) void status_seconds(char*b,size_t n,uint32_t ms){
- char x[12];status_count(x,sizeof x,ms/1000u);snprintf(b,n,"%s s",x);
+ char x[12];status_count(x,sizeof x,ms/1000u);status_join(b,n,x," s","");
 }
 static __attribute__((noinline,noclone)) void status_ms(char*b,size_t n,uint32_t us){
  if(us<99950u){unsigned d=(us+50u)/100u;snprintf(b,n,"%u.%u",d/10u,d%10u);}
@@ -1224,7 +1236,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
     case 1:if(rt_fix_valid(own))status_seconds(m.line2,sizeof m.line2,u->now-own->ms);break;
     case 2:case 3:{if(fix){int32_t q=i==2?own->lat_e7:own->lon_e7;uint32_t mag=(uint32_t)(q<0?-(int64_t)q:q);snprintf(m.line2,sizeof m.line2,"%s%lu.%05lu",q<0?"-":"",(unsigned long)(mag/10000000u),(unsigned long)(mag%10000000u/100u));}break;}
     case 4:if(gga)snprintf(m.line2,sizeof m.line2,"%u/%u.%02u",s->sats,s->hdop100/100,s->hdop100%100);break;
-    case 5:if(gst){unsigned cm=(unsigned)hypotf(s->lat_sd_cm,s->lon_sd_cm);snprintf(m.line2,sizeof m.line2,"%u.%u m",cm/100,cm%100/10);}break;
+    case 5:if(gst){unsigned cm=(unsigned)sqrtf((float)s->lat_sd_cm*s->lat_sd_cm+(float)s->lon_sd_cm*s->lon_sd_cm);snprintf(m.line2,sizeof m.line2,"%u.%u m",cm/100,cm%100/10);}break;
     case 6:snprintf(m.line2,sizeof m.line2,"%u/24",u->gps_fifo_peak);break;
     case 7:status_pair(m.line2,sizeof m.line2,u->gps_uart_errors>=u->gps_stage_overruns?u->gps_uart_errors-u->gps_stage_overruns:0,u->gps_stage_overruns);break;
    }

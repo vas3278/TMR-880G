@@ -32,7 +32,12 @@ def arr(name,a,typ='int16_t'):
  def render(a):
   if a.ndim==1:return '{'+','.join(str(int(v)) for v in a)+'}'
   return '{\n'+',\n'.join(render(v) for v in a)+'\n}'
- return f'static const {typ} {name}{shape}={render(a)};\n'
+ definition=f'static const {typ} {name}{shape}={render(a)};\n'
+ if name in ('ml_e','ml_f','ml_t','ml_t2'):
+  return (f'#if defined(RT_ML_SHARED_TABLES) && !defined(RT_ML_EXP_DEFINE)\nextern const {typ} {name}{shape};\n#else\n'
+          '#ifdef RT_ML_SHARED_TABLES\n#define RT_ML_MODEL_STORAGE const\n#else\n#define RT_ML_MODEL_STORAGE static const\n#endif\n'
+          +definition.replace('static const','RT_ML_MODEL_STORAGE',1)+'#undef RT_ML_MODEL_STORAGE\n#endif\n')
+ return definition
 def q(a,k):return np.rint(a*k).astype(int)
 out='/* Generated from frozen v1 channel model; see ais_mlse_model.py. */\n'
 out+=arr('ml_h',q(H@W,4096))+arr('ml_j',q(J@V,4096))

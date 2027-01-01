@@ -70,28 +70,41 @@ static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg
  *max=r->scan_max_ms;return count;
 }
 /* Read-only coverage priority; never create a bit based on a plan. */
-static inline bool rt_rx_scan_known(const RtRxUnified*r,unsigned channel,uint64_t slot){
- unsigned k=((unsigned)(slot%RT_RX_SCAN_SLOTS)+r->scan_bias)%RT_RX_SCAN_SLOTS;
+/* Local slot is in [0,2249]; absolute time remains 64 bit. */
+static inline unsigned rt_rx_scan_local(uint64_t slot){return (unsigned)(slot%RT_RX_SCAN_SLOTS);}
+static inline unsigned rt_rx_scan_next(unsigned slot){return slot+1u==RT_RX_SCAN_SLOTS?0u:slot+1u;}
+static inline bool rt_rx_scan_known_local(const RtRxUnified*r,unsigned channel,unsigned slot){
+ unsigned k=(slot+r->scan_bias)%RT_RX_SCAN_SLOTS;
  return channel<2&&(r->scan_map[channel][k>>3]&(1u<<(k&7u)))!=0;
 }
-static inline unsigned rt_rx_zone_age(const RtRxUnified*r,unsigned channel,uint64_t slot){
+static inline bool rt_rx_scan_known(const RtRxUnified*r,unsigned channel,uint64_t slot){
+ return rt_rx_scan_known_local(r,channel,rt_rx_scan_local(slot));
+}
+static inline unsigned rt_rx_zone_age_local(const RtRxUnified*r,unsigned channel,unsigned slot){
  if(!r||!r->age_valid||channel>1u)return 0;
- unsigned stamp=(r->scan_age[(slot/RT_RX_ZONE_SLOTS)%RT_RX_ZONES_PER_MIN]>>(4u*channel))&15u;
+ unsigned stamp=(r->scan_age[slot/RT_RX_ZONE_SLOTS]>>(4u*channel))&15u;
  return (r->age_tick-stamp)&15u;
+}
+static inline unsigned rt_rx_zone_age(const RtRxUnified*r,unsigned channel,uint64_t slot){
+ return rt_rx_zone_age_local(r,channel,rt_rx_scan_local(slot));
 }
 static inline unsigned rt_rx_age_rank(unsigned age){
  return age>=8u?4u:age>=6u?3u:age>=4u?2u:age>=2u?1u:0u;
 }
 /* Current-round evidence protects genuinely missing cells even when a
  * 4-bit timestamp wraps; no background walk or extra epoch bitmap. */
-static inline unsigned rt_rx_zone_rank(const RtRxUnified*r,unsigned channel,uint64_t slot){
+static inline unsigned rt_rx_zone_rank_local(const RtRxUnified*r,unsigned channel,unsigned slot,unsigned age){
  if(!r||!r->age_valid)return 0;
- unsigned rank=rt_rx_age_rank(rt_rx_zone_age(r,channel,slot));
+ unsigned rank=rt_rx_age_rank(age);
  if(r->scan_active&&(!r->scan_rounds||r->scan_clock_ms-r->scan_at_ms>=268435u)){
-  uint64_t first=slot-slot%RT_RX_ZONE_SLOTS;
-  for(unsigned k=0;k<RT_RX_ZONE_SLOTS;k++)if(!rt_rx_scan_known(r,channel,first+k))return 4u;
+  unsigned first=slot-slot%RT_RX_ZONE_SLOTS;
+  for(unsigned k=0;k<RT_RX_ZONE_SLOTS;k++)if(!rt_rx_scan_known_local(r,channel,first+k))return 4u;
  }
  return rank;
+}
+static inline unsigned rt_rx_zone_rank(const RtRxUnified*r,unsigned channel,uint64_t slot){
+ unsigned local=rt_rx_scan_local(slot);
+ return rt_rx_zone_rank_local(r,channel,local,rt_rx_zone_age_local(r,channel,local));
 }
 static inline unsigned rt_rx_scan_permille(const RtRxUnified*r,unsigned channel){
  if(channel<2)return 1000u*(unsigned)r->scan_slots[channel]/RT_RX_SCAN_SLOTS;

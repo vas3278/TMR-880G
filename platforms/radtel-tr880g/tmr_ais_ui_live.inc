@@ -128,7 +128,7 @@ static bool plot_add(PlotMark m){
  *old=m;return changed;
 }
 static void make_plot(const RtAisView*v,const RtAisStore*store,float radius,float t,bool course,uint32_t selected,void (*service)(void)){
- float c=1,s=0;if(course){float angle=store->own.cog_cdeg*0.0001745329252f;c=cosf(angle);s=sinf(angle);}
+ float c=1,s=0;if(course){float angle=store->own.cog_cdeg*0.0001745329252f;rt_nav_sincos(angle,&s,&c);}
  unsigned old_count=plot.count;bool changed=false;plot.count=0;
  if(!v->own_fix){if(old_count)plot.generation++;return;}
  PlotMark own={.marker=true};point(0,0,radius,&own.x,&own.y);
@@ -296,8 +296,9 @@ int rt_tmr_ui_ais(RtTmrUi*u,RtTmrAis*a,unsigned first){
    unsigned angle=z.relative_valid?(unsigned)((z.relative_cdeg+36000)%36000):z.bearing_cdeg;
    if(m.strength){
     float rad=angle*0.0001745329252f;
-    m.cursor=(uint8_t)(128+(int)lroundf(100*sinf(rad)));
-    m.selected=(uint8_t)(128-(int)lroundf(100*cosf(rad)));
+    float sn,cs;rt_nav_sincos(rad,&sn,&cs);
+    m.cursor=(uint8_t)(128+(int)lroundf(100*sn));
+    m.selected=(uint8_t)(128-(int)lroundf(100*cs));
    }
    copy(m.line1,m.strength?(z.relative_valid?"COG UP":"N UP"):ok?"AT POINT":"NO DIRECTION");
    if(submit(10,(lcdq_rect){0,128,RT_UI_W,118},&m))return -1;

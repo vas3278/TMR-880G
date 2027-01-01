@@ -1,3 +1,4 @@
+#include "ais_wire.h"
 #include "ais_smart.h"
 #include "ais_rate.h"
 #include <string.h>
@@ -39,7 +40,6 @@ void rt_ais_smart_capture(RtAisSmart*s,unsigned channel,uint32_t now){
  rt_ais_smart_watch_reset(s);
 #endif
 }
-static uint32_t bits(const uint8_t*p,unsigned i,unsigned n){uint32_t x=0;while(n--){x=x*2u+((p[i/8]>>(7u-i%8u))&1u);i++;}return x;}
 uint64_t rt_ais_smart_slot(const RtAisSmart*s,uint64_t us,uint32_t*elapsed){
  if(!s->time){if(elapsed)*elapsed=0;return 0;}
  return rt_time_slot(s->time,us,elapsed);
@@ -79,9 +79,9 @@ static void observe(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint32_t 
  if(!m||m>999999999u||distress(m)){unthrottle(s,q);return;}
  if(type>=1&&type<=3&&n==23)end=137;
  else if((type==4||type==11)&&n==23)end=149;
- else if(type==24&&end>=40)type+=bits(p,38,2)==1?32u:0u;
+ else if(type==24&&end>=40)type+=rt_ais_wire_bits(p,38,2)==1?32u:0u;
  else if(type!=5&&type!=17&&type!=18&&type!=19&&type!=20){unthrottle(s,q);return;}
- uint32_t hash=2166136261u;for(unsigned i=38;i<end;i+=8){unsigned k=end-i<8?end-i:8;hash=(hash^bits(p,i,k))*16777619u;}
+ uint32_t hash=2166136261u;for(unsigned i=38;i<end;i+=8){unsigned k=end-i<8?end-i:8;hash=(hash^rt_ais_wire_bits(p,i,k))*16777619u;}
  hash=(hash^end)*16777619u;
  RtAisHistory*h=NULL,*old=&s->history[0];
  for(unsigned i=0;i<RT_AIS_HISTORY;i++){
@@ -220,12 +220,14 @@ __attribute__((noinline,noclone)) void rt_ais_smart_zone_ranks(RtAisSmart*s,uint
  advance(s,slot);
  if(!s->store)return;
  unsigned origin=s->cursor%2250u;
+ uint32_t raw_ms=s->time?(uint32_t)(s->time->raw/1000u):0u;
+ uint32_t mono_ms=s->time?(uint32_t)(s->time->mono/1000u):0u;
  for(unsigned i=0;i<RT_NAV_CAP;i++){
   const RtAisRecord*a=&s->store->records[i];if(!a->mmsi)continue;
   unsigned rank=rt_ais_monitor_class(a)*2u;
   unsigned value=rank;
   if(!value&&include_info&&rt_ais_smart_info_value(a,1u)&&rt_fix_valid(&a->fix)&&
-     (!s->time||(uint32_t)(s->time->mono/1000u)-a->fix.ms<=RT_TARGET_AGE_MS))value=1u;
+     (!s->time||mono_ms-a->fix.ms<=RT_TARGET_AGE_MS))value=1u;
   if(!value)continue;
   for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)if(a->reservations[j]){
    uint16_t r=a->reservations[j];
@@ -236,10 +238,9 @@ __attribute__((noinline,noclone)) void rt_ais_smart_zone_ranks(RtAisSmart*s,uint
   /* Repeatable non-SOTDMA packets: only the immediate next occurrence,
      based on three consistent intervals, never extrapolate a missed one. */
   if(rank&&s->time){
-   uint32_t now=(uint32_t)(s->time->raw/1000u);
    for(unsigned j=0;j<RT_AIS_HISTORY;j++){
     const RtAisHistory*h=&s->history[j];if(h->mmsi!=a->mmsi||h->intervals<3||h->type==20||h->channel>1u)continue;
-    uint32_t age=now-h->last_ms;if(age>=h->period_ms)continue;
+    uint32_t age=raw_ms-h->last_ms;if(age>=h->period_ms)continue;
     uint64_t raw=s->time->raw+(uint64_t)(h->period_ms-age)*1000u;
     uint32_t z=(uint32_t)(rt_time_packet_slot(s->time,rt_time_at(s->time,raw))/3u)-first_zone;
     if(z<RT_AIS_ZONE_LOOK&&rank>ranks[h->channel][z])ranks[h->channel][z]=(uint8_t)rank;
@@ -347,7 +348,7 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  if((int64_t)ext*65536+start<0)return;
  uint64_t raw=rt_time_sample_raw(s->capture_us,ext,start);
  if(raw>s->time->raw||s->time->raw-raw>1000000u)return;
- unsigned type=bits(p,0,6);uint32_t m=bits(p,8,30),ms=(uint32_t)(raw/1000u);
+ unsigned type=rt_ais_wire_bits(p,0,6);uint32_t m=rt_ais_wire_bits(p,8,30),ms=(uint32_t)(raw/1000u);
  observe(s,q,p,n,ms,type,m);
  bool observed=rt_time_phase(s->time,raw);
  rt_ais_smart_quality(s);
@@ -358,7 +359,7 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
   RtAisRecord*a=&s->store->records[i];
   a->last_zone=(uint16_t)(1u+q*750u+at/80000u%750u);
   unsigned itype=type;
-  if(type==24u&&(n-2u)*8u>=40u&&bits(p,38,2)==1u)itype=56u;
+  if(type==24u&&(n-2u)*8u>=40u&&rt_ais_wire_bits(p,38,2)==1u)itype=56u;
   rt_ais_smart_info_observe(a,q,itype,ms);
   break;
  }
@@ -369,19 +370,19 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  rt_ais_smart_watch_packet(s,q,slot,m);
  if(type==20){
   unsigned best=2250u,end=(n-2u)*8u;
-  for(unsigned i=40;i+30u<=end&&i<160;i+=30){unsigned off=bits(p,i,12);if(off&&off<best&&bits(p,i+12,4))best=off;}
+  for(unsigned i=40;i+30u<=end&&i<160;i+=30){unsigned off=rt_ais_wire_bits(p,i,12);if(off&&off<best&&rt_ais_wire_bits(p,i+12,4))best=off;}
   if(best<2250u){s->hint[q]=slot+best;s->generation++;}
   return;
  }
  if(n==23&&(type==1||type==2||type==4||type==11))
-  rt_ais_smart_reserve(s,m,q,slot,bits(p,151,3),bits(p,154,14));
+  rt_ais_smart_reserve(s,m,q,slot,rt_ais_wire_bits(p,151,3),rt_ais_wire_bits(p,154,14));
 #else
  RtAisReservation*map=s->map[q];int index=-1,empty=-1;unsigned oldest=0;
  /* Type 20 allocates access to slots, not a known source/payload. Keep
     at most one nearest weak first-slot hint; never infer repeats or silence. */
  if(type==20){
   unsigned best=2250u,end=(n-2u)*8u;
-  for(unsigned i=40;i+30u<=end&&i<160;i+=30){unsigned off=bits(p,i,12);if(off&&off<best&&bits(p,i+12,4))best=off;}
+  for(unsigned i=40;i+30u<=end&&i<160;i+=30){unsigned off=rt_ais_wire_bits(p,i,12);if(off&&off<best&&rt_ais_wire_bits(p,i+12,4))best=off;}
   if(best==2250u)return;
   for(unsigned i=0;i<RT_AIS_SMART_PER_CH;i++){
    if(map[i].type==20){index=(int)i;break;}
@@ -394,7 +395,7 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  /* Class A SOTDMA and base-station UTC report. ITDMA and CSTDMA
     cannot be interpreted as the SOTDMA communication state. */
  if(n!=23||(type!=1&&type!=2&&type!=4&&type!=11))return;
- unsigned timeout=bits(p,151,3),offset=bits(p,154,14);
+ unsigned timeout=rt_ais_wire_bits(p,151,3),offset=rt_ais_wire_bits(p,154,14);
  uint32_t next=timeout?slot+2250u:offset&&offset<2250u?slot+offset:0;
  for(unsigned i=0;i<RT_AIS_SMART_PER_CH;i++){
   if(map[i].mmsi==m&&map[i].type!=20){index=(int)i;break;}

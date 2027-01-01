@@ -137,7 +137,13 @@ extern void rt_ais_replay_accepted(const uint8_t *,unsigned);
 static void accept(RtTmrAis*a,const uint8_t*raw,unsigned bytes,uint32_t base,int32_t start,uint32_t now){
  REPLAY_ACCEPT(raw,bytes);
  inc(&a->sql_ok);inc(&a->frames[a->schedule.channel]);pulse(a,RT_AIS_LED_OK);
- RtAisMessage m;if(rt_ais_frame(raw,bytes,now,&m)>0)(void)rt_ais_ingest(&a->store,&m,now);
+ RtAisMessage m;
+#if RT_ML_SPS==4
+ /* Only RT_PS_VALID or successful CRC-checked rescue reaches accept. */
+ if(bytes>=7u&&bytes<=128u&&rt_ais_decode(raw,(bytes-2u)*8u,now,&m)>0)(void)rt_ais_ingest(&a->store,&m,now);
+#else
+ if(rt_ais_frame(raw,bytes,now,&m)>0)(void)rt_ais_ingest(&a->store,&m,now);
+#endif
  rt_ais_smart_packet(&a->smart,a->schedule.channel,raw,bytes,base,start);
 }
 #if RT_ML_SPS==5
@@ -349,7 +355,7 @@ static void admit(RtTmrAis*a,const uint8_t*raw,unsigned bytes,uint32_t start,uin
  if(stamp)accept(a,raw,bytes,start,frac,a->now);
  else{
   REPLAY_ACCEPT(raw,bytes);inc(&a->sql_ok);inc(&a->frames[a->schedule.channel]);pulse(a,RT_AIS_LED_OK);
-  RtAisMessage m;if(rt_ais_frame(raw,bytes,a->now,&m)>0)(void)rt_ais_ingest(&a->store,&m,a->now);
+  RtAisMessage m;if(bytes>=7u&&bytes<=128u&&rt_ais_decode(raw,(bytes-2u)*8u,a->now,&m)>0)(void)rt_ais_ingest(&a->store,&m,a->now);
  }
  if(rescued){inc(&a->fast_rescued);inc(&a->legacy_ok);}else inc(&a->fast_ok);
  a->fast_last_start=start;a->fast_last_frac=frac;a->fast_last_end=a->scan;

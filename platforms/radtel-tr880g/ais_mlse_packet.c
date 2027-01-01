@@ -1,3 +1,4 @@
+#include "ais_wire.h"
 #include "ais_mlse_packet.h"
 #include "ais_mlse_model.h"
 #include <string.h>
@@ -129,7 +130,7 @@ static unsigned len_for(unsigned type){
  switch(type){case 1:case 2:case 3:case 4:case 11:case 18:return 184;case 5:return 440;case 10:return 88;case 19:return 328;case 27:return 112;default:return 0;}
 }
 static uint16_t crc(const uint8_t*p,unsigned n){
- uint16_t c=0xffff;for(unsigned i=0;i<n;i++){c^=p[i];for(unsigned j=0;j<8;j++)c=(uint16_t)((c>>1)^((c&1u)?0x8408u:0));}return (uint16_t)~c;
+ uint16_t c=0xffff;for(unsigned i=0;i<n;i++)c=rt_ais_crc_byte(c,p[i]);return (uint16_t)~c;
 }
 static bool frame(const int8_t*a,unsigned n,RtMlPacket*out){
  unsigned shift=0,start=0;bool flag=false;

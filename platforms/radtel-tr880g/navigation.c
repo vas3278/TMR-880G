@@ -3,6 +3,21 @@
 #include <string.h>
 #define PI 3.14159265358979323846f
 #define RAD_E7 (PI/1800000000.f)
+/* Range reduction split into exactly representable high part and small
+ * remainder. Polynomial error on [-pi/4,pi/4] is below float rounding.
+ * No general large-angle libm reduction; all callers have bounded angles. */
+void __attribute__((noinline,noclone)) rt_nav_sincos(float rad,float*s,float*c){
+ int q=(int)(rad*0.63661977236758134f+(rad<0?-0.5f:0.5f));
+ float x=(rad-q*1.5703125f)-q*0.0004838267948966192f;
+ float z=x*x;
+ float sn=0,cs=0;unsigned odd=(unsigned)q&1u;
+ if((s&&!odd)||(c&&odd))
+  sn=x+x*z*(-0.1666666666666667f+z*(0.00833333333333333f+z*(-0.0001984126984126984f+z*0.00000275573192239859f)));
+ if((s&&odd)||(c&&!odd))
+  cs=1.f+z*(-0.5f+z*(0.04166666666666667f+z*(-0.001388888888888889f+z*(0.0000248015873015873f-z*0.000000275573192239859f))));
+ if(s){float v=odd?cs:sn;*s=((unsigned)q&2u)?-v:v;}
+ if(c){float v=odd?sn:cs;*c=((unsigned)(q+1)&2u)?-v:v;}
+}
 static bool fresh(const RtFix *f,uint32_t now,uint32_t limit){return rt_fix_valid(f)&&(uint32_t)(now-f->ms)<=limit;}
 bool rt_fix_valid(const RtFix *f){return f&&f->valid&&f->lat_e7>=-900000000&&f->lat_e7<=900000000&&f->lon_e7>=-1800000000&&f->lon_e7<=1800000000;}
 static bool moving(const RtFix *f){return f->motion_valid&&f->cog_cdeg<36000&&f->sog_ckn>=100&&f->sog_ckn<=10220;}
@@ -41,7 +56,7 @@ bool rt_nav_clear_search(RtNav*n){if(n->alarm)return false;n->search=RT_SEARCH_N
 static float sin_e7(int32_t v){
  if(v>900000000)v=1800000000-v;
  else if(v<-900000000)v=-1800000000-v;
- return sinf(v*RAD_E7);
+ return rt_nav_sin(v*RAD_E7);
 }
 void __attribute__((noinline)) rt_nav_geometry(const RtFix*a,const RtFix*b,float *distance,float *bearing){
  int32_t dp=b->lat_e7-a->lat_e7,sp=b->lat_e7+a->lat_e7;
@@ -49,10 +64,10 @@ void __attribute__((noinline)) rt_nav_geometry(const RtFix*a,const RtFix*b,float
  if(delta>1800000000LL)delta-=3600000000LL;
  else if(delta<-1800000000LL)delta+=3600000000LL;
  int32_t dl=(int32_t)delta,ad=dl<0?-dl:dl;
- float ca=sinf((900000000-(a->lat_e7<0?-a->lat_e7:a->lat_e7))*RAD_E7);
- float cb=sinf((900000000-(b->lat_e7<0?-b->lat_e7:b->lat_e7))*RAD_E7);
- float sa=sin_e7(a->lat_e7),j=sinf(ad*(RAD_E7*.5f)),jc=sinf((1800000000-ad)*(RAD_E7*.5f));
- float h=sinf(dp*(RAD_E7*.5f)),hc=sinf(sp*(RAD_E7*.5f));
+ float ca=rt_nav_sin((900000000-(a->lat_e7<0?-a->lat_e7:a->lat_e7))*RAD_E7);
+ float cb=rt_nav_sin((900000000-(b->lat_e7<0?-b->lat_e7:b->lat_e7))*RAD_E7);
+ float sa=sin_e7(a->lat_e7),j=rt_nav_sin(ad*(RAD_E7*.5f)),jc=rt_nav_sin((1800000000-ad)*(RAD_E7*.5f));
+ float h=rt_nav_sin(dp*(RAD_E7*.5f)),hc=rt_nav_sin(sp*(RAD_E7*.5f));
  h=h*h+ca*cb*j*j;hc=hc*hc+ca*cb*jc*jc;
  *distance=(2.f*6371008.8f/1852.f)*atan2f(sqrtf(h),sqrtf(hc));
  /* Equivalent bearing formula, without subtracting nearly equal products
@@ -68,8 +83,8 @@ bool rt_nav_fix_solution(const RtFix*own,const RtFix*t,bool point,uint32_t now,R
  float dist,brg;rt_nav_geometry(own,t,&dist,&brg);dist*=1852.f;out->distance_m=(uint32_t)lroundf(dist);out->bearing_cdeg=angle(brg);out->age_ms=now-t->ms;out->valid=true;
  if(dist>=1&&moving(own)){int a=(int)out->bearing_cdeg-own->cog_cdeg;out->relative_cdeg=(int16_t)((a+54000)%36000-18000);out->relative_valid=true;}
  if(dist>=1&&own->motion_valid&&own->cog_cdeg<36000&&own->sog_ckn<=10220&&(point||(t->motion_valid&&t->cog_cdeg<36000&&t->sog_ckn<=10220))){
-  float own_speed=own->sog_ckn*0.514444f*cosf(own->cog_cdeg*PI/18000-brg);
-  float other=point?0:t->sog_ckn*0.514444f*cosf(t->cog_cdeg*PI/18000-brg);
+  float own_speed=own->sog_ckn*0.514444f*rt_nav_cos(own->cog_cdeg*PI/18000-brg);
+  float other=point?0:t->sog_ckn*0.514444f*rt_nav_cos(t->cog_cdeg*PI/18000-brg);
   out->closing_cms=(int16_t)lroundf(own_speed-other);out->radial_valid=true;
  }return true;
 }
