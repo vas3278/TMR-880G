@@ -67,9 +67,16 @@ static bool distress(uint32_t m){unsigned prefix=m/1000000u;return prefix==970u|
  * UTC and variable binary payloads are kept (a changed payload is news).
  * Safety, addressed and unknown messages never earn a duplicate cooldown. */
 static void unthrottle(RtAisSmart*s,unsigned q){for(unsigned i=0;i<RT_AIS_HISTORY;i++)if(s->history[i].channel==q)s->history[i].duplicate=false;}
-static void observe(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint32_t ms){
- unsigned type=bits(p,0,6),end=(n-2u)*8u;
- uint32_t m=bits(p,8,30);if(!m||m>999999999u||distress(m)){unthrottle(s,q);return;}
+static __attribute__((noinline,noclone)) void learn_period(uint32_t*period,uint8_t*count,uint32_t gap,uint32_t max,unsigned tolerance){
+ if(gap<100u||gap>max){*period=0;*count=0;return;}
+ uint32_t e=*period>gap?*period-gap:gap-*period;
+ if(*count&&e<=tolerance){
+  *period=(3u*(*period)+gap+2u)/4u;if(*count<255u)(*count)++;
+ }else{*period=gap;*count=1;}
+}
+static void observe(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint32_t ms,unsigned type,uint32_t m){
+ unsigned end=(n-2u)*8u;
+ if(!m||m>999999999u||distress(m)){unthrottle(s,q);return;}
  if(type>=1&&type<=3&&n==23)end=137;
  else if((type==4||type==11)&&n==23)end=149;
  else if(type==24&&end>=40)type+=bits(p,38,2)==1?32u:0u;
@@ -86,11 +93,7 @@ static void observe(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint32_t 
  uint32_t gap=ms-h->last_ms;
  if(!gap||(int32_t)gap<0)return; /* late decoder rescue does not rewind history */
  h->duplicate=gap<=900000u&&hash==h->hash;
- if(gap>=100u&&gap<=120000u){
-  uint32_t e=h->period_ms>gap?h->period_ms-gap:gap-h->period_ms;
-  if(h->intervals&&e<=8u){h->period_ms=(3u*h->period_ms+gap+2u)/4u;if(h->intervals<255u)h->intervals++;}
-  else{h->period_ms=gap;h->intervals=1;}
- }else h->period_ms=h->intervals=0;
+ learn_period(&h->period_ms,&h->intervals,gap,120000u,8u);
  h->last_ms=ms;h->hash=hash;
 }
 uint16_t rt_ais_smart_reward(const RtAisSmart*s,unsigned q,uint32_t m,unsigned type,uint32_t after_ms){
@@ -202,13 +205,7 @@ void rt_ais_smart_info_observe(RtAisRecord*a,unsigned q,unsigned type,uint32_t m
   a->info_tag=(uint8_t)tag;a->info_at=ms;a->info_period=0;a->info_intervals=0;return;
  }
  if(!gap||(int32_t)gap<0)return;
- if(gap>=100u&&gap<=(value>=2u?900000u:120000u)){
-  uint32_t e=a->info_period>gap?a->info_period-gap:gap-a->info_period;
-  if(a->info_intervals&&e<=26u){
-   a->info_period=(3u*a->info_period+gap+2u)/4u;
-   if(a->info_intervals<255u)a->info_intervals++;
-  }else{a->info_period=gap;a->info_intervals=1u;}
- }else a->info_period=a->info_intervals=0;
+ learn_period(&a->info_period,&a->info_intervals,gap,value>=2u?900000u:120000u,26u);
  a->info_at=ms;
 }
 unsigned rt_ais_smart_info_next(const RtAisRecord*a,uint32_t ms,uint32_t*delta,unsigned*q){
@@ -350,23 +347,24 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  if((int64_t)ext*65536+start<0)return;
  uint64_t raw=rt_time_sample_raw(s->capture_us,ext,start);
  if(raw>s->time->raw||s->time->raw-raw>1000000u)return;
- observe(s,q,p,n,(uint32_t)(raw/1000u));
+ unsigned type=bits(p,0,6);uint32_t m=bits(p,8,30),ms=(uint32_t)(raw/1000u);
+ observe(s,q,p,n,ms,type,m);
  bool observed=rt_time_phase(s->time,raw);
  rt_ais_smart_quality(s);
- unsigned type=bits(p,0,6);uint32_t m=bits(p,8,30);
  if(!m||m>999999999u)return;
+ uint64_t at=rt_time_at(s->time,raw);
 #ifdef RT_AIS_UNIFIED
  if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->store->records[i].mmsi==m){
   RtAisRecord*a=&s->store->records[i];
-  a->last_zone=(uint16_t)(1u+q*750u+rt_time_at(s->time,raw)/80000u%750u);
+  a->last_zone=(uint16_t)(1u+q*750u+at/80000u%750u);
   unsigned itype=type;
   if(type==24u&&(n-2u)*8u>=40u&&bits(p,38,2)==1u)itype=56u;
-  rt_ais_smart_info_observe(a,q,itype,(uint32_t)(raw/1000u));
+  rt_ais_smart_info_observe(a,q,itype,ms);
   break;
  }
 #endif
  if(!observed||!s->locked)return;
- uint32_t slot=(uint32_t)rt_time_packet_slot(s->time,rt_time_at(s->time,raw));
+ uint32_t slot=(uint32_t)rt_time_packet_slot(s->time,at);
 #ifdef RT_AIS_UNIFIED
  rt_ais_smart_watch_packet(s,q,slot,m);
  if(type==20){

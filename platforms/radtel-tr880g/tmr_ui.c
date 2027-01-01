@@ -1169,12 +1169,20 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
   if(u->now-z->last_rx_ms<=RT_TARGET_AGE_MS){fresh++;if(rt_ais_monitor_class(z)>=RT_MONITOR_NEAR)important++;}
   if(rt_fix_valid(&z->fix)&&u->now-z->fix.ms<=RT_TARGET_AGE_MS)coords++;
  }
+ static const char*const labels[6][7]={
+  {"RX/TX %","AIS A/B %","SW/IDLE %","VRS A/M","VRS >300","GRANT/NEW","ABORT/CHS"},
+  {"TOTAL","AIS A","AIS B","NOW/LST S","PAD MS","AVG/MAX S","ROUNDS"},
+  {"TARGETS","FRESH/POS","NAMED/IMP","FRM A/B","FAST/RES","FAST BAD","LOST/OVF"},
+  {"FIX AGE","LAT","LON","SAT/HDOP","H RMS GST","GPS FIFO","UART/FIFO"},
+  {"LOCK","PPM/UNC","ERR/RES","AGE S","ACQ/HITS","GPS PPM","GPS US"},
+  {"WARM RF","COLD RF","AIS READY","AIS BACK","VOICE VIS","SETTLE","SWITCH"}
+ };
  for(unsigned i=0;i<8;i++){
   Ui m={0};m.kind=UI_STATUS_ROW;m.bg=BG;m.fg=i?WHITE:SELECT_EDGE;
+  if(i&&page<=TR_STATUS_RF){copy(m.line1,labels[page-1][i-1]);copy(m.line2,"--");}
   if(!i){copy(m.line1,sub_label(v,TR_MENU_STATUS,page-1));snprintf(m.line2,sizeof m.line2,"%u/%u",page,TR_STATUS_PAGES);}
   else if(page==TR_STATUS_DISPATCH){
-   static const char *const labels[]={"RX/TX %","AIS A/B %","SW/IDLE %","VRS A/M","VRS >300","GRANT/NEW","ABORT/CHS"};
-   copy(m.line1,labels[i-1]);copy(m.line2,"--");
+
    if(i<=3&&duration)snprintf(m.line2,sizeof m.line2,"%u/%u",pc[2u*(i-1)],pc[2u*(i-1)+1u]);
    else if(i>=4&&r&&r->mode==RT_RX_MODE_SHARED){
     uint32_t avg,max;
@@ -1184,8 +1192,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
     else if(i==7)status_pair(m.line2,sizeof m.line2,r->preemptions,r->chase_grants);
    }
   }else if(page==TR_STATUS_SCAN){
-   static const char *const labels[]={"TOTAL","AIS A","AIS B","NOW/LST S","PAD MS","AVG/MAX S","ROUNDS"};
-   copy(m.line1,labels[i-1]);copy(m.line2,"--");
+
    if(r&&r->mode!=RT_RX_MODE_TMR){
     uint32_t avg,max;rt_rx_unified_scan_stats(r,&avg,&max);
     if(i==1){copy(m.line1,r->scan_active?"TOTAL CLK":"TOTAL --");}
@@ -1202,8 +1209,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
     else if(i==7)status_count(m.line2,sizeof m.line2,r->scan_rounds);
    }
   }else if(page==TR_STATUS_AIS){
-   static const char *const labels[]={"TARGETS","FRESH/POS","NAMED/IMP","FRM A/B","FAST/RES","FAST BAD","LOST/OVF"};
-   copy(m.line1,labels[i-1]);copy(m.line2,"--");if(a)switch(i){
+   if(a)switch(i){
     case 1:status_pair(m.line2,sizeof m.line2,stored,RT_NAV_CAP);break;
     case 2:status_pair(m.line2,sizeof m.line2,fresh,coords);break;
     case 3:status_pair(m.line2,sizeof m.line2,named,important);break;
@@ -1214,18 +1220,16 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    }
   }else if(page==TR_STATUS_GPS){
    bool gga=fix&&s&&s->gga_ok&&u->now-s->gps_at<=5000u,gst=fix&&s&&s->gst_ok&&u->now-s->gst_at<=5000u;
-   copy(m.line2,"--");
    switch(i){
-    case 1:copy(m.line1,"FIX AGE");if(rt_fix_valid(own))status_seconds(m.line2,sizeof m.line2,u->now-own->ms);break;
-    case 2:case 3:{copy(m.line1,i==2?"LAT":"LON");if(fix){int32_t q=i==2?own->lat_e7:own->lon_e7;uint32_t mag=(uint32_t)(q<0?-(int64_t)q:q);snprintf(m.line2,sizeof m.line2,"%s%lu.%05lu",q<0?"-":"",(unsigned long)(mag/10000000u),(unsigned long)(mag%10000000u/100u));}break;}
-    case 4:copy(m.line1,"SAT/HDOP");if(gga)snprintf(m.line2,sizeof m.line2,"%u/%u.%02u",s->sats,s->hdop100/100,s->hdop100%100);break;
-    case 5:copy(m.line1,"H RMS GST");if(gst){unsigned cm=(unsigned)hypotf(s->lat_sd_cm,s->lon_sd_cm);snprintf(m.line2,sizeof m.line2,"%u.%u m",cm/100,cm%100/10);}break;
-    case 6:copy(m.line1,"GPS FIFO");snprintf(m.line2,sizeof m.line2,"%u/24",u->gps_fifo_peak);break;
-    case 7:copy(m.line1,"UART/FIFO");status_pair(m.line2,sizeof m.line2,u->gps_uart_errors>=u->gps_stage_overruns?u->gps_uart_errors-u->gps_stage_overruns:0,u->gps_stage_overruns);break;
+    case 1:if(rt_fix_valid(own))status_seconds(m.line2,sizeof m.line2,u->now-own->ms);break;
+    case 2:case 3:{if(fix){int32_t q=i==2?own->lat_e7:own->lon_e7;uint32_t mag=(uint32_t)(q<0?-(int64_t)q:q);snprintf(m.line2,sizeof m.line2,"%s%lu.%05lu",q<0?"-":"",(unsigned long)(mag/10000000u),(unsigned long)(mag%10000000u/100u));}break;}
+    case 4:if(gga)snprintf(m.line2,sizeof m.line2,"%u/%u.%02u",s->sats,s->hdop100/100,s->hdop100%100);break;
+    case 5:if(gst){unsigned cm=(unsigned)hypotf(s->lat_sd_cm,s->lon_sd_cm);snprintf(m.line2,sizeof m.line2,"%u.%u m",cm/100,cm%100/10);}break;
+    case 6:snprintf(m.line2,sizeof m.line2,"%u/24",u->gps_fifo_peak);break;
+    case 7:status_pair(m.line2,sizeof m.line2,u->gps_uart_errors>=u->gps_stage_overruns?u->gps_uart_errors-u->gps_stage_overruns:0,u->gps_stage_overruns);break;
    }
   }else if(page==TR_STATUS_TIME){
-   static const char *const labels[]={"LOCK","PPM/UNC","ERR/RES","AGE S","ACQ/HITS","GPS PPM","GPS US"};
-   copy(m.line1,labels[i-1]);copy(m.line2,"--");
+
    if(ts){
     if(i==1)copy(m.line2,rt_time_qualified(ts)?"OK":ts->locked?"HOLD":ts->acq_reason==RT_ACQ_SPAN?"ACQ SPAN":ts->acq_reason==RT_ACQ_FIT?"ACQ FIT":ts->acq_reason==RT_ACQ_AMBIG?"ACQ AMB":"ACQ");
     else if(i==2)status_phase_pair(m.line2,sizeof m.line2,ts->ppm,ts->uncertainty_ppm);
@@ -1236,8 +1240,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    }
    if(i==7&&u->timing_valid)status_pair(m.line2,sizeof m.line2,u->gps_cap_max_us,u->gps_parse_max_us);
   }else if(page==TR_STATUS_RF){
-   static const char *const labels[]={"WARM RF","COLD RF","AIS READY","AIS BACK","VOICE VIS","SETTLE","SWITCH"};
-   copy(m.line1,labels[i-1]);copy(m.line2,"--");
+
    if(u->timing_valid){
     if(r&&i<=RT_RX_SW_COUNT){
      const RtRxSwitchStats*z=&r->switch_stats[i-1];
