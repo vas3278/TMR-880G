@@ -369,7 +369,12 @@ void rt_ais_smart_packet(RtAisSmart*s,unsigned q,const uint8_t*p,unsigned n,uint
  if(!m||m>999999999u)return;
 #ifdef RT_AIS_UNIFIED
  if(s->store)for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->store->records[i].mmsi==m){
-  s->store->records[i].last_zone=(uint16_t)(1u+q*750u+rt_time_at(s->time,raw)/80000u%750u);break;
+  RtAisRecord*a=&s->store->records[i];
+  a->last_zone=(uint16_t)(1u+q*750u+rt_time_at(s->time,raw)/80000u%750u);
+  unsigned itype=type;
+  if(type==24u&&(n-2u)*8u>=40u&&bits(p,38,2)==1u)itype=56u;
+  rt_ais_smart_info_observe(a,q,itype,(uint32_t)(raw/1000u));
+  break;
  }
 #endif
  if(!observed||!s->locked)return;
