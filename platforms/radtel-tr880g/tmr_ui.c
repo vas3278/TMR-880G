@@ -134,7 +134,7 @@ static void menu_label_step(uint8_t *out,lcdq_rect r,unsigned y,unsigned x,unsig
 static void menu_label(uint8_t *out,lcdq_rect r,unsigned y,unsigned x,unsigned top,const char *s,uint16_t color){
  menu_label_step(out,r,y,x,top,s,color,11u);
 }
-static void copy(char dst[24],const char *src){
+static __attribute__((noinline,noclone)) void copy(char dst[24],const char *src){
  size_t n=strlen(src);if(n>23)n=23;
  memcpy(dst,src,n);dst[n]=0;
 }
@@ -550,7 +550,7 @@ static int safe_zone(unsigned id,lcdq_rect r,const void *model,size_t n){
  r.x+=RT_UI_INSET;r.y+=RT_UI_INSET;
  return bsp_panel_zone(id,r,model,n);
 }
-static int submit(unsigned id,lcdq_rect r,Ui *m){m->top=r.y;m->height=r.h;return safe_zone(id,r,m,sizeof *m);}
+static __attribute__((noinline,noclone)) int submit(unsigned id,lcdq_rect r,Ui *m){m->top=r.y;m->height=r.h;return safe_zone(id,r,m,sizeof *m);}
 static int scene_background(bool first){
  /* Only the first application scene may touch the physical perimeter.
     Later pages clear their logical background, never the housing bands. */
@@ -1071,36 +1071,45 @@ static int status_rows(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_availa
 #ifdef RT_AIS_UNIFIED
 /* Read-only native TFT screen; all text is copied into bounded stripe models.
  * No pointer to scratch analysis survives rendering. */
-static void status_count(char *b,size_t n,uint64_t v){
- if(v<10000u)snprintf(b,n,"%u",(unsigned)v);
- else if(v<1000000u)snprintf(b,n,"%uk",(unsigned)(v/1000u));
- else if(v<1000000000u)snprintf(b,n,"%uM",(unsigned)(v/1000000u));
- else snprintf(b,n,"%uG",(unsigned)(v/1000000000u));
+static __attribute__((noinline,noclone)) void status_count(char *b,size_t n,uint64_t v){
+ const char *suffix="";
+ if(v>=1000000000u){v/=1000000000u;suffix="G";}
+ else if(v>=1000000u){v/=1000000u;suffix="M";}
+ else if(v>=10000u){v/=1000u;suffix="k";}
+ snprintf(b,n,"%u%s",(unsigned)v,suffix);
 }
-static void status_signed(char*b,size_t n,int32_t value){
+static __attribute__((noinline,noclone)) void status_signed(char*b,size_t n,int32_t value){
  if(!n)return;
  if(value<0){if(n==1){*b=0;return;}*b++='-';--n;}
  status_count(b,n,(uint32_t)(value<0?-(int64_t)value:value));
 }
-static void status_pair(char *b,size_t n,uint32_t a,uint32_t c){
+static __attribute__((noinline,noclone)) void status_pair(char *b,size_t n,uint32_t a,uint32_t c){
  char x[12],y[12];status_count(x,sizeof x,a);status_count(y,sizeof y,c);
  snprintf(b,n,"%s/%s",x,y);
 }
-static void status_seconds(char*b,size_t n,uint32_t ms){
+static __attribute__((noinline,noclone)) void status_phase_pair(char*b,size_t n,int32_t signed_value,uint32_t unsigned_value){
+ char x[12],y[12];status_signed(x,sizeof x,signed_value);status_count(y,sizeof y,unsigned_value);
+ snprintf(b,n,"%s/%s",x,y);
+}
+static __attribute__((noinline,noclone)) void status_seconds(char*b,size_t n,uint32_t ms){
  char x[12];status_count(x,sizeof x,ms/1000u);snprintf(b,n,"%s s",x);
 }
-static void status_ms(char*b,size_t n,uint32_t us){
+static __attribute__((noinline,noclone)) void status_ms(char*b,size_t n,uint32_t us){
  if(us<99950u){unsigned d=(us+50u)/100u;snprintf(b,n,"%u.%u",d/10u,d%10u);}
  else status_count(b,n,us/1000u);
 }
-static int heat_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
- if(u->scene!=17){int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
-  bool first=!u->scene;u->scene=17;u->tx_known=false;
+static __attribute__((noinline,noclone)) int status_scene(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available,int scene){
+ if(u->scene!=scene){int e=bsp_panel_scene(render,0);if(e)return e;
+  bool first=!u->scene;u->scene=scene;u->tx_known=false;
   if(first&&scene_background(true))return -1;
   Ui blank={0};blank.kind=6;
   if(submit(23,(lcdq_rect){0,STATUS_H,RT_UI_W,4},&blank))return -1;
  }
  if(status_rows(u,v,fault,tx_available,false,!u->ais_rx_off))return -1;
+ return 0;
+}
+static int heat_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
+ int ready=status_scene(u,v,fault,tx_available,17);if(ready)return ready<0?ready:0;
  unsigned q=v->submenu==TR_STATUS_HEAT_B;
  const RtRxUnified*r=u->rx_shared;
  const RtTimeSync*ts=u->ais_store?u->ais_store->smart.time:0;
@@ -1145,13 +1154,7 @@ static int heat_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_availa
  return e;
 }
 static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_available){
- if(u->scene!=16){int e=bsp_panel_scene(render,0);if(e)return e<0?e:0;
-  bool first=!u->scene;u->scene=16;u->tx_known=false;
-  if(first&&scene_background(true))return -1;
-  Ui blank={0};blank.kind=6;
-  if(submit(23,(lcdq_rect){0,STATUS_H,RT_UI_W,4},&blank))return -1;
- }
- if(status_rows(u,v,fault,tx_available,false,!u->ais_rx_off))return -1;
+ int ready=status_scene(u,v,fault,tx_available,16);if(ready)return ready<0?ready:0;
  const RtStatus*s=u->status;const RtTmrAis*a=u->ais_store;
  const RtRxUnified*r=u->rx_shared;const RtTimeSync*ts=a?a->smart.time:0;
  unsigned page=v->submenu;uint64_t t[RT_STATUS_N]={0},duration=0;
@@ -1225,11 +1228,11 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
    copy(m.line1,labels[i-1]);copy(m.line2,"--");
    if(ts){
     if(i==1)copy(m.line2,rt_time_qualified(ts)?"OK":ts->locked?"HOLD":ts->acq_reason==RT_ACQ_SPAN?"ACQ SPAN":ts->acq_reason==RT_ACQ_FIT?"ACQ FIT":ts->acq_reason==RT_ACQ_AMBIG?"ACQ AMB":"ACQ");
-    else if(i==2){char x[12],y[12];status_signed(x,sizeof x,ts->ppm);status_count(y,sizeof y,ts->uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
+    else if(i==2)status_phase_pair(m.line2,sizeof m.line2,ts->ppm,ts->uncertainty_ppm);
     else if(i==3){char x[12]="--",y[12]="--";uint32_t e=rt_time_error(ts);if(ts->phase_rate&&e!=UINT32_MAX)status_count(x,sizeof x,e);if(ts->residual_valid)status_signed(y,sizeof y,ts->residual_us);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
     else if(i==4&&ts->hits&&ts->raw>=ts->phase_last)status_count(m.line2,sizeof m.line2,(ts->raw-ts->phase_last)/1000000u);
     else if(i==5)status_pair(m.line2,sizeof m.line2,ts->acquire_count,ts->hits);
-    else if(i==6&&ts->gps_rate){char x[12],y[12];status_signed(x,sizeof x,ts->gps_ppm);status_count(y,sizeof y,ts->gps_uncertainty_ppm);snprintf(m.line2,sizeof m.line2,"%s/%s",x,y);}
+    else if(i==6&&ts->gps_rate)status_phase_pair(m.line2,sizeof m.line2,ts->gps_ppm,ts->gps_uncertainty_ppm);
    }
    if(i==7&&u->timing_valid)status_pair(m.line2,sizeof m.line2,u->gps_cap_max_us,u->gps_parse_max_us);
   }else if(page==TR_STATUS_RF){
