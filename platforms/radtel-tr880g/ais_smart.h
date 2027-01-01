@@ -40,16 +40,16 @@ typedef struct {
 } RtAisSmart;
 #ifdef RT_AIS_UNIFIED
 /* owner 0: unknown; 1..48: slot in target store; 255: weak DLM hint. */
-/* Highest class of actual announced occurrences in each nearby 3-slot zone.
+/* Encoded navigation rank (class*2); 1 is weak information activity.
+ * Highest class of actual announced occurrences in each nearby 3-slot zone.
  * No global owner map is constructed by the production scheduler. */
 #define RT_AIS_ZONE_LOOK 8u
-void rt_ais_smart_zone_ranks(RtAisSmart*,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK]);
+void rt_ais_smart_zone_ranks(RtAisSmart*,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info);
 /* Value 1 = activity of an incomplete contact; 2/3 = observed message
  * type that can actually carry missing fields/name. No navigation rank. */
 unsigned rt_ais_smart_info_value(const RtAisRecord*,unsigned type);
 void rt_ais_smart_info_observe(RtAisRecord*,unsigned channel,unsigned type,uint32_t raw_ms);
 unsigned rt_ais_smart_info_next(const RtAisRecord*,uint32_t raw_ms,uint32_t *delta_ms,unsigned *channel);
-void rt_ais_smart_zone_info(RtAisSmart*,uint32_t slot,uint32_t first_zone,uint8_t info[2][RT_AIS_ZONE_LOOK]);
 void rt_ais_smart_project(RtAisSmart*,uint32_t slot,uint8_t owners[2][RT_AIS_WINDOW_SLOTS]);
 void rt_ais_smart_reserve(RtAisSmart*,uint32_t mmsi,unsigned channel,uint32_t slot,unsigned timeout,unsigned offset);
 unsigned rt_ais_smart_misses(const RtAisRecord*,unsigned channel,uint32_t slot);

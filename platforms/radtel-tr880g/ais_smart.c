@@ -178,7 +178,7 @@ void rt_ais_smart_reserve(RtAisSmart*s,uint32_t m,unsigned q,uint32_t slot,unsig
  if(distance(r[idx],origin)<=d)return;
 save:r[idx]=val;set_misses(a,idx,0);s->generation++;
 }
-unsigned rt_ais_smart_info_value(const RtAisRecord*a,unsigned type){
+__attribute__((noinline,noclone)) unsigned rt_ais_smart_info_value(const RtAisRecord*a,unsigned type){
  if(!a->mmsi||a->emergency||a->base)return 0;
  bool name=!a->name[0];
  bool fields=!a->ship_type||(!a->virtual_aid&&a->mmsi/10000000u!=98u&&(!a->length_m||!a->beam_m));
@@ -218,39 +218,27 @@ unsigned rt_ais_smart_info_next(const RtAisRecord*a,uint32_t ms,uint32_t*delta,u
  *delta=a->info_period-age;*q=a->info_tag>>7;
  return value;
 }
-void rt_ais_smart_zone_info(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t info[2][RT_AIS_ZONE_LOOK]){
- memset(info,0,2u*RT_AIS_ZONE_LOOK);
- advance(s,slot);
- if(!s->store)return;
- unsigned origin=s->cursor%2250u;
- for(unsigned i=0;i<RT_NAV_CAP;i++){
-  const RtAisRecord*a=&s->store->records[i];
-  if(!rt_ais_smart_info_value(a,1u)||!rt_fix_valid(&a->fix)||
-     (s->time&&(uint32_t)(s->time->mono/1000u)-a->fix.ms>RT_TARGET_AGE_MS))continue;
-  for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)if(a->reservations[j]){
-   uint16_t r=a->reservations[j];unsigned q=(r&RF_CHANNEL)!=0;
-   uint32_t z=(s->cursor+distance(r,origin))/3u-first_zone;
-   if(z<RT_AIS_ZONE_LOOK)info[q][z]=1u;
-  }
- }
-}
-void rt_ais_smart_zone_ranks(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK]){
+__attribute__((noinline,noclone)) void rt_ais_smart_zone_ranks(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info){
  memset(ranks,0,2u*RT_AIS_ZONE_LOOK);
  advance(s,slot);
  if(!s->store)return;
  unsigned origin=s->cursor%2250u;
  for(unsigned i=0;i<RT_NAV_CAP;i++){
   const RtAisRecord*a=&s->store->records[i];if(!a->mmsi)continue;
-  unsigned rank=rt_ais_monitor_class(a);if(!rank)continue;
+  unsigned rank=rt_ais_monitor_class(a)*2u;
+  unsigned value=rank;
+  if(!value&&include_info&&rt_ais_smart_info_value(a,1u)&&rt_fix_valid(&a->fix)&&
+     (!s->time||(uint32_t)(s->time->mono/1000u)-a->fix.ms<=RT_TARGET_AGE_MS))value=1u;
+  if(!value)continue;
   for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)if(a->reservations[j]){
    uint16_t r=a->reservations[j];
    uint32_t z=(s->cursor+distance(r,origin))/3u-first_zone;
    unsigned q=(r&RF_CHANNEL)!=0;
-   if(z<RT_AIS_ZONE_LOOK&&rank>ranks[q][z])ranks[q][z]=(uint8_t)rank;
+   if(z<RT_AIS_ZONE_LOOK&&value>ranks[q][z])ranks[q][z]=(uint8_t)value;
   }
   /* Repeatable non-SOTDMA packets: only the immediate next occurrence,
      based on three consistent intervals, never extrapolate a missed one. */
-  if(s->time){
+  if(rank&&s->time){
    uint32_t now=(uint32_t)(s->time->raw/1000u);
    for(unsigned j=0;j<RT_AIS_HISTORY;j++){
     const RtAisHistory*h=&s->history[j];if(h->mmsi!=a->mmsi||h->intervals<3||h->type==20||h->channel>1u)continue;

@@ -30,7 +30,7 @@ size_lto={"tmr_ui","navigation","controls","survival","ais_model","ais_decode",
           "triple","plans","storage","display","telemetry","tmr_telemetry",
           "tmr_store","diag_core","diag_events","diag_stream","air_record","bsp_gps","bsp_nor_id",
           "rx_unified","ais_smart","ais_smart_exec","ais_plan_exec","ais_dp","ais_scheduler",
-          "tmr_target","runtime","integration","loop"}
+          "tmr_target","runtime","integration","loop","dcs"}
 for i,s in enumerate(sources):
     o=out/(str(i)+"-"+s.stem+".o")
     # Speed over size for the bounded AIS computation; leave other modules -Os.

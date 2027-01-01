@@ -190,10 +190,10 @@ static bool zone_make(RtAisLease*out,unsigned q,uint64_t z,unsigned n,unsigned r
 /* A learned recurrence uses the same raw receiver clock even in HOLD.
  * The one-slot allowance covers the accepted interval variation; it is
  * capture time, never an extra sleep/SETTLE. No stale extrapolation. */
-static bool information_lease(RtAisSmart*s,const RtRxUnified*r,RtAisLease*out,const RtAisLease*base,
+static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s,const RtRxUnified*r,RtAisLease*out,const RtAisLease*base,
  uint32_t normal,uint32_t lead,uint32_t voice_slot,bool protect){
  if(!s->time||!s->store||normal<RT_RX_MIN_AIS_US)return false;
- bool have=base->normal_us!=0;
+ bool have=base&&base->normal_us!=0;
  if((r&&rt_rx_scan_chasing(r))||(have&&(protect||(r&&r->grants%3u!=0u))))return false;
  unsigned best=0;uint32_t best_due=UINT32_MAX;
  uint32_t now=(uint32_t)(s->time->raw/1000u);
@@ -215,7 +215,7 @@ static bool information_lease(RtAisSmart*s,const RtRxUnified*r,RtAisLease*out,co
   *out=(RtAisLease){.normal_us=end,.hard_us=end,.channel=(uint8_t)q,.continuous=true,
    .zones=(uint8_t)((end-lead+RT_RX_ZONE_US-1u)/RT_RX_ZONE_US),.due_us=d-guard};
  }
- return best!=0;
+ return best;
 }
 bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32_t priority,
  uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned preferred,const RtRxUnified*r,RtAisLease*out){
@@ -324,15 +324,27 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
   if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect))return true;
   if(bn){*out=base;return true;}return false;
  }
- uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)first,ranks);
+ bool weak=(!bn&&!chase)||(!protect&&(!r||r->grants%3u==0u));
+ uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)first,ranks,weak);
  RtAisLease best={0};unsigned best_score=0;
  for(unsigned q=0;q<2;q++)for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
   uint32_t d=zone_delta(first+i,slot,elapsed);
   if(d>phase_lead+voice_slot&&(!bn||d>base.hard_us+restore+voice_slot+phase_lead))break;
   unsigned rank=0,hits=0;
   for(unsigned n=1;n<=4u&&i+n<=RT_AIS_ZONE_LOOK;n++){
-   unsigned x=ranks[q][i+n-1u];if(x>rank)rank=x;if(x)hits++;
-   if(!rank||(d>phase_lead+voice_slot&&rank<RT_MONITOR_DANGER))continue;
+   unsigned x=ranks[q][i+n-1u]/2u;if(x>rank)rank=x;if(x)hits++;
+   if(!rank){
+    /* Weak activity is not navigation priority. Keep the candidate only
+       as a fallback to an observed recurrence or a risk appointment. */
+    if(n==1u&&ranks[q][i]==1u&&d<=phase_lead+voice_slot&&best_score<2u){
+     RtAisLease candidate;if(zone_make(&candidate,q,first+i,1u,0,d,guard,normal)){
+      if(bn&&q==bq&&candidate.hard_us<=base.hard_us)candidate=base;
+      best_score=1u+(q==preferred);best=candidate;
+     }
+    }
+    continue;
+   }
+   if(d>phase_lead+voice_slot&&rank<RT_MONITOR_DANGER)continue;
    unsigned extra=n>2u?n-2u:0u;if(extra>hits)continue;
    uint32_t e=d+n*RT_RX_ZONE_US;
    bool adjacent=bn&&q==bq&&d<=be&&e>=bd;
@@ -340,7 +352,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
     bool all_important=true;
     for(unsigned j=0;j<n;j++){
      uint32_t a0=d+j*RT_RX_ZONE_US,a1=a0+RT_RX_ZONE_US;
-     if((a1<=bd||a0>=be)&&!ranks[q][i+j])all_important=false;
+     if((a1<=bd||a0>=be)&&ranks[q][i+j]<2u)all_important=false;
     }
     if(!all_important)continue;
    }
@@ -360,24 +372,9 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
    if(score>best_score){best_score=score;best=candidate;}
   }
  }
- if(best_score){*out=best;return true;}
+ if(best_score>=1000u){*out=best;return true;}
  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect))return true;
- /* Weak SOTDMA activity of incomplete targets: ordinary budget only,
-    no displacement of an urgent scan, and at most one in three routine
-    grants when there is competing reconnaissance. */
- if((!bn&&!chase)||(!protect&&(!r||r->grants%3u==0u))){
-  uint8_t info[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_info(s,(uint32_t)slot,(uint32_t)first,info);
-  for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
-   uint32_t d=zone_delta(first+i,slot,elapsed);if(d>phase_lead+voice_slot)break;
-   for(unsigned k=0;k<2;k++){
-    unsigned q=preferred^k;if(!info[q][i])continue;
-    RtAisLease candidate;if(!zone_make(&candidate,q,first+i,1u,0,d,guard,normal))continue;
-    if(bn&&q==bq&&d<=be&&candidate.hard_us<=base.hard_us){*out=base;return true;}
-    if(bn&&q==bq&&candidate.hard_us<base.hard_us){candidate.hard_us=candidate.normal_us=base.hard_us;candidate.zones=base.zones;}
-    *out=candidate;return true;
-   }
-  }
- }
+ if(best_score){*out=best;return true;}
  if(bn){*out=base;return true;}
  return false;
 }
@@ -581,7 +578,7 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
     while(zone_delta(z,slot,elapsed)<pl)z++;
     uint32_t d=zone_delta(z,slot,elapsed);
     if(d<=pl+12000u){
-     uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)z,ranks);
+     uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)z,ranks,false);
      unsigned other=base^1u;
      nav_due=ranks[base][0]||ranks[other][0];
      uint32_t tail=d+RT_RX_ZONE_US+error+RT_RX_ALIGN_MARGIN_US;
@@ -596,11 +593,11 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
       for(uint64_t k=first;k<end;k++)if(!rt_rx_scan_known(coverage,base,k)){protect=true;break;}
      }
      if(ranks[other][0]>ranks[base][0]&&
-        (!protect||ranks[other][0]>=RT_MONITOR_DANGER)){
+        (!protect||ranks[other][0]>=2u*RT_MONITOR_DANGER)){
       q=other;
       if(!x->seen||time+tail>x->slot)x->slot=time+tail;
       x->seen=true;x->excursion=(uint8_t)other;
-     }else if(ranks[base][0]>=RT_MONITOR_DANGER&&ranks[base][0]>=ranks[other][0]){
+     }else if(ranks[base][0]>=2u*RT_MONITOR_DANGER&&ranks[base][0]>=ranks[other][0]){
       q=base;x->seen=false;
      }
     }
@@ -610,18 +607,13 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
       Weak position recurrences do not trigger cross-band switches. */
    if(!nav_due&&!x->seen&&!x->info_used&&x->sweep<2u&&s->time&&s->store&&ms-x->info_check>=8u){
     x->info_check=ms;
-    uint32_t now=(uint32_t)(s->time->raw/1000u),lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
-    unsigned best=0;uint32_t due=UINT32_MAX;
-    for(unsigned i=0;i<RT_NAV_CAP;i++){
-     uint32_t delta;unsigned band;
-     unsigned value=rt_ais_smart_info_next(&s->store->records[i],now,&delta,&band);
-     if(value<2u||band==base||delta>1000u)continue;
-     uint32_t d=delta*1000u;
-     if(d<lead+RT_RX_AIS_SLOT_US||d>lead+RT_RX_AIS_SLOT_US+12000u)continue;
-     if(value>best||(value==best&&d<due)){best=value;due=d;}
+    uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
+    RtAisLease candidate;
+    if(information_lease(s,NULL,&candidate,NULL,lead+2u*RT_RX_AIS_SLOT_US+RT_RX_ZONE_US+12000u,
+                         lead,12000u,false)>=2u&&candidate.channel!=base){
+     q=candidate.channel;x->seen=x->info_used=true;x->excursion=(uint8_t)q;
+     x->slot=time+candidate.hard_us;
     }
-    if(best){q=base^1u;x->seen=x->info_used=true;x->excursion=(uint8_t)q;
-     x->slot=time+due+RT_RX_ZONE_US+RT_RX_AIS_SLOT_US;}
    }
    bool busy=rt_tmr_ais_busy(a);
 #if RT_ML_SPS==4
