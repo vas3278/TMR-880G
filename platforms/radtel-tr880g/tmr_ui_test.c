@@ -336,7 +336,7 @@ int main(int argc,char **argv){
   }
   v.channel_open=false;v.submenu=2;v.channel_list=true;v.user_count=3;v.list_count=3;v.channel_cursor=2;
   strcpy(v.list_names[0],"CH001");strcpy(v.list_names[1],"CH002");strcpy(v.list_names[2],"CH003");fresh(&u,&v);
-  assert(P(120,104)==0x07ff&&seen(104,120,"CH002"));
+  assert(P(120,104)==0x07ff&&P(123,108)==0x2b3au&&seen(104,120,"CH002"));
   v.submenu=3;v.channel_delete=true;strcpy(v.list_name,"CH002");fresh(&u,&v);assert(P(120,104)==0xffe0);
   v.channel_list=v.channel_delete=false;v.user_count=v.list_count=0;v.channel_cursor=0;v.menu=0;v.submenu=0;v.edit=2;v.n=8;v.digits=33605000;fresh(&u,&v);
   assert(u.scene==1&&P(36+60*v.selected,4)==0xffe0&&seen(4,36+60*v.selected,"33605000_"));

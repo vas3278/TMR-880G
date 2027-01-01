@@ -14,6 +14,7 @@
 
 #define BG 0x10c4u
 #define SELECT_BG 0x2376u
+#define LIST_SELECTED_BG 0x2b3au /* bright blue, distinct from normal row */
 #define SELECT_EDGE 0x07ffu
 #define EDIT_EDGE 0xffe0u
 #define WHITE 0xffffu
@@ -181,7 +182,7 @@ static void softkey_footer(uint8_t *out,lcdq_rect r,unsigned y,const Ui *m){
 #ifdef RT_AIS_LIVE
 /* Dedicated AIS palette, RGB565. Preserve the existing voice/TMR palette. */
 #define AIS_BG 0x31aau
-#define AIS_SELECTED_BG 0x426eu
+#define AIS_SELECTED_BG LIST_SELECTED_BG
 #define AIS_GRID 0x8c95u
 #define AIS_MUTED 0xce7bu
 #define AIS_ALARM 0xfc51u
@@ -205,6 +206,11 @@ static void rowline(uint8_t*out,lcdq_rect r,unsigned y,int x0,int y0,int x1,int 
 static uint16_t ais_color(unsigned flags){return flags&RT_AIS_ALARM?AIS_ALARM:flags&RT_AIS_XING?EDIT_EDGE:flags&RT_AIS_CPA?SELECT_EDGE:flags&RT_AIS_NEAR?RX_GREEN:WHITE;}
 static void render_target(uint8_t*out,lcdq_rect r,unsigned y,const Ui*m){
  unsigned top=m->top;
+ bool selected=m->bg==AIS_SELECTED_BG;
+ if(selected&&(y-top<2u||y-top>=m->height-2u)){
+  for(unsigned i=0;i<r.w;i++)pixel(out,i,SELECT_EDGE);
+  return;
+ }
  if(y==top)for(unsigned i=0;i<r.w;i++)pixel(out,i,m->bg==BG?0x39e7:AIS_GRID);
  /* The upper name occupies the safe width. The bearing
     arrow fits entirely in the lower half, beside the data line. */
@@ -219,6 +225,7 @@ static void render_target(uint8_t*out,lcdq_rect r,unsigned y,const Ui*m){
   rowline(out,r,y,cx+x,cy+dy,cx+x/4-dy/2,cy+dy/4+x/2,m->fg);
   rowline(out,r,y,cx+x,cy+dy,cx+x/4+dy/2,cy+dy/4-x/2,m->fg);
  }
+ if(selected){pixel(out,0,SELECT_EDGE);pixel(out,1,SELECT_EDGE);pixel(out,r.w-2u,SELECT_EDGE);pixel(out,r.w-1u,SELECT_EDGE);}
 }
 static void render_plot(uint8_t*out,lcdq_rect r,unsigned y){
  int dy=(int)y-plot.cy;
@@ -800,7 +807,7 @@ static void menu_model(Ui *a,unsigned kind){
  memset(a,0,sizeof *a);a->kind=(uint8_t)kind;a->bg=BG;a->fg=WHITE;
 }
 static void select_model(Ui *a,unsigned sel){
- a->selected=(uint8_t)sel;if(sel)a->bg=SELECT_BG;
+ a->selected=(uint8_t)sel;if(sel)a->bg=LIST_SELECTED_BG;
 }
 static int menu_rows(const TrDisplayView *v){
  static const char *const fields_en[]={"NAME","RX","TX","MOD","RX CODE","TX CODE","ROGER","SAVE"},*const fields_ru[]={"ИМЯ","RX","TX","MOD","КОД RX","КОД TX","ROGER","СОХРАН."};

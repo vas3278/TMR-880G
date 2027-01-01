@@ -38,8 +38,13 @@ static void page_at(RtTmrUi*u,unsigned p,bool sql,unsigned selected){a.page=(uin
 static void page(RtTmrUi*u,unsigned p,bool sql){page_at(u,p,sql,0);}
 static void assert_selection(unsigned top,unsigned selected,unsigned count){
  assert(a.list_top==top&&a.list_count==count);
- for(unsigned row=0;row<RT_AIS_VISIBLE_TARGETS;row++)
-  assert(P(33+row*42,0)==(count&&top+row==selected?0x426eu:0x31aau));
+ for(unsigned row=0;row<RT_AIS_VISIBLE_TARGETS;row++){
+  unsigned y=RT_UI_LIST_Y+row*RT_UI_LIST_H;
+  bool active=count&&top+row==selected;
+  assert(P(y+1u,0)==(active?0x07ffu:0x31aau));
+  assert(P(y+2u,2)==(active?0x2b3au:0x31aau));
+  assert(P(y+RT_UI_LIST_H-1u,0)==(active?0x07ffu:0x31aau));
+ }
 }
 static void snapshot(const char *dir,const char *name){
  if(!dir)return;
@@ -163,7 +168,7 @@ int main(int argc,char **argv){
  a.settings.rx_mode=TR_AIS_RX_SMART;a.smart.active=false;page(&u,0,false);assert(model_has(1,"SM?"));snapshot(dir,"plot-smart-acquire");
  a.smart.active=true;page(&u,0,false);assert(model_has(1," SM")&&!model_has(1,"SM?"));snapshot(dir,"plot-smart");a.smart.active=false;
  a.settings.rx_mode=TR_AIS_RX_A;
- page(&u,1,false);check_palette();assert(P(33,0)==0x426eu&&P(74,0)==0x8c95u);check_exit(292,114);snapshot(dir,"list");
+ page(&u,1,false);check_palette();assert(P(33,0)==0x07ffu&&P(34,2)==0x2b3au&&P(74,0)==0x8c95u);check_exit(292,114);snapshot(dir,"list");
  v.language=0;page(&u,1,false);check_exit(292,114);snapshot(dir,"list-ru");v.language=1;
  /* All 20 name characters fit in the wider font. The metadata and
     bearing arrow share the lower half without overlapping. */
