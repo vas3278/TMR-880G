@@ -263,12 +263,12 @@ static void clock_padding(void){
  rt_rx_unified_scan_clock(&r,0,0,2700);
  rt_rx_unified_scan_slots(&r,0,0,0,3);
  rt_rx_unified_scan_clock(&r,300000000u,300000000u,27000);
- assert(rt_rx_scan_error_us(&r)==27000u&&rt_rx_scan_padding(&r)==20000u);
+ assert(rt_rx_scan_error_us(&r)==27000u&&rt_rx_scan_padding(&r)==20000u&&rt_rx_scan_plan_padding(&r)==10000u);
  rt_rx_unified_scan_clock(&r,600000000u,600000000u,4200);
  assert(rt_rx_scan_error_us(&r)==4200u&&r.scan_slots[0]==3);
  rt_rx_unified_scan_slots(&r,600000000u,0,0,2250);
  rt_rx_unified_scan_slots(&r,600000000u,1,0,2250);
- assert(r.scan_rounds==1&&rt_rx_scan_padding(&r)==4200u);
+ assert(r.scan_rounds==1&&rt_rx_scan_padding(&r)==4200u&&rt_rx_scan_plan_padding(&r)==2100u);
  puts("PASS independent coverage, current time-service padding, no reset on reference or full round");
 }
 static void zone_timestamp_test(void){

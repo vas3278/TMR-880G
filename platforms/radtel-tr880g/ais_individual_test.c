@@ -211,6 +211,7 @@ static void priority_dp_test(void){
  puts("PASS lexicographic 39-slot emergency, protected exploration and preventive priority");
 }
 static void zone_grid_test(void){
+ assert(!rt_rx_scan_tail_ready(0,0,100)&&!rt_rx_scan_tail_ready(100,98,100)&&!rt_rx_scan_tail_ready(100,99,99)&&rt_rx_scan_tail_ready(100,99,100));
  static unsigned char seen[2][RT_RX_ZONES_PER_MIN];
  for(unsigned pass=0;pass<4;pass++){
   memset(seen,0,sizeof seen);
@@ -225,12 +226,13 @@ static void zone_grid_test(void){
 static void zone_model(unsigned scenario){
  /* 0: empty map, 1: phase changes, 2: cold/high PAD and DMA drops,
     3: 97% pre-covered with scattered holes on both bands,
-    4: field-like 2% loss and cold PAD, 5: final two coincident holes. */
+    4: field-like 2% loss and cold PAD, 5: final two coincident holes,
+    6: ten consecutive field-PAD 9 ms rounds (no injected loss). */
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
  rt_rx_unified_init(&r,0);
- bool intermittent=scenario==1,stress=scenario>=2;
+ bool long_run=scenario==6,intermittent=scenario==1,stress=scenario>=2&&!long_run;
  uint16_t unc=stress?2000:45;
  ts.uncertainty_ppm=unc;ts.gps_uncertainty_ppm=unc;ts.gps_trained=ts.gps_rate=!stress;
  uint32_t us=0;unsigned steps=0,grants=0,productive=0,partial=0,repeat=0,missed=0,chased=0;
@@ -247,13 +249,14 @@ static void zone_model(unsigned scenario){
     following each grant. Use production admission, chase and PAD credit. */
  r.enabled=r.seen=r.served=r.scan_seen=7u;unsigned cursor=2;
  uint32_t last[3]={0,0,0};
- for(;steps<65000u&&!r.scan_rounds;steps++){
+ unsigned rounds=long_run?10u:1u;
+ for(;steps<(long_run?200000u:65000u)&&r.scan_rounds<rounds;steps++){
   rt_time_update(&ts,us);
   if(stress&&us/60000000u>minute){minute=us/60000000u;printf("stress %u minute %u covered %u/%u\n",scenario,minute,r.scan_slots[0],r.scan_slots[1]);}
   ts.locked=ts.phase_rate=intermittent&&(us/17000000u%3u==1u);ts.hits=ts.locked?8:0;
   ts.phase_last=ts.raw;ts.uncertainty_ppm=unc;ts.gps_fit_at=ts.raw;ts.epoch=us/17000000u;
   ts.phase3=intermittent?(int32_t)(ts.epoch*19271u%80000u):0;
-  rt_rx_unified_scan_clock(&r,us,ts.mono,rt_time_scan_error(&ts));
+  rt_rx_unified_scan_clock(&r,us,ts.mono,long_run?9000u:rt_time_scan_error(&ts));
   RtAisLease lease;
   uint32_t lead=stress?19500u:21000u,back=8000u,per=stress?28600u:26300u;
   uint32_t normal=rt_rx_unified_zone_budget(&r,us,per,back,cursor,true,false);
@@ -268,16 +271,17 @@ static void zone_model(unsigned scenario){
    assert(lease.continuous&&!lease.slot_in_us&&!lease.priority&&lease.zones<=2u&&lease.hard_us<=normal);
    assert(short_round?rt_rx_unified_start_chase(&r,us,lease.hard_us,lease.channel,back):rt_rx_unified_start_zone(&r,us,lease.hard_us,lease.channel,back,false));
    if(short_round)chased++;
-   uint32_t pad=rt_rx_scan_padding(&r);
+   uint32_t pad=rt_rx_scan_plan_padding(&r);
    uint64_t padded_first=rt_rx_clock_slot(ts.mono+lead+500u+pad,0)+1u,padded_end=rt_rx_clock_slot(ts.mono+lease.normal_us-5000u-pad,0);
    assert(lease.slot>=padded_first&&lease.slot<padded_end);
    uint64_t first=rt_rx_clock_slot(ts.mono+lead+500u,0)+1u,end=rt_rx_clock_slot(ts.mono+lease.normal_us-4500u,0);
-   unsigned before=r.scan_slots[0]+r.scan_slots[1],count=0;
+   unsigned before=r.scan_slots[0]+r.scan_slots[1],before_round=r.scan_rounds,count=0;
    uint32_t end_us=us+lease.normal_us;
-   rt_time_update(&ts,end_us);rt_rx_unified_scan_clock(&r,end_us,ts.mono,rt_time_scan_error(&ts));
+   rt_time_update(&ts,end_us);rt_rx_unified_scan_clock(&r,end_us,ts.mono,long_run?9000u:rt_time_scan_error(&ts));
    if(stress&&scenario!=5&&grants%(scenario==4?46u:11u)==4u)missed++;
    else if(end>first){count=(unsigned)(end-first);rt_rx_unified_scan_slots(&r,end_us,lease.channel,first,count);}
-   unsigned after=r.scan_rounds?2u*RT_RX_SCAN_SLOTS:r.scan_slots[0]+r.scan_slots[1];
+   unsigned after=r.scan_rounds!=before_round?2u*RT_RX_SCAN_SLOTS:r.scan_slots[0]+r.scan_slots[1];
+   if(long_run&&r.scan_rounds!=before_round)printf("PAD9 round %u: %u ms, max %u ms\n",r.scan_rounds,r.scan_last_ms,r.scan_max_ms);
    if(after>before){productive++;if(after-before<count)repeat+=count-(after-before);
     uint32_t gap=end_us-last_progress;if(gap>max_stall)max_stall=gap;last_progress=end_us;
    }
@@ -292,24 +296,25 @@ static void zone_model(unsigned scenario){
   rt_rx_unified_observe(&r,us,7,7,last,false);
  }
  printf("directed timer scenario %u: grants=%u productive=%u partial=%u repeat=%u missed=%u chased=%u VRS>300=%u max-stall=%u ms rounds=%u last=%u ms\n",scenario,grants,productive,partial,repeat,missed,chased,r.deadline_misses,max_stall/1000u,r.scan_rounds,r.scan_last_ms);
- assert(r.scan_rounds==1&&r.scan_last_ms<(scenario==5?185000u:scenario==3?240000u:stress?1000000u:500000u));
+ assert(r.scan_rounds==rounds&&r.scan_last_ms<(scenario==5?185000u:scenario==3?240000u:stress?1000000u:500000u));
  if(stress&&scenario!=5)assert(missed);
  assert(!r.deadline_misses&&r.chase_grants==chased);
- if(scenario==4)assert(chased);
+ if(long_run)assert(r.scan_rounds==10u&&r.scan_max_ms<=240000u&&!missed);
+ if(scenario==2)assert(chased); /* actual partial-round admission still exercised */
 
 }
 static bool mode2_tune(void*ctx,uint32_t hz){(void)ctx;assert(hz==161975000u||hz==162025000u);return true;}
 static bool mode2_capture(void*ctx){(void)ctx;return true;}
 static void mode2_pause(void*ctx){(void)ctx;}
 static void zone_mode2_model(unsigned scenario){
- bool priority=scenario==1u||scenario==2u,emergency=scenario==2u,gap=scenario==3u;
+ bool priority=scenario==1u||scenario==2u,emergency=scenario==2u,gap=scenario==3u,long_run=scenario==4u;
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;RtAisPlanExec x={0};
  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
  rt_rx_unified_init(&r,0);assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0));
  RtTmrAisIO io={.tune=mode2_tune,.capture=mode2_capture,.pause=mode2_pause};
  uint64_t next=0,start=0;bool live=false,first=true;uint32_t epoch=0;unsigned tunes=0;
- for(uint32_t ms=0;ms<((priority||gap)?190000u:245000u)&&r.scan_rounds<((priority||gap)?1u:2u);ms++){
+ for(uint32_t ms=0;ms<(long_run?1210000u:(priority||gap)?190000u:245000u)&&r.scan_rounds<(long_run?10u:(priority||gap)?1u:2u);ms++){
   uint32_t us=ms*1000u;rt_time_update(&ts,us);
   if(priority){
    ts.locked=ts.phase_rate=true;ts.hits=8;ts.phase_last=ts.raw;ts.phase3=0;
@@ -339,6 +344,7 @@ static void zone_mode2_model(unsigned scenario){
  }
  printf("AIS-only %s: rounds=%u last=%u ms tunes=%u\n",gap?"sparse A gap chase":emergency?"emergency override":priority?"danger and hole repair":"no phase",r.scan_rounds,r.scan_last_ms,tunes);
  if(priority||gap)assert(r.scan_rounds==1&&r.scan_last_ms>=120000u&&r.scan_last_ms<190000u&&tunes>=4u);
+ else if(long_run)assert(r.scan_rounds==10u&&r.scan_max_ms<120300u&&tunes==20u);
  else assert(r.scan_rounds==2&&r.scan_last_ms>=120000u&&r.scan_last_ms<120300u&&tunes==4u);
 }
 static void zone_budget_test(void){
@@ -361,7 +367,7 @@ static void hole_chase_test(void){
  assert(!rt_rx_unified_zone_budget(&r,now,per,back,0,true,false));
  uint32_t budget=rt_rx_unified_chase_budget(&r,now,per,back,0,true);
  assert(budget>=60000u&&budget+back<=222000u);
- RtAisLease l={.due_us=70000,.hard_us=100000,.continuous=true};
+ RtAisLease l={.due_us=70000,.hard_us=100000,.continuous=true,.has_hole=true};
  assert(rt_ais_zone_wait_voice(&r,&l,lead,per)); /* next VRS fits before hole */
  l.due_us=30000;
  assert(!rt_ais_zone_wait_voice(&r,&l,lead,per)&&rt_ais_zone_chase_due(&r,&l,lead,per));
@@ -381,10 +387,11 @@ static void zone_age_priority_test(void){
  r.scan_rounds=1;r.age_tick=8;memset(r.scan_age,0x88,sizeof r.scan_age);
  memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=2250;
  RtAisLease l;
- assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&l));
+ assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&l)); /* no needless fresh repeat */
  r.scan_age[2]=0x08; /* old B zone even though current round covered it */
+ r.scan_clock_ms=r.scan_at_ms+200000u;assert(rt_rx_scan_chasing(&r)); /* maintenance survives sparse stage */
  assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&l));
- assert(l.channel==1&&l.age_full&&l.age_rank==4&&l.slot==2256u);
+ assert(l.channel==1&&l.age_full&&l.age_rank==4&&l.scan_end_slot>2256u);
  r.enabled=r.seen=7;r.served=1;
  assert(rt_ais_zone_chase_due(&r,&l,20000u,26300u));
  puts("PASS old zone outranks fresh even when covered this round, partial VRS chase");
@@ -399,7 +406,7 @@ static void zone_priority_test(void){
  RtAisLease x,y;assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x));
  assert(x.zones==2&&x.channel==0&&!x.priority&&x.slot==2256u);
  memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=2250;
- assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&y)); /* no needless scan on complete map */
+ assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&y)); /* no needless fresh repeat */
  memset(r.scan_map,0,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=0;
  RtAisRecord*b=&a.store.records[0];b->mmsi=1234567;rt_ais_monitor_set(b,RT_MONITOR_DANGER);
  rt_ais_smart_reserve(&a.smart,b->mmsi,0,cur-10u,0,2256u-(cur-10u));
@@ -422,7 +429,7 @@ static void zone_priority_test(void){
  assert(rt_rx_unified_stop_due(&r,us+1,true)); /* main PTT unconditionally preempts */
  puts("PASS zone priority merge: two, three, four zones; no extra if included, covered-map skip and hard PTT cap");
 }
-int main(void){zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+int main(void){zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);preventive_monitor();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

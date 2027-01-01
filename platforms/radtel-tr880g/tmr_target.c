@@ -1711,9 +1711,9 @@ static bool unified_offer(uint32_t now,uint8_t raw){
  if(budget<RT_RX_MIN_AIS_US&&priority<RT_RX_MIN_AIS_US)return true;
  RtAisLease lease;
  uint32_t lead=rt_rx_unified_lead(&unified,gTriple.settle_ms);
- if(rt_time_qualified(&timesync))lead+=rt_time_error(&timesync)+RT_RX_ALIGN_MARGIN_US;
  if(!rt_ais_zone_lease(&ais,loop.ms,now,budget,priority,lead,per,back,
                         rt_rx_unified_oldest(&unified,now),&unified,&lease))return true;
+ if(lease.priority&&rt_time_qualified(&timesync))lead+=rt_time_error(&timesync)+RT_RX_ALIGN_MARGIN_US;
  if(ais.settings.rx_mode==TR_AIS_RX_SMART&&ordered&&rt_ais_zone_wait_voice(&unified,&lease,lead,per))return true;
  if(partial){if(!rt_ais_zone_chase_due(&unified,&lease,lead,per))return true;lease.chase=true;}
  uint32_t after=update_time();tr_loop_clock(&loop,after);
@@ -1748,6 +1748,22 @@ static int unified_ais_tick(void){
  bool busy=rt_tmr_ais_busy(&ais)||ais.scan!=ais.head;
  bool accepted=ais.fast_ok+ais.fast_rescued!=unified_frames_at;
  if(unified_lease.soft||unified_lease.continuous)accepted=false; /* do not close before the soft forecast */
+ /* A CRC-valid packet in the last local discovery cell may release
+    the RF before the planned trailing PAD/guard, but never before
+    ADC evidence covers that cell. Important phase leases keep their
+    original full protection and cannot use this shortcut. */
+ if(!busy&&!unified_lease.priority&&unified_lease.scan_end_slot&&ais.fast_last_valid&&
+    ais.fast_last_stamped&&ais.fast_ok+ais.fast_rescued!=unified_frames_at&&
+    ais.capture&&ais.smart.capture_valid&&ais.head&&ais.head==ais.samples&&
+    !ais.incomplete&&!ais.pressure&&ais.gaps==unified_scan_gaps&&
+    ais.lost_samples==unified_scan_lost&&ais.overflow==unified_scan_overflow){
+  uint64_t packet=rt_time_at(&timesync,rt_time_sample_raw(ais.smart.capture_us,ais.fast_last_start,ais.fast_last_frac));
+  uint64_t raw_end=rt_time_sample_raw(ais.smart.capture_us,ais.head-1u,0);
+  if(raw_end>timesync.raw)raw_end=timesync.raw;
+  uint64_t end=rt_time_at(&timesync,raw_end);
+  if(end>RT_SCAN_EDGE_US&&rt_rx_scan_tail_ready(unified_lease.scan_end_slot,
+     rt_rx_clock_slot(packet,0),rt_rx_clock_slot(end-RT_SCAN_EDGE_US,0)))accepted=true;
+ }
  if(accepted&&unified_lease.predicted){
   /* Never close on a frame from before the appointment. */
   accepted=ais.fast_early_done; /* exact slot AND expected MMSI, when known */

@@ -151,14 +151,23 @@ static inline uint32_t rt_rx_scan_error_us(const RtRxUnified*r){
 static inline uint32_t rt_rx_scan_padding(const RtRxUnified*r){
  uint32_t e=rt_rx_scan_error_us(r);return e>RT_RX_SCAN_PAD_CAP_US?RT_RX_SCAN_PAD_CAP_US:e;
 }
+/* PAD is an estimated one-sided envelope for phase appointments. Local
+ * discovery uses half that estimate on each edge; actual ADC delivery,
+ * not the shortened guard, remains the coverage proof. */
+static inline uint32_t rt_rx_scan_plan_padding(const RtRxUnified*r){
+ return (rt_rx_scan_padding(r)+1u)/2u;
+}
+static inline bool rt_rx_scan_tail_ready(uint64_t planned_end,uint64_t packet_slot,uint64_t delivered_end){
+ return planned_end&&packet_slot==planned_end-1u&&delivered_end>=planned_end;
+}
 /* AIS-only coverage requires real samples beyond both timer-cell edges,
  * including the current time-service allowance. The start is anchored on the
  * first delivered cell, the trailing edge follows the growing envelope. */
 static inline uint64_t rt_rx_scan_capture_first(const RtRxUnified*r,uint64_t start){
- return rt_rx_clock_slot(start+RT_RX_ALIGN_MARGIN_US+rt_rx_scan_padding(r),0)+1u;
+ return rt_rx_clock_slot(start+RT_RX_ALIGN_MARGIN_US+rt_rx_scan_plan_padding(r),0)+1u;
 }
 static inline uint64_t rt_rx_scan_capture_end(const RtRxUnified*r,uint64_t end){
- uint32_t guard=RT_RX_ALIGN_MARGIN_US+rt_rx_scan_padding(r);
+ uint32_t guard=RT_RX_ALIGN_MARGIN_US+rt_rx_scan_plan_padding(r);
  return rt_rx_clock_slot(end>guard?end-guard:0,0);
 }
 void rt_rx_unified_scan_slots(RtRxUnified*,uint32_t now,unsigned channel,uint64_t first,unsigned count);
