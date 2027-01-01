@@ -222,9 +222,9 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
   for(uint64_t k=scan_first;k<limit;k++)if(!rt_rx_scan_known(r,0,k)||!rt_rx_scan_known(r,1,k)){next_hole=k;break;}
  }
  uint32_t bd=0,be=0;
- RtAisLease base={0};unsigned bn=0,bq=0,best_new=0,best_age=0,best_refresh=0,best_n=0,best_hole=UINT32_MAX;
+ RtAisLease base={0};unsigned bn=0,bq=0,best_new=0,best_age=0,best_refresh=0,best_full=0,best_n=0,best_hole=UINT32_MAX;
  for(unsigned q=0;q<2;q++){
-  unsigned fresh=0,refresh=0,age=0,age_first=0,first_new=UINT32_MAX;
+  unsigned fresh=0,refresh=0,full_zones=0,age=0,age_first=0,first_new=UINT32_MAX;
   bool age_full=false;
   for(unsigned n=1;n<=2u*RT_RX_ZONE_SLOTS;n++){
    uint64_t end_slot=scan_first+n;
@@ -236,7 +236,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
    unsigned rank=rt_rx_zone_rank(r,q,end_slot-1u);
    unsigned urgency=rank>=4u?8u:rt_rx_zone_age(r,q,end_slot-1u);
    if(new_cell){fresh++;if(first_new==UINT32_MAX)first_new=n-1u;}
-   if(full&&urgency>=2u)refresh++;
+   if(full){full_zones++;if(urgency>=2u)refresh++;}
    /* A complete zone receives historical credit; an incomplete one is
       useful only when it actually contributes to current coverage. */
    if(new_cell||(full&&urgency>=2u)){
@@ -261,13 +261,14 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
     else if((fresh!=0u)!=(best_new!=0u))better=fresh!=0u;
     else if(fresh!=best_new)better=fresh>best_new;
     else if(refresh!=best_refresh)better=refresh>best_refresh;
+    else if(full_zones!=best_full)better=full_zones>best_full;
     else if(n!=best_n)better=chase?n<best_n:n>best_n;
     else if(r&&r->scan_slots[q]!=r->scan_slots[bq])better=r->scan_slots[q]<r->scan_slots[bq];
     else better=q==preferred;
    }
    if(!better)continue;
    bn=(n+RT_RX_ZONE_SLOTS-1u)/RT_RX_ZONE_SLOTS;
-   bq=q;be=end;best_new=fresh;best_age=age;best_refresh=refresh;best_n=n;best_hole=first_new;
+   bq=q;be=end;best_new=fresh;best_age=age;best_refresh=refresh;best_full=full_zones;best_n=n;best_hole=first_new;
    uint64_t begin=(scan_first/3u)*RT_RX_ZONE_US+((scan_first%3u)*RT_RX_ZONE_US+2u)/3u;
    bd=(uint32_t)(begin-time);
    uint64_t due=scan_first+((chase&&fresh)?first_new:age_first);
@@ -488,35 +489,35 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
  rt_ais_smart_quality(s);
 #ifdef RT_AIS_UNIFIED
  if(coverage&&coverage->mode==RT_RX_MODE_AIS){
-  /* No voice budget here: one continuous timer minute on A, then B.
-     Advance only on actual full-cell coverage, not a phase/packet event.
-     A priority excursion contributes only its delivered cells to B;
-     on return A continues filling its holes, without resetting the map. */
+  /* A/B primary quotas are independent of bitmap completion. A lost
+     block or a continuously busy decoder cannot pin the opposite band. */
   s->active=s->locked;
-  if(!rt_tmr_ais_busy(a)&&(a->capture||a->schedule.phase==RT_AIS_STOP)){
-   unsigned base=coverage->scan_slots[0]<RT_RX_SCAN_SLOTS?0u:1u;
-   unsigned q=base;
-   /* After a mostly covered A minute, use B while waiting for the
-      remaining A cells. Return before their leading PAD, then stay
-      until real samples mark the cell. No idle or extra RAM bitmap. */
-   if(base==0u&&coverage->scan_slots[0]>=2025u&&coverage->scan_slots[1]<RT_RX_SCAN_SLOTS&&
-      coverage->scan_clock_ms-coverage->scan_at_ms>=60000u){
-    uint32_t pad=rt_rx_scan_plan_padding(coverage);
-    uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
-    bool on_a=a->capture&&a->schedule.channel==0u;
-    uint64_t start=on_a?(time>pad+RT_RX_AIS_SLOT_US?time-pad-RT_RX_AIS_SLOT_US:0):
-     time+lead+pad+RT_RX_ALIGN_MARGIN_US;
-    uint64_t k=rt_rx_clock_slot(start,0)+(on_a?0u:1u);
-    uint64_t end=rt_rx_clock_slot(time+lead+pad+2u*RT_RX_AIS_SLOT_US,0)+1u;
-    q=1u;
-    for(;k<end;k++)if(!rt_rx_scan_known(coverage,0u,k)){q=0u;break;}
+  if(x->epoch!=coverage->scan_rounds){*x=(RtAisPlanExec){0};x->epoch=coverage->scan_rounds;}
+  if(!a->protected&&(a->capture||a->schedule.phase==RT_AIS_STOP)){
+   uint32_t pad=rt_rx_scan_plan_padding(coverage);
+   uint64_t quota=60000000ull+RT_RX_AIS_SLOT_US+2u*(pad+500u);
+   if(x->sweep<2u){
+    if(!x->sweep_until){
+     /* Even repeated excursions before the first capture cannot defer a
+        band indefinitely. Include the bounded transition allowance. */
+     x->sweep_until=time+quota+(a->capture&&a->schedule.channel==x->sweep?0u:
+       1000u*a->config.max_frame_ms+30000u);
+    }
+    if(coverage->scan_slots[x->sweep]==RT_RX_SCAN_SLOTS||(x->sweep_until&&time>=x->sweep_until)){
+     x->sweep++;x->sweep_until=0;x->seen=false;
+    }
    }
-   if(x->seen&&time<x->slot)q=a->schedule.channel;else x->seen=false;
-   /* AIS-only is already a work-conserving full-minute A/B sweep.
-      Do not interrupt it merely because the opposite band has older
-      cells: an extra retune creates new holes and can turn repeated
-      120 s rounds into 180 s rounds. Sparse A-hole repair above and
-      important appointments below remain the exceptions. */
+   unsigned base=x->sweep;
+   if(base>=2u){
+    /* Both bands have had a turn. Repair either band symmetrically;
+       if both remain incomplete, alternate bounded continuous quotas. */
+    if(!x->sweep_until){x->repair=a->schedule.channel;x->sweep_until=time+quota;}
+    if(time>=x->sweep_until){x->repair^=1u;x->sweep_until=time+quota;}
+    base=x->repair;
+    if(coverage->scan_slots[base]==RT_RX_SCAN_SLOTS)base^=1u;
+   }
+   unsigned q=base;
+   if(x->seen&&time<x->slot)q=x->excursion;else x->seen=false;
    /* In this branch seen/slot describe a bounded priority excursion in
       corrected monotonic microseconds, not a timer-grid appointment. */
    if(s->locked&&s->time&&rt_time_qualified(s->time)){
@@ -534,7 +535,7 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
         unobserved timer cells for ordinary priority traffic. Emergency
         appointments remain unconditional; no fabricated coverage. */
      bool protect=false;
-     if(coverage->scan_clock_ms-coverage->scan_at_ms>=60000u*(base+1u)){
+     if(x->sweep>=2u){
       uint32_t pad=rt_rx_scan_plan_padding(coverage);
       uint64_t first=rt_rx_clock_slot(time>pad?time-pad:0,0);
       uint64_t end=rt_rx_clock_slot(time+tail+lead+pad,0)+1u;
@@ -544,12 +545,21 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
         (!protect||ranks[other][0]>=RT_MONITOR_DANGER)){
       q=other;
       if(!x->seen||time+tail>x->slot)x->slot=time+tail;
-      x->seen=true;
+      x->seen=true;x->excursion=(uint8_t)other;
      }else if(ranks[base][0]>=RT_MONITOR_DANGER&&ranks[base][0]>=ranks[other][0]){
       q=base;x->seen=false;
      }
     }
    }
+   bool busy=rt_tmr_ais_busy(a);
+#if RT_ML_SPS==4
+   for(unsigned lane=0;lane<RT_AS_LANES;lane++)if(a->stream.lane[lane].status==RT_PS_ACTIVE)busy=true;
+#endif
+   if(a->capture&&q!=a->schedule.channel&&busy){
+    if(!x->switch_waiting){x->switch_waiting=true;x->switch_wait=ms;}
+    if(ms-x->switch_wait<a->config.max_frame_ms)q=a->schedule.channel;
+    else {x->switch_waiting=false;if(a->gaps!=UINT32_MAX)a->gaps++;}
+   }else x->switch_waiting=false;
    rt_tmr_ais_mode(a,q?RT_AIS_CH2:RT_AIS_CH1);
   }
   rt_tmr_ais_step(a,io,ms);return;

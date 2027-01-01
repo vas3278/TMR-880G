@@ -169,8 +169,8 @@ void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64
   if(!(*cell&b)){*cell|=b;++r->scan_slots[channel];}
   if(++slot==RT_RX_SCAN_SLOTS)slot=0;
  }
- /* Shared mode calls this once at actual RF release, never at plan time. */
- if(r->ais&&r->mode==RT_RX_MODE_SHARED&&r->scan_slots[channel]>before)inc(&r->scan_new_grants);
+ /* Count a productive RF grant only once, even with incremental proof. */
+ if(r->ais&&r->mode==RT_RX_MODE_SHARED&&!r->grant_new&&r->scan_slots[channel]>before){r->grant_new=true;inc(&r->scan_new_grants);}
  scan_complete(r,now);
 }
 static void scan_mark(RtRxUnified*r,uint32_t now,unsigned bit){
@@ -279,7 +279,7 @@ static bool start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned chann
  uint32_t cap=priority?RT_RX_ZONE_PRIORITY_CAP_US:RT_RX_ZONE_NORMAL_CAP_US;
  if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(chase?(r->enabled&&!r->served):r->served!=r->enabled)||
     channel>1||back>=cap||budget<RT_RX_MIN_AIS_US||budget>cap-back)return false;
- r->ais=true;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
+ r->ais=true;r->grant_new=false;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
 }
 bool rt_rx_unified_start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority){
  return start_zone(r,now,budget,channel,back,priority,false);
@@ -290,7 +290,7 @@ bool rt_rx_unified_start_chase(RtRxUnified*r,uint32_t now,uint32_t budget,unsign
 }
 bool rt_rx_unified_start(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel){
  if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(r->enabled&&!r->served)||channel>1||budget<RT_RX_MIN_AIS_US||budget>RT_RX_MAX_AIS_US)return false;
- r->ais=true;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
+ r->ais=true;r->grant_new=false;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
 }
 RtRxCaptureGate rt_rx_unified_capture_gate(uint32_t now,uint32_t ready_at,uint32_t started,uint32_t slot_in_us,uint32_t error){
  if(!reached(now,ready_at))return RT_RX_WAIT_RF;

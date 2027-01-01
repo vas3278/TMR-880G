@@ -75,7 +75,7 @@ static RtAisLease unified_lease;
 static uint32_t unified_capture_at,unified_frames_at,unified_voice_at;
 static bool unified_voice_timing,unified_ready_marked,unified_scan_phase_valid,unified_deadline_cancel;
 static uint64_t scan_capture_start,mode2_scan_start,mode2_scan_next,mode2_watch_start;
-static uint32_t mode2_scan_head;
+static uint32_t mode2_scan_head,scan_proof_head;
 static bool mode2_scan_valid,mode2_scan_first;
 static uint32_t unified_scan_epoch,unified_scan_error,unified_scan_gaps,unified_scan_lost,unified_scan_overflow,unified_scan_drops;
 static uint32_t ais_rf_ready_at,ais_settle_at;
@@ -724,8 +724,9 @@ static bool ais_capture(void *ctx){(void)ctx;bool ok=ais_adc&&!bsp_panel_ais_sta
   unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;unified_scan_drops=ais.fast_queue_drop;
   if(unified_scan_phase_valid)rt_ais_smart_watch(&ais.smart,ais.schedule.channel,(uint32_t)rt_time_slot(&timesync,timesync.mono,0));
   scan_capture_start=rt_time_at(&timesync,rt_time_sample_raw(ais.smart.capture_us,0,0));
-  if(unified.mode==RT_RX_MODE_AIS){mode2_scan_valid=true;mode2_scan_first=true;
-   mode2_scan_start=scan_capture_start;mode2_watch_start=rt_time_sample_raw(ais.smart.capture_us,0,0);mode2_scan_head=0;}
+  mode2_scan_valid=true;mode2_scan_first=true;
+  mode2_scan_start=scan_capture_start;mode2_watch_start=rt_time_sample_raw(ais.smart.capture_us,0,0);mode2_scan_head=scan_proof_head=0;
+  unified.age_run[ais.schedule.channel]=0;
  }
  gTriple.ais_last_b=ais.schedule.channel!=0;
 #if TR_FEATURE_TELEMETRY
@@ -738,7 +739,7 @@ static bool ais_capture(void *ctx){(void)ctx;bool ok=ais_adc&&!bsp_panel_ais_sta
 }
 static void ais_pause(void *ctx){(void)ctx;if(ais_adc)bsp_panel_ais_pause();
 #ifdef RT_AIS_UNIFIED
- mode2_scan_valid=false;rt_ais_smart_watch_reset(&ais.smart);
+ rt_ais_smart_watch_reset(&ais.smart);
  status_mark(update_time(),RT_STATUS_SWITCH);
 #if TR_FEATURE_TELEMETRY
  if(ais_window.active)rt_log_finish(&ais_window,&ais,&runtime.rx.wd,update_time(),
@@ -1210,6 +1211,11 @@ static void ais_pump(void *ctx){
   if(n>0){
    ais_dma_retries=0;rt_tmr_ais_block(&ais,block,BSP_AIS_BLOCK,loop.ms);
 #ifdef RT_AIS_UNIFIED
+   /* Save the last proven prefix even if a later pump in protected
+      decoding loses a block. Only foreground code credits the map. */
+   if(mode2_scan_valid&&!ais.pressure&&ais.head==ais.samples&&
+      ais.gaps==unified_scan_gaps&&ais.lost_samples==unified_scan_lost&&
+      ais.overflow==unified_scan_overflow)scan_proof_head=ais.head;
 #if TR_FEATURE_TELEMETRY
    if(ais_window.active)ais_window.samples+=BSP_AIS_BLOCK;
 #endif
@@ -1250,8 +1256,10 @@ static void ais_pump(void *ctx){
  }
  #ifdef RT_AIS_UNIFIED
  if(unified.ais){
-  gps_capture();
   uint32_t at=update_time();
+  if(gps.stage_count>=BSP_GPS_STAGE_HIGH&&(int32_t)(unified.until-at)>500&&!bsp_panel_ptt())gps_service();
+  gps_capture();
+  at=update_time();
   bool settle=ais.schedule.phase==RT_AIS_SETTLE&&(int32_t)(ais_rf_ready_at-at)>500;
   if((settle||gps.stage_count>=BSP_GPS_STAGE_HIGH)&&
      (int32_t)(unified.until-at)>500&&!bsp_panel_ptt())gps_service();
@@ -1289,34 +1297,51 @@ static void ais_settings_resume(void){
  ais_front_ready=false;ais_ui_priority=true;ui.ais_drawn=false;
 }
 #ifdef RT_AIS_UNIFIED
-/* Mode 2: incremental proof of delivered, contiguous samples. Never infer
+/* Modes 1 and 2: incremental proof of delivered, contiguous samples. Never infer
    coverage from dwell time or from a planned switch. Reanchor after loss. */
 static void scan_grid_update(uint32_t now){
  rt_rx_unified_scan_clock(&unified,now,timesync.mono,rt_time_scan_error(&timesync));
 }
 /* 0.5 ms edge allowance for sampling/timestamp granularity; not a phase
    uncertainty bound. The grid is a local timer minute, not AIS slot IDs. */
-#define RT_SCAN_EDGE_US 500u
-static void scan_mode2_update(uint32_t now){
- if(unified.mode!=RT_RX_MODE_AIS){mode2_scan_valid=false;return;}
+static void scan_capture_update(uint32_t now){
+ if(unified.mode!=RT_RX_MODE_AIS&&!unified.ais){mode2_scan_valid=false;return;}
  bool phase=rt_time_qualified(&timesync);
  scan_grid_update(now);
- if(!ais.capture||!ais.smart.capture_valid||!ais.head||ais.head!=ais.samples||
-    ais.incomplete||ais.fault||ais.pressure){
-  mode2_scan_valid=false;unified_scan_phase_valid=false;rt_ais_smart_watch_reset(&ais.smart);return;
+ unsigned q=ais.schedule.channel;
+ /* Credit the proven prefix before examining a later discontinuity.
+    The half PAD belongs to planning; local physical evidence uses 0.5 ms. */
+ if(mode2_scan_valid&&scan_proof_head){
+  uint64_t raw=rt_time_sample_raw(ais.smart.capture_us,scan_proof_head-1u,0);
+  if(raw>timesync.raw)raw=timesync.raw;
+  uint64_t b=rt_time_at(&timesync,raw);
+  uint64_t first=mode2_scan_first?rt_rx_scan_capture_first(&unified,mode2_scan_start):mode2_scan_next;
+  uint64_t end=rt_rx_scan_capture_end(&unified,b);
+  if(end>first&&end-first<=64u){
+   rt_rx_unified_scan_slots(&unified,now,q,first,(unsigned)(end-first));
+   mode2_scan_next=end;mode2_scan_first=false;
+  }
+  scan_proof_head=0;
  }
+ if(!ais.capture||!ais.smart.capture_valid||ais.head!=ais.samples||
+    ais.incomplete||ais.fault||ais.pressure||
+    ais.head<mode2_scan_head||ais.gaps!=unified_scan_gaps||
+    ais.lost_samples!=unified_scan_lost||ais.overflow!=unified_scan_overflow){
+  mode2_scan_valid=false;scan_proof_head=0;mode2_scan_head=ais.head;unified.age_run[q]=0;
+  unified_scan_phase_valid=false;rt_ais_smart_watch_reset(&ais.smart);
+  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;
+  return;
+ }
+ if(!ais.head)return;
  uint64_t raw=rt_time_sample_raw(ais.smart.capture_us,ais.head-1u,0);
  if(raw>timesync.raw)raw=timesync.raw;
  uint64_t b=rt_time_at(&timesync,raw);
- if(!mode2_scan_valid||ais.head<mode2_scan_head||
-    ais.gaps!=unified_scan_gaps||ais.lost_samples!=unified_scan_lost||ais.overflow!=unified_scan_overflow){
-  rt_ais_smart_watch_reset(&ais.smart);
-  mode2_scan_valid=true;mode2_scan_first=true;mode2_scan_start=b;mode2_scan_head=ais.head;
+ if(!mode2_scan_valid){
+  mode2_scan_valid=true;mode2_scan_first=true;mode2_scan_start=b;scan_proof_head=ais.head;
   unified_scan_phase_valid=false;
-  unified_scan_gaps=ais.gaps;unified_scan_lost=ais.lost_samples;unified_scan_overflow=ais.overflow;unified_scan_drops=ais.fast_queue_drop;
-  return;
  }
  mode2_scan_head=ais.head;
+ if(unified.mode!=RT_RX_MODE_AIS)return;
  /* Prediction accounting uses its own phase anchor, not coverage cells. */
  if(!phase){unified_scan_phase_valid=false;rt_ais_smart_watch_reset(&ais.smart);}
  else if(!unified_scan_phase_valid||unified_scan_epoch!=timesync.epoch){
@@ -1332,13 +1357,7 @@ static void scan_mode2_update(uint32_t now){
    if(checked>end)checked=end;
    if(checked>start)rt_ais_smart_watch_finish(&ais.smart,ais.schedule.channel,(uint32_t)start,(uint32_t)checked,loop.ms);}
  }else if(ais.fast_queue_drop!=unified_scan_drops){rt_ais_smart_watch_reset(&ais.smart);unified_scan_drops=ais.fast_queue_drop;}
- /* Mark complete timer cells inside actual contiguous delivered samples. */
- uint64_t end=rt_rx_scan_capture_end(&unified,b);
- uint64_t first=mode2_scan_first?rt_rx_scan_capture_first(&unified,mode2_scan_start):mode2_scan_next;
- if(end<=first)return;
- if(end-first>64u){mode2_scan_valid=false;return;}
- rt_rx_unified_scan_slots(&unified,now,ais.schedule.channel,first,(unsigned)(end-first));
- mode2_scan_next=end;mode2_scan_first=false;
+
 }
 #endif
 static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
@@ -1455,7 +1474,7 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
  }
  #endif
  #ifdef RT_AIS_UNIFIED
- scan_mode2_update(update_time());
+ scan_capture_update(update_time());
  #endif
  ais_pump(0);
  if(!ais_ui_priority&&!ais.fault&&!ais.incomplete){
@@ -1465,13 +1484,16 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
   if(decode_timed_out){if(ais.decode_abort!=UINT32_MAX)ais.decode_abort++;ais_pause(0);ais.incomplete=true;ais.pressure=true;}
   if(!stack_ok()){progress(5);ais.fault=true;ais.fault_code=8;return -1;}
  }
+ #ifdef RT_AIS_UNIFIED
+ scan_capture_update(update_time());
+ #endif
  if(ais.incomplete){ais.incomplete=false;rt_tmr_ais_gap(&ais);
   if(!ais.fault){ais.capture=ais_capture(0);ais.last_block_ms=loop.ms;
    if(!ais.capture){ais.fault=true;ais.fault_code=6;}}
  }
  tr_loop_clock(&loop,update_time());
  #ifdef RT_AIS_UNIFIED
- scan_mode2_update(update_time());
+ scan_capture_update(update_time());
  if(!ais.pending&&!ais.protected&&!ais.cancel)rt_ais_monitor_tick(&ais.store,loop.ms);
  #endif
  /* Finish initial blank + chart before starting the continuous receiver.
@@ -1563,21 +1585,13 @@ static bool unified_release(bool urgent){
  /* Coverage uses the independent monotonic grid and contiguous delivered
     ADC samples. CRC and phase are not required to prove RF observation. */
  bool phase=rt_time_qualified(&timesync);
- scan_grid_update(at);
+ scan_capture_update(at);
  if(ais.capture&&ais.smart.capture_valid&&ais.head&&ais.head==ais.samples&&
     !ais.incomplete&&!ais.fault&&!ais.pressure&&ais.gaps==unified_scan_gaps&&
     ais.lost_samples==unified_scan_lost&&ais.overflow==unified_scan_overflow){
   uint64_t end_raw=rt_time_sample_raw(ais.smart.capture_us,ais.head-1u,0);
   if(end_raw>timesync.raw)end_raw=timesync.raw;
   uint64_t b=rt_time_at(&timesync,end_raw);
-  /* PAD was required around the planned hole. Any other completely
-     delivered local cell in that guard also constitutes local evidence. */
-  uint32_t edge=RT_SCAN_EDGE_US;
-  if(b>edge){
-   uint64_t first=rt_rx_clock_slot(scan_capture_start+edge,0)+1u;
-   uint64_t end=rt_rx_clock_slot(b-edge,0);
-   if(end>first&&end-first<=14u)rt_rx_unified_scan_slots(&unified,at,unified.channel,first,(unsigned)(end-first));
-  }
   /* A missed MMSI remains phase-dependent and requires fully decoded
      samples in the same qualified epoch, not just timer coverage. */
   if(phase&&unified_scan_phase_valid&&unified_scan_epoch==timesync.epoch&&
@@ -1731,6 +1745,7 @@ static int unified_ais_tick(void){
  bool urgent_key=loop.key!=KNONE&&!passive_browse(loop.key);
  if(rt_rx_unified_stop_due(&unified,t,bsp_panel_ptt())||urgent_key)return unified_release(bsp_panel_ptt()||urgent_key)?0:-1;
  unified_deadline_cancel=false;ais.cancel=false;ais_pump(0);
+ scan_capture_update(update_time());
  if(!ais.cancel&&!ais.fault&&!ais.incomplete){
   decode_start=(uint32_t)timesync.raw;decode_timed_out=false;progress(3);
   rt_tmr_ais_work_shared(&ais,loop.ms);progress(2);
@@ -1740,6 +1755,7 @@ static int unified_ais_tick(void){
   if(ais.cancel&&ais.decode_abort!=UINT32_MAX)ais.decode_abort++;
  }
  t=update_time();tr_loop_clock(&loop,t);
+ scan_capture_update(t);
  if(!stack_ok()){transmitter.inhibited=true;return -1;}
  if(ais.fault){unified_fault=true;return unified_release(true)?0:-1;}
  if(ais.cancel||ais.incomplete||rt_rx_unified_stop_due(&unified,t,bsp_panel_ptt()))

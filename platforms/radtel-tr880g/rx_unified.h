@@ -53,7 +53,7 @@ typedef struct {
  uint8_t age_tick;bool age_valid;
  bool scan_active,scan_qualified;
  uint8_t enabled,seen,missed,served,explored_mask,mode,channel;
- bool ais,exclusive;
+ bool ais,exclusive,grant_new;
 } RtRxUnified;
 static inline bool rt_rx_unified_stats(const RtRxUnified*r,uint32_t*avg,uint32_t*max){
  uint64_t sum=0;uint32_t count=0;*avg=*max=0;
@@ -160,15 +160,14 @@ static inline uint32_t rt_rx_scan_plan_padding(const RtRxUnified*r){
 static inline bool rt_rx_scan_tail_ready(uint64_t planned_end,uint64_t packet_slot,uint64_t delivered_end){
  return planned_end&&packet_slot==planned_end-1u&&delivered_end>=planned_end;
 }
-/* AIS-only coverage requires real samples beyond both timer-cell edges,
- * including the current time-service allowance. The start is anchored on the
- * first delivered cell, the trailing edge follows the growing envelope. */
+/* Local evidence uses physical sample edges, not predictive phase PAD.
+ * Same rule for shared and AIS-only grants. */
+#define RT_SCAN_EDGE_US 500u
 static inline uint64_t rt_rx_scan_capture_first(const RtRxUnified*r,uint64_t start){
- return rt_rx_clock_slot(start+RT_RX_ALIGN_MARGIN_US+rt_rx_scan_plan_padding(r),0)+1u;
+ (void)r;return rt_rx_clock_slot(start+RT_SCAN_EDGE_US,0)+1u;
 }
 static inline uint64_t rt_rx_scan_capture_end(const RtRxUnified*r,uint64_t end){
- uint32_t guard=RT_RX_ALIGN_MARGIN_US+rt_rx_scan_plan_padding(r);
- return rt_rx_clock_slot(end>guard?end-guard:0,0);
+ (void)r;return rt_rx_clock_slot(end>RT_SCAN_EDGE_US?end-RT_SCAN_EDGE_US:0,0);
 }
 void rt_rx_unified_scan_slots(RtRxUnified*,uint32_t now,unsigned channel,uint64_t first,unsigned count);
 void rt_rx_unified_finish(RtRxUnified*,uint32_t,uint32_t);

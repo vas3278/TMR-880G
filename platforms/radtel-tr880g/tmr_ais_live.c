@@ -436,7 +436,7 @@ static void block_work(RtTmrAis*a,uint32_t now,bool final){
   if(a->pressure){discard_backlog(a);return;}
   if(!ok||a->cancel||a->fault)return;
  }
- if(!a->fast_early_done){
+ if(!a->fast_early_done&&(final||a->head-a->scan<=RT_AIS_DMA_BLOCK)){
   do {bool worked=rescue(a,final);if(!worked)break;} while(final&&!a->cancel&&!a->fault&&!a->pressure);
  }
  if(a->pressure)discard_backlog(a);else block_trim(a);
@@ -451,7 +451,11 @@ void rt_tmr_ais_step(RtTmrAis*a,const RtTmrAisIO*io,uint32_t now){
  if(a->fault)return;
  RtAisScheduleOutput o=rt_ais_schedule(&a->schedule,a->config,(RtAisScheduleInput){
   .enabled=true,.tune_ok=a->tune_ok,.tune_error=a->tune_error,
-  .tune_epoch=a->epoch,.frame_busy=rt_tmr_ais_busy(a)},now);
+  .tune_epoch=a->epoch,.frame_busy=
+#ifdef RT_AIS_UNIFIED
+  (a->config.mode==RT_AIS_ALTERNATE||a->settings.rx_mode!=TR_AIS_RX_SMART)&&
+#endif
+  rt_tmr_ais_busy(a)},now);
  if(o.reset_decoder){
   if(a->capture&&!o.tune&&o.listen){io->pause(io->ctx);a->capture=false;inc(&a->gaps);}
   reset_epoch(a);

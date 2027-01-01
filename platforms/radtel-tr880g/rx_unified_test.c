@@ -297,6 +297,26 @@ static void zone_timestamp_test(void){
  assert(rt_rx_zone_age(&r,0,0)==1&&rt_rx_zone_age(&r,1,0)==14);
  puts("PASS packed time nibble, full zone evidence, no background aging, wrap and round/mode retention");
 }
-int main(void){zone_timestamp_test();clock_padding();grid_rebase();measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
+static void evidence_rollover(void){
+ static RtRxUnified r;rt_rx_unified_init(&r,0);
+ rt_rx_unified_scan_clock(&r,0,0,9000);
+ for(unsigned q=0;q<2;q++)rt_rx_unified_scan_slots(&r,0,q,0,2228);
+ assert(r.scan_slots[0]==2228&&r.scan_slots[1]==2228);
+ for(unsigned e=1;e<=2;e++){
+  uint64_t t=(uint64_t)e*16u*(1ull<<RT_RX_AGE_SHIFT);
+  rt_rx_unified_scan_clock(&r,(uint32_t)t,t,20000);
+  assert(r.scan_slots[0]==2228&&r.scan_slots[1]==2228&&!r.scan_rounds);
+  assert(rt_rx_zone_rank(&r,0,2249)==4&&rt_rx_zone_rank(&r,1,2249)==4);
+ }
+ r.ais=true;r.grant_new=false;
+ rt_rx_unified_scan_slots(&r,0,0,2228,1);
+ rt_rx_unified_scan_slots(&r,0,0,2229,1);
+ assert(r.scan_new_grants==1u);
+ rt_rx_unified_scan_slots(&r,0,0,2230,20);
+ rt_rx_unified_scan_slots(&r,0,1,2228,22);
+ assert(r.scan_rounds==1u&&r.scan_new_grants==1u);
+ puts("PASS 99% evidence after two age wraps, missing cells remain urgent, incremental grant counted once");
+}
+int main(void){evidence_rollover();zone_timestamp_test();clock_padding();grid_rebase();measured_switch();full_scan();shared_coverage_voice();ais_only_scan();rolling_stats();prediction_stats();nominal();edge();modes();short_lease();soft_target();slot_gate();long_run();puts("PASS: soft target, fresh voice, exclusive entry metric, bounded lease, early exit, wrap and exploration");}
 
 

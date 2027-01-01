@@ -20,14 +20,39 @@ static bool velocity(const RtFix*f,bool sv,bool cv,float*x,float*y){
  float v=f->sog_ckn/6000.f;*x=course_sin(f->cog_cdeg)*v;*y=course_sin(f->cog_cdeg+9000u)*v;return true;
 }
 static void pos(const RtFix*,const RtFix*,float*,float*);
+#ifdef RT_AIS_UNIFIED
+static unsigned monitor_level(const RtFix*,const RtFix*,bool,bool,bool,uint32_t);
+#endif
 bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
  if(!m||!m->mmsi||m->mmsi>999999999u)return false;
  int k=-1;for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->records[i].mmsi==m->mmsi){k=(int)i;break;}
  if(k<0){for(unsigned i=0;i<RT_NAV_CAP;i++)if(!s->records[i].mmsi){k=(int)i;break;}}
  bool usable=m->position&&fresh(&m->fix,now,RT_TARGET_AGE_MS);
- if(k<0){uint32_t oldest=0;for(unsigned i=0;i<RT_NAV_CAP;i++){RtAisRecord*a=&s->records[i];if(a->emergency)continue;if(!alarm(m->mmsi)&&!usable&&fresh(&a->fix,now,RT_TARGET_AGE_MS))continue;uint32_t age=now-a->last_rx_ms;if(k<0||age>oldest){k=(int)i;oldest=age;}}}
+ if(k<0){
+  uint32_t oldest=0;unsigned victim=4u;
+  unsigned incoming=alarm(m->mmsi)?3u:0u;
+#ifdef RT_AIS_UNIFIED
+  if(incoming==RT_MONITOR_NORMAL&&usable&&fresh(&s->own,now,RT_FIX_AGE_MS))
+   incoming=monitor_level(&s->own,&m->fix,m->sog_valid,m->cog_valid,m->type==21||m->type==4,now);
+#endif
+  for(unsigned i=0;i<RT_NAV_CAP;i++){
+   RtAisRecord*a=&s->records[i];if(a->emergency)continue;
+   bool live=fresh(&a->fix,now,RT_TARGET_AGE_MS);
+   if(!alarm(m->mmsi)&&!usable&&live)continue;
+   unsigned level=0u;
+#ifdef RT_AIS_UNIFIED
+   if(live)level=rt_ais_monitor_class(a);
+#endif
+   if(level>incoming)continue;
+   /* Prefer stale or positionless contacts, then lower risk, then oldest.
+      Do not run geometry 48 times in the decoder's protected path. */
+   unsigned rank=live?level+1u:0u;
+   uint32_t age=now-a->last_rx_ms;
+   if(k<0||rank<victim||(rank==victim&&age>oldest)){k=(int)i;oldest=age;victim=rank;}
+  }
+ }
  if(k<0)return false;
- RtAisRecord*a=&s->records[k];if(a->mmsi!=m->mmsi){memset(a,0,sizeof *a);a->mmsi=m->mmsi;a->emergency=alarm(m->mmsi);a->first_ms=now;}
+ RtAisRecord*a=&s->records[k];bool inserted=a->mmsi!=m->mmsi;if(inserted){memset(a,0,sizeof *a);a->mmsi=m->mmsi;a->emergency=alarm(m->mmsi);a->first_ms=now;}
  /* A new radio contact does not refresh its last geographical fix. */
  a->last_rx_ms=now;
  /* Message 11 is also used by mobile stations; it is not evidence that
@@ -59,7 +84,11 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
   if(dt<=1200000u){float x,y;pos(&a->fix,&m->fix,&x,&y);float limit=.1f+dt/30000.f;
    if(x*x+y*y>limit*limit)return false;}
  }
- a->fix=m->fix;a->sog_valid=m->sog_valid;a->cog_valid=m->cog_valid;return true;
+ a->fix=m->fix;a->sog_valid=m->sog_valid;a->cog_valid=m->cog_valid;
+#ifdef RT_AIS_UNIFIED
+ if(inserted&&fresh(&s->own,now,RT_FIX_AGE_MS))rt_ais_monitor_refresh(s,(unsigned)k,now);
+#endif
+ return true;
 }
 static void pos(const RtFix*a,const RtFix*b,float*x,float*y){
  float d,b0;rt_nav_geometry(a,b,&d,&b0);
@@ -68,17 +97,13 @@ static void pos(const RtFix*a,const RtFix*b,float*x,float*y){
 #ifdef RT_AIS_UNIFIED
 /* RF priority is independent of page, zoom and list sorting. Project
  * both fixes to now, then test forward CPA. Distances are NM internally. */
-void rt_ais_monitor_refresh(RtAisStore*s,unsigned i,uint32_t now){
- if(i>=RT_NAV_CAP)return;
- RtAisRecord*a=&s->records[i];
- if(!a->mmsi||!fresh(&a->fix,now,RT_TARGET_AGE_MS)){rt_ais_monitor_set(a,RT_MONITOR_NORMAL);return;}
- if(!fresh(&s->own,now,RT_FIX_AGE_MS))return; /* retain last fresh risk during own GPS HOLD */
- float x,y,ovx,ovy,tvx,tvy;pos(&s->own,&a->fix,&x,&y);
- bool ov=velocity(&s->own,s->own.motion_valid,s->own.motion_valid,&ovx,&ovy);
- bool tv=velocity(&a->fix,a->sog_valid,a->cog_valid,&tvx,&tvy);
- if(a->stationary){tv=true;tvx=tvy=0;}
- if(ov){float age=(now-s->own.ms)/60000.f;x-=ovx*age;y-=ovy*age;}
- if(tv){float age=(now-a->fix.ms)/60000.f;x+=tvx*age;y+=tvy*age;}
+static unsigned monitor_level(const RtFix*own,const RtFix*fix,bool sv,bool cv,bool stationary,uint32_t now){
+ float x,y,ovx,ovy,tvx,tvy;pos(own,fix,&x,&y);
+ bool ov=velocity(own,own->motion_valid,own->motion_valid,&ovx,&ovy);
+ bool tv=velocity(fix,sv,cv,&tvx,&tvy);
+ if(stationary){tv=true;tvx=tvy=0;}
+ if(ov){float age=(now-own->ms)/60000.f;x-=ovx*age;y-=ovy*age;}
+ if(tv){float age=(now-fix->ms)/60000.f;x+=tvx*age;y+=tvy*age;}
  const float danger2=(500.f/1852.f)*(500.f/1852.f);
  float d2=x*x+y*y;
  unsigned level=d2<=danger2?RT_MONITOR_DANGER:d2<=4.f?RT_MONITOR_NEAR:RT_MONITOR_NORMAL;
@@ -88,7 +113,14 @@ void rt_ais_monitor_refresh(RtAisStore*s,unsigned i,uint32_t now){
    if(t>0.f&&t<=30.f){float cx=x+vx*t,cy=y+vy*t;if(cx*cx+cy*cy<=danger2)level=RT_MONITOR_DANGER;}
   }
  }
- rt_ais_monitor_set(a,level);
+ return level;
+}
+void rt_ais_monitor_refresh(RtAisStore*s,unsigned i,uint32_t now){
+ if(i>=RT_NAV_CAP)return;
+ RtAisRecord*a=&s->records[i];
+ if(!a->mmsi||!fresh(&a->fix,now,RT_TARGET_AGE_MS)){rt_ais_monitor_set(a,RT_MONITOR_NORMAL);return;}
+ if(!fresh(&s->own,now,RT_FIX_AGE_MS))return;
+ rt_ais_monitor_set(a,monitor_level(&s->own,&a->fix,a->sog_valid,a->cog_valid,a->stationary,now));
 }
 void rt_ais_monitor_tick(RtAisStore*s,uint32_t now){
  if(now-s->monitor_at<20u)return;

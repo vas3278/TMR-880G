@@ -12,6 +12,12 @@ typedef struct {
 typedef struct {
  uint64_t slot;uint32_t epoch;
  bool seen,switching,blocked;
+#ifdef RT_AIS_UNIFIED
+ uint64_t sweep_until;
+ uint32_t switch_wait;
+ uint8_t sweep,repair,excursion;
+ bool switch_waiting;
+#endif
 } RtAisPlanExec;
 typedef enum {RT_AIS_PLAN_HOLD,RT_AIS_PLAN_SWITCH,RT_AIS_PLAN_BLOCKED} RtAisPlanAction;
 /* Call in foreground at the slot deadline, and subsequently to service the
