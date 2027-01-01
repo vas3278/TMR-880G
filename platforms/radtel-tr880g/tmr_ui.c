@@ -807,7 +807,8 @@ static void menu_model(Ui *a,unsigned kind){
  memset(a,0,sizeof *a);a->kind=(uint8_t)kind;a->bg=BG;a->fg=WHITE;
 }
 static void select_model(Ui *a,unsigned sel){
- a->selected=(uint8_t)sel;if(sel)a->bg=LIST_SELECTED_BG;
+ a->selected=(uint8_t)sel;
+ if(sel)a->bg=(a->kind==UI_MENU_LEFT||a->kind==UI_MENU_VALUE||a->kind==UI_MENU_PREVIEW||a->kind==UI_MENU_CHANNEL)?LIST_SELECTED_BG:SELECT_BG;
 }
 static int menu_rows(const TrDisplayView *v){
  static const char *const fields_en[]={"NAME","RX","TX","MOD","RX CODE","TX CODE","ROGER","SAVE"},*const fields_ru[]={"ИМЯ","RX","TX","MOD","КОД RX","КОД TX","ROGER","СОХРАН."};
