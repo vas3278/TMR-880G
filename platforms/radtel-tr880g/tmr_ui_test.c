@@ -551,7 +551,7 @@ int main(int argc,char **argv){
  rs.voice_visit_us=23000;rs.ready_us=21000;
  /* Distinct age/coverage samples across both bands and at the final
     cell of the grid. They are actual packed nibbles, not a mock palette. */
- rs.age_valid=true;rs.age_tick=10;memset(rs.scan_age,0x22,sizeof rs.scan_age);
+ rs.scan_clock_error_us=9000u;rs.age_valid=true;rs.age_tick=10;memset(rs.scan_age,0x22,sizeof rs.scan_age);
  rs.scan_age[0]=0x4a; /* A age 0 / B age 6 */
  rs.scan_age[1]=0xa6; /* A age 4 / B age 0 */
  /* Illustrative advancing rounds: different ages on both bands. */
@@ -580,15 +580,22 @@ int main(int argc,char **argv){
   if(pg>=TR_STATUS_HEAT_A){
    assert(u.scene==17);
    if(pg==TR_STATUS_HEAT_A){
-    assert(P(64,12)==0x07e0&&P(65,18)==0x07e0&&P(64,20)==0xfc00&&P(65,20)==0xfc00);
+    assert(P(64,12)==0x07e0&&P(65,18)==0x07e0&&P(64,20)==0x07ff&&P(65,20)==0x07ff);
     assert(P(64,28)==0xf800&&P(68,34)==0xf800);
    }else{
-    assert(P(64,12)==0xfc00&&P(65,12)==0xfc00&&P(64,20)==0x07e0&&P(65,26)==0x07e0);
+    assert(P(64,12)==0x001f&&P(65,12)==0x001f&&P(64,20)==0x07e0&&P(65,26)==0x07e0);
     assert(P(64,36)==0xf800&&P(68,42)==0xf800&&P(64,28)!=0xf800);
    }
    assert(P(238,204)==0x0000&&P(239,204)==0x0000);
    assert(P(69,12)==0x10c4); /* inter-row gutter */
    char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
+   /* Half a 33.55 s tick: an intermediate RGB565 color, while
+      confirmed live signals and expired zones remain invariant. */
+   phase.mono=UINT64_C(1)<<(RT_RX_AGE_SHIFT-1u);transition(&u,&v);
+   if(pg==TR_STATUS_HEAT_A)assert(P(64,12)==0x47e0&&P(64,28)==0xf800);
+   else assert(P(64,20)==0x47e0&&P(64,36)==0xf800);
+   assert(P(238,204)==0x0000&&P(239,204)==0x0000);
+   phase.mono=0;
    memset(&ais_sample.store.records[1],0,2u*sizeof(RtAisRecord));
    cases++;continue;
   }
@@ -601,8 +608,8 @@ int main(int argc,char **argv){
    assert(t->x==4u? n<=9u : n<=10u&&t->x+n*11u==221u);
   }
   if(pg==TR_STATUS_DISPATCH)assert(occurrences("42/3")==1&&occurrences("25/24")==1&&occurrences("6/0")==1&&occurrences("150/184")==1&&occurrences("GRANT/NEW")==1&&occurrences("123/87")==1);
-  if(pg==TR_STATUS_SCAN)assert(occurrences("44.4%")==1&&occurrences("88.8%")==1&&occurrences("66.6%")==1&&occurrences("123 s")==1&&occurrences("600 s")==1&&occurrences("450/600")==1&&occurrences("LAST 100%")==1);
-  if(pg==TR_STATUS_AIS)assert(occurrences("94/6")==1&&occurrences("59/41")==1&&occurrences("IMPORTANT")==1);
+  if(pg==TR_STATUS_SCAN)assert(occurrences("44.4%")==1&&occurrences("88.8%")==1&&occurrences("66.6%")==1&&occurrences("123/600")==1&&occurrences("9.0")==1&&occurrences("450/600")==1&&occurrences("PAD MS")==1&&occurrences("NOW/LST S")==1);
+  if(pg==TR_STATUS_AIS)assert(occurrences("94/6")==1&&occurrences("59/41")==1&&occurrences("NAMED/IMP")==1);
   if(pg==TR_STATUS_GPS)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1&&occurrences("15/24")==1&&occurrences("14/3")==1);
   if(pg==TR_STATUS_TIME)assert(occurrences("-125/250")==1&&occurrences("750/-35")==1&&occurrences("0/6")==1&&occurrences("-126/80")==1&&occurrences("LOCK")==1&&occurrences("35/210")==1);
   if(pg==TR_STATUS_RF)assert(occurrences("4.0/5.0")==1&&occurrences("18.0/18.0")==1&&occurrences("21.0/21.0")==1&&occurrences("6.0/6.0")==1&&occurrences("10.3")==1);
