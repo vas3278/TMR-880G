@@ -197,6 +197,9 @@ void rt_ais_smart_info_observe(RtAisRecord*a,unsigned q,unsigned type,uint32_t m
  if(!value||q>1u)return;
  unsigned tag=type|(q<<7),old_value=rt_ais_smart_info_value(a,a->info_tag&127u);
  uint32_t gap=ms-a->info_at;
+ /* A delayed rescue can be of another type/band. Reject before changing
+    the tag, not only before updating the matching stream. */
+ if(a->info_tag&&(!gap||(int32_t)gap<0))return;
  /* A type that supplies missing fields is not evicted by position traffic. */
  if(a->info_tag!=tag){
   if(old_value>value&&gap<=900000u)return;
@@ -204,15 +207,25 @@ void rt_ais_smart_info_observe(RtAisRecord*a,unsigned q,unsigned type,uint32_t m
   if(old_value==value&&gap<=(a->info_intervals?2u*a->info_period:(value>=2u?900000u:120000u)))return;
   a->info_tag=(uint8_t)tag;a->info_at=ms;a->info_period=0;a->info_intervals=0;return;
  }
- if(!gap||(int32_t)gap<0)return;
+ /* Once trained, one missing period is not evidence that the sender
+    doubled its period. Update from the normalized gap without increasing
+    confidence. Larger gaps still require new training. */
+ uint8_t count=a->info_intervals;
+ uint32_t twice=2u*a->info_period;
+ bool skipped=count>=3u&&a->info_period>=100u&&gap>=twice-52u&&gap<=twice+52u;
+ if(skipped)gap=(gap+1u)/2u;
  learn_period(&a->info_period,&a->info_intervals,gap,value>=2u?900000u:120000u,26u);
+ if(skipped&&a->info_intervals>=3u)a->info_intervals=count;
  a->info_at=ms;
 }
 unsigned rt_ais_smart_info_next(const RtAisRecord*a,uint32_t ms,uint32_t*delta,unsigned*q){
  unsigned value=rt_ais_smart_info_value(a,a->info_tag&127u);
  uint32_t age=ms-a->info_at;
- if(!value||a->info_intervals<3u||age>=a->info_period)return 0;
- *delta=a->info_period-age;*q=a->info_tag>>7;
+ uint32_t period=a->info_period;
+ if(!value||a->info_intervals<3u||!period||age>=2u*period)return 0;
+ /* At most one unconfirmed repetition: expiry is strict at the second.
+    Do not reset the learned phase merely because RF was unavailable. */
+ *delta=(age<period?period:2u*period)-age;*q=a->info_tag>>7;
  return value;
 }
 __attribute__((noinline,noclone)) void rt_ais_smart_zone_ranks(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info){

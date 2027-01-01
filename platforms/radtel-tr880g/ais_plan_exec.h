@@ -16,7 +16,7 @@ typedef struct {
  uint64_t sweep_until;
  uint32_t switch_wait,info_check;
  uint8_t sweep,repair,excursion;
- bool switch_waiting,info_used;
+ bool switch_waiting,info_used,info_pending;
 #endif
 } RtAisPlanExec;
 typedef enum {RT_AIS_PLAN_HOLD,RT_AIS_PLAN_SWITCH,RT_AIS_PLAN_BLOCKED} RtAisPlanAction;

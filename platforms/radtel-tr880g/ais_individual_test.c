@@ -212,7 +212,9 @@ static void information_test(void){
   }
   uint32_t d;unsigned q;
   assert(rt_ais_smart_info_next(b,1440000u+i-50u,&d,&q)==3u&&d==50u&&q==1u);
-  assert(!rt_ais_smart_info_next(b,1440000u+i,&d,&q)); /* no extrapolation */
+  assert(rt_ais_smart_info_next(b,1440000u+i,&d,&q)==3u&&d==360000u&&q==1u);
+  assert(rt_ais_smart_info_next(b,1800000u+i-50u,&d,&q)==3u&&d==50u&&q==1u);
+  assert(!rt_ais_smart_info_next(b,1800000u+i,&d,&q)); /* no third unconfirmed occurrence */
  }
  /* No phase lock, known long static recurrence may use ordinary budget. */
  uint32_t us=1439950000u;rt_time_update(&ts,us);
@@ -224,12 +226,57 @@ static void information_test(void){
  assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x)&&x.channel==0&&x.has_hole);
  r.grants=1;assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x)&&x.channel==0&&x.has_hole);
  r.grants=0;assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x)&&x.channel==1&&!x.priority);
+ /* Ordinary mode-1 lease can catch one subsequent opportunity too, with
+    no change to the RF/voice cap and no claim of an observed first one. */
+ us+=360000000u;rt_time_update(&ts,us);
+ memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=2250;
+ assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x));
+ assert(x.channel==1&&!x.priority&&x.hard_us+8000u<=RT_RX_ZONE_NORMAL_CAP_US);
  /* Once complete, the same observed packet earns no information appointment. */
  for(unsigned i=0;i<RT_NAV_CAP;i++){RtAisRecord*b=&a.store.records[i];b->name[0]='N';b->ship_type=70;b->length_m=10;b->beam_m=3;
-  uint32_t d;unsigned q;assert(!rt_ais_smart_info_next(b,1439950u,&d,&q));}
+  uint32_t d;unsigned q;assert(!rt_ais_smart_info_next(b,us/1000u,&d,&q));}
  memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=2250;
  assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x));
  puts("PASS 48 long-period information forecasts, GPS/phase-independent ordinary lease, protected coverage, no stale/complete forecast");
+}
+static void information_missed_and_late(void){
+ const uint32_t period=360000u;
+ /* Exercise wrap of the real raw-ms timestamp as well as late packets. */
+ for(unsigned wrap=0;wrap<2u;wrap++){
+  uint32_t t=wrap?UINT32_MAX-2u*period+1000u:1000u;
+  RtAisRecord a={.mmsi=123456789u};
+  for(unsigned i=0;i<4;i++)rt_ais_smart_info_observe(&a,1,5,t+i*period);
+  uint32_t at=t+3u*period,d;unsigned q;
+  assert(a.info_intervals==3u&&a.info_period==period);
+  /* Older/duplicate packet of another type AND another channel cannot
+     rewind the recurrence or evict the trained static stream. */
+  rt_ais_smart_info_observe(&a,0,1,at-1u);
+  rt_ais_smart_info_observe(&a,0,24,at-1u);
+  rt_ais_smart_info_observe(&a,0,24,at);
+  assert(a.info_tag==(128u|5u)&&a.info_at==at&&a.info_intervals==3u&&a.info_period==period);
+  assert(rt_ais_smart_info_next(&a,at+period-50u,&d,&q)==3u&&d==50u&&q==1u);
+  assert(rt_ais_smart_info_next(&a,at+period+1u,&d,&q)==3u&&d==period-1u);
+  assert(rt_ais_smart_info_next(&a,at+2u*period-50u,&d,&q)==3u&&d==50u);
+  assert(!rt_ais_smart_info_next(&a,at+2u*period,&d,&q));
+  rt_ais_smart_info_observe(&a,1,5,at+2u*period+40u);
+  assert(a.info_intervals==3u&&a.info_period==period+5u&&a.info_at==at+2u*period+40u);
+  assert(rt_ais_smart_info_next(&a,a.info_at+a.info_period-50u,&d,&q)==3u&&d==50u);
+  /* A third-period gap is not inferred as verified periodicity. */
+  rt_ais_smart_info_observe(&a,1,5,a.info_at+3u*period);
+  assert(a.info_intervals<3u&&!rt_ais_smart_info_next(&a,a.info_at+100u,&d,&q));
+ }
+ /* A doubled gap above the single-period limit can still be recognized. */
+ RtAisRecord long_p={.mmsi=123456789u};
+ for(unsigned i=0;i<4;i++)rt_ais_smart_info_observe(&long_p,1,5,1000u+i*600000u);
+ rt_ais_smart_info_observe(&long_p,1,5,3001000u);
+ assert(long_p.info_intervals==3u&&long_p.info_period==600000u);
+ /* Do not treat 2:1 as evidence until the original stream was trained. */
+ RtAisRecord young={.mmsi=123456789u};
+ rt_ais_smart_info_observe(&young,1,5,1000u);
+ rt_ais_smart_info_observe(&young,1,5,361000u);
+ rt_ais_smart_info_observe(&young,1,5,1081000u);
+ assert(young.info_intervals==1u&&young.info_period==720000u);
+ puts("PASS late cross-type/band, raw-ms wrap, bounded second forecast and doubled-gap reacquisition");
 }
 static void named_retention(void){
  static RtAisStore s;memset(&s,0,sizeof s);
@@ -392,6 +439,53 @@ static void zone_model(unsigned scenario){
 static bool mode2_tune(void*ctx,uint32_t hz){(void)ctx;assert(hz==161975000u||hz==162025000u);return true;}
 static bool mode2_capture(void*ctx){(void)ctx;return true;}
 static void mode2_pause(void*ctx){(void)ctx;}
+/* Run the real tune/settle/capture state machine with synchronous successful
+   mock I/O, not merely the ranking helper. */
+static void info_due(RtAisRecord*a,unsigned q,unsigned due,unsigned type){
+ *a=(RtAisRecord){.mmsi=123456789u+q,.info_at=due-360000u,
+  .info_period=360000u,.info_tag=(uint8_t)(type|(q<<7)),.info_intervals=3u};
+ if(type==56u)a->name[0]='N'; /* useful fields, weight 2 */
+}
+static void mode2_info_admission(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ RtTmrAisIO io={.tune=mode2_tune,.capture=mode2_capture,.pause=mode2_pause};
+ for(unsigned scenario=0;scenario<5u;scenario++){
+  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
+  rt_rx_unified_init(&r,0);assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,0));
+  RtAisPlanExec x={0};
+  for(unsigned ms=0;ms<1000u;ms++){
+   rt_time_update(&ts,ms*1000u);if(a.capture)a.last_block_ms=ms;
+   rt_tmr_ais_smart_step_coverage(&a,&io,&x,ms,ms*1000u,&r);
+  }
+  assert(a.capture&&a.schedule.channel==0u&&!x.info_used&&!x.info_pending);
+  x.info_check=992u; /* sample exactly at the controlled overlap */
+  info_due(&a.store.records[0],1,1060u,scenario==1u?56u:5u);
+  if(scenario<=1u)info_due(&a.store.records[1],0,1055u,5u);
+  if(scenario==4u)a.config.settle_ms=40u; /* late physical readiness */
+  for(unsigned ms=1000u;ms<=1500u;ms++){
+   rt_time_update(&ts,ms*1000u);if(a.capture)a.last_block_ms=ms;
+   /* Busy through the whole first forecast, then a different valid
+      appointment at 1300ms must still get the unused quota. */
+   if(scenario==2u){
+    a.stream.lane[0].status=ms<1090u?RT_PS_ACTIVE:RT_PS_IDLE;
+    if(ms==1090u)info_due(&a.store.records[0],1,1300u,5u);
+   }
+   if(scenario==3u)a.stream.lane[0].status=ms<1004u?RT_PS_ACTIVE:RT_PS_IDLE;
+   rt_tmr_ais_smart_step_coverage(&a,&io,&x,ms,ms*1000u,&r);
+   assert(!a.fault);
+   if(ms==1000u&&scenario==0u){assert(x.info_pending&&!x.info_used&&!a.capture&&a.schedule.channel==1u);}
+   if(scenario==1u)assert(!x.info_used&&!x.info_pending&&a.schedule.channel==0u); /* higher base weight */
+   if(scenario==2u&&ms<1090u)assert(!x.info_used&&!x.info_pending&&a.schedule.channel==0u);
+   if(scenario==2u&&ms==1300u)assert(x.info_used&&a.capture&&a.schedule.channel==1u);
+   if((scenario==0u||scenario==3u)&&ms==1060u)assert(x.info_used&&a.capture&&a.schedule.channel==1u);
+   if(scenario==4u&&ms>=1060u)assert(!x.info_used&&!x.info_pending); /* late tune cannot claim quota */
+  }
+  assert(a.capture&&a.schedule.channel==0u);
+  assert(x.info_used==(scenario==0u||scenario==2u||scenario==3u));
+ }
+ puts("PASS AIS-only equal-weight opposite-band choice, higher base value, busy retry, real ADC admission and late readiness");
+}
 static void zone_mode2_model(unsigned scenario){
  bool priority=scenario==1u||scenario==2u,emergency=scenario==2u,gap=scenario==3u,long_run=scenario==4u,both=scenario==5u,busy=scenario==6u,info=scenario==7u;
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;RtAisPlanExec x={0};
@@ -522,7 +616,7 @@ static void zone_priority_test(void){
  assert(rt_rx_unified_stop_due(&r,us+1,true)); /* main PTT unconditionally preempts */
  puts("PASS zone priority merge: two, three, four zones; no extra if included, covered-map skip and hard PTT cap");
 }
-int main(void){zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);zone_mode2_model(5);zone_mode2_model(6);zone_mode2_model(7);preventive_monitor();saturated_store();information_packet_path();information_test();named_retention();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+int main(void){zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);zone_mode2_model(5);zone_mode2_model(6);zone_mode2_model(7);preventive_monitor();saturated_store();information_packet_path();information_test();information_missed_and_late();mode2_info_admission();named_retention();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

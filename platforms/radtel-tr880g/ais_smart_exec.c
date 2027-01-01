@@ -189,9 +189,9 @@ static bool zone_make(RtAisLease*out,unsigned q,uint64_t z,unsigned n,unsigned r
 }
 /* A learned recurrence uses the same raw receiver clock even in HOLD.
  * The one-slot allowance covers the accepted interval variation; it is
- * capture time, never an extra sleep/SETTLE. No stale extrapolation. */
+ * capture time, never an extra sleep/SETTLE. One bounded retry only. */
 static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s,const RtRxUnified*r,RtAisLease*out,const RtAisLease*base,
- uint32_t normal,uint32_t lead,uint32_t voice_slot,bool protect){
+ uint32_t normal,uint32_t lead,uint32_t voice_slot,bool protect,unsigned prefer_info){
  if(!s->time||!s->store||normal<RT_RX_MIN_AIS_US)return false;
  bool have=base&&base->normal_us!=0;
  if((r&&rt_rx_scan_chasing(r))||(have&&(protect||(r&&r->grants%3u!=0u))))return false;
@@ -210,7 +210,14 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
   uint32_t end=d+RT_RX_ZONE_US+guard;
   if(end>normal)continue;
   if(have&&base->channel==q&&end<=base->hard_us)continue; /* already listening */
-  if(v<best||(v==best&&d>=best_due))continue;
+  if(v<best)continue;
+  if(v==best){
+   /* AIS-only: a tie favours the opposite band, which otherwise gets no
+      samples in this sweep. Higher informational value still wins. The
+      shared dispatcher passes 2, retaining the original time ordering. */
+   bool alt=q==prefer_info,previous_alt=out->channel==prefer_info;
+   if(alt==previous_alt?d>=best_due:!alt)continue;
+  }
   if(have&&base->channel==q&&end<base->hard_us)end=base->hard_us;
   best=v;best_due=d;
   *out=(RtAisLease){.normal_us=end,.hard_us=end,.channel=(uint8_t)q,.continuous=true,
@@ -318,7 +325,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  }
  bool protect=r&&(chase||best_age>=4u||r->grants%3u==2u);
  if(!s->locked||!s->time||!rt_time_qualified(s->time)){
-  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect))return true;
+  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u))return true;
   if(bn){*out=base;return true;}return false;
  }
  /* Phase appointments keep their own origin; compare candidate time
@@ -329,7 +336,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  while(zone_delta(first,slot,elapsed)<phase_lead)first++;
  uint32_t guard=rt_time_error(s->time)+RT_RX_ALIGN_MARGIN_US+5000u;
  if(guard>8000u){
-  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect))return true;
+  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u))return true;
   if(bn){*out=base;return true;}return false;
  }
  bool weak=(!bn&&!chase)||(!protect&&(!r||r->grants%3u==0u));
@@ -381,7 +388,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
   }
  }
  if(best_score>=1000u){*out=best;return true;}
- if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect))return true;
+ if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u))return true;
  if(best_score){*out=best;return true;}
  if(bn){*out=base;return true;}
  return false;
@@ -561,7 +568,7 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
        1000u*a->config.max_frame_ms+30000u);
     }
     if(coverage->scan_slots[band]==RT_RX_SCAN_SLOTS||(x->sweep_until&&time>=x->sweep_until)){
-     x->sweep++;x->sweep_until=0;x->seen=false;x->info_used=false;
+     x->sweep++;x->sweep_until=0;x->seen=x->info_pending=x->info_used=false;
     }
    }
    unsigned base=x->sweep<2u?(x->sweep^(x->epoch&1u)):2u;
@@ -574,7 +581,7 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
     if(coverage->scan_slots[base]==RT_RX_SCAN_SLOTS)base^=1u;
    }
    unsigned q=base;
-   if(x->seen&&time<x->slot)q=x->excursion;else x->seen=false;
+   if(x->seen&&time<x->slot)q=x->excursion;else x->seen=x->info_pending=false;
    /* In this branch seen/slot describe a bounded priority excursion in
       corrected monotonic microseconds, not a timer-grid appointment. */
    bool nav_due=false;
@@ -604,29 +611,29 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
         (!protect||ranks[other][0]>=2u*RT_MONITOR_DANGER)){
       q=other;
       if(!x->seen||time+tail>x->slot)x->slot=time+tail;
-      x->seen=true;x->excursion=(uint8_t)other;
+      x->seen=true;x->info_pending=false;x->excursion=(uint8_t)other;
      }else if(ranks[base][0]>=2u*RT_MONITOR_DANGER&&ranks[base][0]>=ranks[other][0]){
-      q=base;x->seen=false;
+      q=base;x->seen=x->info_pending=false;
      }
-    }
-   }
-   /* One bounded excursion per primary sweep for a learned packet that
-      actually carries missing information; never interrupt hole repair.
-      Weak position recurrences do not trigger cross-band switches. */
-   if(!nav_due&&!x->seen&&!x->info_used&&x->sweep<2u&&s->time&&s->store&&ms-x->info_check>=8u){
-    x->info_check=ms;
-    uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
-    RtAisLease candidate;
-    if(information_lease(s,NULL,&candidate,NULL,lead+2u*RT_RX_AIS_SLOT_US+RT_RX_ZONE_US+12000u,
-                         lead,12000u,false)>=2u&&candidate.channel!=base){
-     q=candidate.channel;x->seen=x->info_used=true;x->excursion=(uint8_t)q;
-     x->slot=time+candidate.hard_us;
     }
    }
    bool busy=rt_tmr_ais_busy(a);
 #if RT_ML_SPS==4
    for(unsigned lane=0;lane<RT_AS_LANES;lane++)if(a->stream.lane[lane].status==RT_PS_ACTIVE)busy=true;
 #endif
+   /* Only launch an ordinary information visit while the decoder is idle.
+      Do not queue a stale switch behind the busy-frame timeout. A blocked
+      opportunity can be reconsidered while it is still reachable. */
+   if(!nav_due&&!busy&&!x->seen&&!x->info_used&&x->sweep<2u&&s->time&&s->store&&ms-x->info_check>=8u){
+    x->info_check=ms;
+    uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
+    RtAisLease candidate;
+    if(information_lease(s,NULL,&candidate,NULL,lead+2u*RT_RX_AIS_SLOT_US+RT_RX_ZONE_US+12000u,
+                         lead,12000u,false,base^1u)>=2u&&candidate.channel!=base){
+     q=candidate.channel;x->seen=x->info_pending=true;x->excursion=(uint8_t)q;
+     x->slot=time+candidate.hard_us;
+    }
+   }
    if(a->capture&&q!=a->schedule.channel&&busy){
     if(!x->switch_waiting){x->switch_waiting=true;x->switch_wait=ms;}
     if(ms-x->switch_wait<a->config.max_frame_ms)q=a->schedule.channel;
@@ -634,7 +641,24 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
    }else x->switch_waiting=false;
    rt_tmr_ais_mode(a,q?RT_AIS_CH2:RT_AIS_CH1);
   }
-  rt_tmr_ais_step(a,io,ms);return;
+  rt_tmr_ais_step(a,io,ms);
+  if(x->info_pending){
+   /* The end is forecast+zone+guard. Confirm only a real ADC start
+      before the earliest expected boundary (forecast-guard). The target
+      capture callback updates the clock, so include physical tune work. */
+   uint64_t latest=x->slot-RT_RX_ZONE_US-2u*RT_RX_AIS_SLOT_US;
+   uint64_t after=rt_ais_smart_clock(s,us);
+   if(a->capture&&a->schedule.channel==x->excursion&&after<=latest){
+    x->info_used=true;x->info_pending=false;
+   }else if(a->fault||after>latest){
+    x->info_pending=x->seen=false;
+    /* Cancel an expired information-only switch; no busy-frame forced
+       jump and no claim that the expected packet was actually received. */
+    if(!a->fault&&x->sweep<2u)
+     rt_tmr_ais_mode(a,(x->sweep^(x->epoch&1u))?RT_AIS_CH2:RT_AIS_CH1);
+   }
+  }
+  return;
  }
 #endif
  if(s->rf_slow&&time>=s->retry_us){s->rf_slow=false;s->ready_mask=0;s->worst_ready_us=0;}
