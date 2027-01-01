@@ -6,6 +6,10 @@ on:
         description: Explicitly build firmware after regression checks
         type: boolean
         default: false
+      full:
+        description: Run extended cross-profile regressions (always on firmware builds)
+        type: boolean
+        default: true
       preview:
         description: Render and retain PNG preview frames
         type: boolean
@@ -19,6 +23,7 @@ on:
       - 'dcs.h'
       - 'Makefile'
       - '.github/workflows/rt880g-diag.yml'
+      - 'tools/host-compile.sh'
 permissions:
   contents: read
 concurrency:
@@ -28,6 +33,8 @@ jobs:
   rt880g:
     name: TMR-880G RX/TX
     runs-on: ubuntu-24.04
+    env:
+      RT_FULL_CHECKS: ${{ ((github.event_name == 'workflow_dispatch' && (inputs.full || inputs.firmware)) || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[firmware]')))) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned compiler archive
@@ -55,37 +62,42 @@ jobs:
           key: ${{ steps.arm-cache.outputs.cache-primary-key }}
       - name: AIS MLSE host and Cortex-M4 compilation
         run: |
+          source "$GITHUB_WORKSPACE/tools/host-compile.sh"
           cd platforms/radtel-tr880g
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all optimization_test.c navigation.c -lm -o /tmp/optimization_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all optimization_test.c navigation.c -lm -o /tmp/optimization_test
           /tmp/optimization_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_RS_TEST ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_mlse_test.c -lm -o /tmp/ais_mlse_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_RS_TEST ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_mlse_test.c -lm -o /tmp/ais_mlse_test
           /tmp/ais_mlse_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_mlse_replay.c -o /tmp/ais_mlse_replay
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_ML_SCAN_CHECK tmr_ais_live_test.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_live_regression
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_mlse_replay.c -o /tmp/ais_mlse_replay
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_ML_SCAN_CHECK tmr_ais_live_test.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_live_regression
           /tmp/ais_live_regression
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all ais_fast_test.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_fast_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all ais_fast_test.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_fast_test
           /tmp/ais_fast_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror ais_plan_exec_test.c ais_plan_exec.c ais_dp.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_plan_exec_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror ais_plan_exec_test.c ais_plan_exec.c ais_dp.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_plan_exec_test
           /tmp/ais_plan_exec_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror ais_smart_test.c time_sync.c ais_smart.c ais_smart_exec.c ais_plan_exec.c ais_dp.c tmr_ais_live.c ais_fast.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_smart_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror ais_smart_test.c time_sync.c ais_smart.c ais_smart_exec.c ais_plan_exec.c ais_dp.c tmr_ais_live.c ais_fast.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_smart_test
           /tmp/ais_smart_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums $(cat production-defines.txt) -fsanitize=undefined -fno-sanitize-recover=all ais_individual_test.c rx_unified.c ais_smart.c ais_smart_exec.c ais_plan_exec.c ais_dp.c time_sync.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_individual_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums $(cat production-defines.txt) -fsanitize=undefined -fno-sanitize-recover=all ais_individual_test.c rx_unified.c ais_smart.c ais_smart_exec.c ais_plan_exec.c ais_dp.c time_sync.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_individual_test
           /tmp/ais_individual_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all rx_unified.c rx_unified_test.c -o /tmp/rx_unified_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all rx_unified.c rx_unified_test.c -o /tmp/rx_unified_test
           /tmp/rx_unified_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all time_sync_test.c time_sync.c -o /tmp/time_sync_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all time_sync_test.c time_sync.c -o /tmp/time_sync_test
           /tmp/time_sync_test
-          cc -std=c11 -O2 -Wall -Wextra -Werror diagnostics/bsp_time.c diagnostics/test_bsp_time.c -o /tmp/bsp_time_test
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror diagnostics/bsp_time.c diagnostics/test_bsp_time.c -o /tmp/bsp_time_test
           /tmp/bsp_time_test
-          cc -std=c11 -Os -fshort-enums -Wall -Wextra -Werror -DRT_AIS_REPLAY_TEST ais_stream_replay.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_stream_replay
+          host_cc -std=c11 -Os -fshort-enums -Wall -Wextra -Werror -DRT_AIS_REPLAY_TEST ais_stream_replay.c tmr_ais_live.c ais_fast.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_stream_replay
           python3 ais_stream_regression.py /tmp/ais_stream_replay /tmp/ais_mlse_replay --require-no-loss
-          python3 ais_stream_regression.py /tmp/ais_stream_replay /tmp/ais_mlse_replay --require-no-loss --block 256
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_PRE_PROFILE -DRT_ML_SCAN_CHECK -fsanitize=undefined -fno-sanitize-recover=all ais_preamble_replay.c ais_preamble.c -o /tmp/ais_pre5
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_PRE_STRICT -DRT_PRE_DIRECT ais_preamble_replay.c ais_preamble.c -o /tmp/ais_pre5_strict
-          python3 ais_preamble_regression.py /tmp/ais_pre5 --strict /tmp/ais_pre5_strict --rate 5 --mlse /tmp/ais_mlse_replay
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_ML_SPS=4 -DRT_PRE_PROFILE -DRT_ML_SCAN_CHECK -fsanitize=undefined -fno-sanitize-recover=all ais_preamble_replay.c ais_preamble.c -o /tmp/ais_pre4
+          if [[ "$RT_FULL_CHECKS" == 1 ]]; then
+            python3 ais_stream_regression.py /tmp/ais_stream_replay /tmp/ais_mlse_replay --require-no-loss --block 256
+            host_cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_PRE_PROFILE -DRT_ML_SCAN_CHECK -fsanitize=undefined -fno-sanitize-recover=all ais_preamble_replay.c ais_preamble.c -o /tmp/ais_pre5
+            host_cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_PRE_STRICT -DRT_PRE_DIRECT ais_preamble_replay.c ais_preamble.c -o /tmp/ais_pre5_strict
+            python3 ais_preamble_regression.py /tmp/ais_pre5 --strict /tmp/ais_pre5_strict --rate 5 --mlse /tmp/ais_mlse_replay
+          else
+            echo "Extended 5 SPS / alternate-block checks deferred to full regression"
+          fi
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -DRT_ML_SPS=4 -DRT_PRE_PROFILE -DRT_ML_SCAN_CHECK -fsanitize=undefined -fno-sanitize-recover=all ais_preamble_replay.c ais_preamble.c -o /tmp/ais_pre4
           python3 ais_preamble_regression.py /tmp/ais_pre4 --rate 4
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums -DRT_ML_SPS=4 -DRT_AIS_REPLAY_TEST -fsanitize=undefined -fno-sanitize-recover=all ais_integrated_replay.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_integrated_replay
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums -DRT_ML_SPS=4 -DRT_AIS_REPLAY_TEST -fsanitize=undefined -fno-sanitize-recover=all ais_integrated_replay.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_integrated_replay
           python3 ais_integrated_regression.py /tmp/ais_integrated_replay
           for f in ais_mlse ais_mlse_packet ais_preamble; do
             arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -std=c2x -O3 -fshort-enums -ffunction-sections -fdata-sections -fstack-usage -Wall -Wextra -Werror -c "$f.c" -o "/tmp/$f.o"
@@ -94,47 +106,48 @@ jobs:
           cat /tmp/ais_mlse.su /tmp/ais_mlse_packet.su /tmp/ais_preamble.su
       - name: RT880G diagnostic host core tests
         run: |
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/test_core.c -o /tmp/rt880-diag-test
+          source "$GITHUB_WORKSPACE/tools/host-compile.sh"
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/test_core.c -o /tmp/rt880-diag-test
           /tmp/rt880-diag-test
           python3 -m py_compile platforms/radtel-tr880g/diagnostics/capture.py
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_events.c -o /tmp/rt880-diag-events
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_events.c -o /tmp/rt880-diag-events
           /tmp/rt880-diag-events
           python3 platforms/radtel-tr880g/diagnostics/check_map.py
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/diag_stream.c platforms/radtel-tr880g/diagnostics/test_stream.c -o /tmp/rt880-diag-stream
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/diag_stream.c platforms/radtel-tr880g/diagnostics/test_stream.c -o /tmp/rt880-diag-stream
           /tmp/rt880-diag-stream
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_learn.c platforms/radtel-tr880g/diagnostics/test_learn.c -o /tmp/rt880-diag-learn
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_learn.c platforms/radtel-tr880g/diagnostics/test_learn.c -o /tmp/rt880-diag-learn
           /tmp/rt880-diag-learn
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_gsv.c platforms/radtel-tr880g/diagnostics/diag_ident.c platforms/radtel-tr880g/diagnostics/diag_probe.c platforms/radtel-tr880g/diagnostics/test_probe.c -o /tmp/rt880-diag-probe
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_gsv.c platforms/radtel-tr880g/diagnostics/diag_ident.c platforms/radtel-tr880g/diagnostics/diag_probe.c platforms/radtel-tr880g/diagnostics/test_probe.c -o /tmp/rt880-diag-probe
           /tmp/rt880-diag-probe
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_{core,events,stream,learn,gsv,ident,probe,app,ui}.c platforms/radtel-tr880g/diagnostics/test_app.c -o /tmp/rt880-diag-app
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_{core,events,stream,learn,gsv,ident,probe,app,ui}.c platforms/radtel-tr880g/diagnostics/test_app.c -o /tmp/rt880-diag-app
           /tmp/rt880-diag-app
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_tft.c platforms/radtel-tr880g/diagnostics/test_tft.c -o /tmp/rt880-diag-tft
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_tft.c platforms/radtel-tr880g/diagnostics/test_tft.c -o /tmp/rt880-diag-tft
           /tmp/rt880-diag-tft
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_guard.c platforms/radtel-tr880g/diagnostics/test_bsp_guard.c -o /tmp/rt880-bsp-guard
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_guard.c platforms/radtel-tr880g/diagnostics/test_bsp_guard.c -o /tmp/rt880-bsp-guard
           /tmp/rt880-bsp-guard
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_mmio.c -o /tmp/rt880-bsp-mmio
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_mmio.c -o /tmp/rt880-bsp-mmio
           /tmp/rt880-bsp-mmio
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_uart.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_uart.c platforms/radtel-tr880g/tmr_telemetry.c -o /tmp/rt880-bsp-uart
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_uart.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_uart.c platforms/radtel-tr880g/tmr_telemetry.c -o /tmp/rt880-bsp-uart
           /tmp/rt880-bsp-uart
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST platforms/radtel-tr880g/diagnostics/bsp_panel.c platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_panel.c -o /tmp/test_bsp_panel
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST platforms/radtel-tr880g/diagnostics/bsp_panel.c platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_panel.c -o /tmp/test_bsp_panel
           /tmp/test_bsp_panel
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST -DRT_ML_SPS=4 platforms/radtel-tr880g/diagnostics/{bsp_panel,lcd_queue,bsp_lcd_dma,test_bsp_panel}.c -o /tmp/test_bsp_panel4
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -DBSP_PANEL_HOST_TEST -DRT_ML_SPS=4 platforms/radtel-tr880g/diagnostics/{bsp_panel,lcd_queue,bsp_lcd_dma,test_bsp_panel}.c -o /tmp/test_bsp_panel4
           /tmp/test_bsp_panel4
-          cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/test_lcd_queue.c -o /tmp/test_lcd_queue
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/test_lcd_queue.c -o /tmp/test_lcd_queue
           /tmp/test_lcd_queue
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DLCDQ_BYTES=7680u platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/test_lcd_queue.c -o /tmp/test_lcd_queue16
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -DLCDQ_BYTES=7680u platforms/radtel-tr880g/diagnostics/lcd_queue.c platforms/radtel-tr880g/diagnostics/test_lcd_queue.c -o /tmp/test_lcd_queue16
           /tmp/test_lcd_queue16
-          cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_lcd_dma.c -o /tmp/test_bsp_lcd_dma
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_lcd_dma.c platforms/radtel-tr880g/diagnostics/test_bsp_lcd_dma.c -o /tmp/test_bsp_lcd_dma
           /tmp/test_bsp_lcd_dma
-          cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_gps.c platforms/radtel-tr880g/diagnostics/bsp_nor_id.c platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/diag_stream.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_gps_nor.c -o /tmp/test_bsp_gps_nor
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_gps.c platforms/radtel-tr880g/diagnostics/bsp_nor_id.c platforms/radtel-tr880g/diagnostics/diag_core.c platforms/radtel-tr880g/diagnostics/diag_stream.c platforms/radtel-tr880g/diagnostics/diag_events.c platforms/radtel-tr880g/diagnostics/test_bsp_gps_nor.c -o /tmp/test_bsp_gps_nor
           /tmp/test_bsp_gps_nor
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_startup.c platforms/radtel-tr880g/diagnostics/bsp_guard.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_startup.c -o /tmp/rt880-bsp-startup
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_startup.c platforms/radtel-tr880g/diagnostics/bsp_guard.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_startup.c -o /tmp/rt880-bsp-startup
           /tmp/rt880-bsp-startup
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_clock.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_clock.c -o /tmp/rt880-bsp-clock
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_clock.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_clock.c -o /tmp/rt880-bsp-clock
           /tmp/rt880-bsp-clock
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_rf.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_rf.c -o /tmp/rt880-bsp-rf
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/bsp_rf.c platforms/radtel-tr880g/diagnostics/bsp_mmio.c platforms/radtel-tr880g/diagnostics/test_bsp_rf.c -o /tmp/rt880-bsp-rf
           /tmp/rt880-bsp-rf
-          cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_{core,events,stream,learn,gsv,ident,probe,app}.c platforms/radtel-tr880g/diagnostics/bsp_boot.c platforms/radtel-tr880g/diagnostics/test_bsp_boot.c -o /tmp/rt880-bsp-boot
+          host_cc -std=c11 -Wall -Wextra -Werror platforms/radtel-tr880g/diagnostics/diag_{core,events,stream,learn,gsv,ident,probe,app}.c platforms/radtel-tr880g/diagnostics/bsp_boot.c platforms/radtel-tr880g/diagnostics/test_bsp_boot.c -o /tmp/rt880-bsp-boot
           /tmp/rt880-bsp-boot
 
       - name: RT880G navigation and survival host tests

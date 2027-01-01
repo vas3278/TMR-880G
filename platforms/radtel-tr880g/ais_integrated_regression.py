@@ -34,11 +34,12 @@ def main():
         parser.error("--native and --native-reference must be supplied together")
     subprocess.run([str(a.exe.resolve()),"--selftest"],check=True)
     raw, expected = synthetic()
+    negative_raw = negatives(4)  # deterministic fixture, build once for all modes
     for mode in ("shared","exclusive","wrap"):
         cur, stats = run(a.exe,raw,mode,"live")
         assert cur == expected and stats["fallback"] == 0, (mode,stats,expected-cur)
         print(f"PASS {mode}: {len(cur)} alignments/polarities, streaming only")
-        cur, stats = run(a.exe,negatives(4),mode,"final")
+        cur, stats = run(a.exe,negative_raw,mode,"final")
         assert not cur, (mode,stats,cur)
         print(f"PASS {mode}: 200 negative windows")
     for message_type in (1, 4, 11):
