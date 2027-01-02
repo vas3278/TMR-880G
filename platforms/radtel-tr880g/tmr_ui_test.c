@@ -37,13 +37,24 @@ static bool seen_large(unsigned zx,unsigned zy,const char *s,unsigned sx,unsigne
 }
 #ifdef TMR_UI_VISUAL_TEST
 static lcdq_rect whole;static uint8_t ink[240];static uint16_t ink_color[240];static unsigned issues;
+static unsigned text_width(lcdq_rect rect,unsigned x,unsigned sx,const char*s){
+ unsigned n=0;for(const unsigned char*p=(const unsigned char*)s;*p;p++)if((*p&0xc0)!=0x80)n++;
+ if(!n)return 0;
+ unsigned w=sx?(n*6u-1u)*sx:n*11u-1u;
+#ifdef RT_AIS_MONO
+ if(!sx&&rect.x==0u&&rect.y==16u&&x==90u&&strchr(s,'.'))w-=6u;
+#else
+ (void)rect;(void)x;
+#endif
+ return w;
+}
 void rt_tmr_ui_check_text(lcdq_rect r,unsigned x,unsigned top,unsigned sx,unsigned sy,const char *s){
  if(whole.y<32u&&(whole.x==0u||whole.x==132u||whole.x==188u||whole.x==192u))assert((sx>=2u||(whole.y<=16u&&(whole.x==0u||whole.x==132u)&&sx==0))&&sy>=2u);
  if(r.y==whole.y){assert(event_n<512);event[event_n].zone=whole;event[event_n].x=x;event[event_n].top=top;event[event_n].sx=sx;event[event_n].sy=sy;snprintf(event[event_n++].text,32,"%s",s);}
  unsigned n=0;for(const unsigned char *p=(const unsigned char *)s;*p;p++)if((*p&0xc0)!=0x80)n++;
  /* sx=0 marks the 10x14 menu face with an 11-pixel pitch. */
  if(!sx)assert(n<=(whole.w==224u?20u:whole.x==4u?8u:10u));
- if(x<whole.x||x+(sx?(n*6u-1u)*sx:n*11u-1u)>whole.x+whole.w||top<whole.y||top+7u*sy>whole.y+whole.h){
+ if(x<whole.x||x+text_width(whole,x,sx,s)>whole.x+whole.w||top<whole.y||top+7u*sy>whole.y+whole.h){
   if(r.y==whole.y){fprintf(stderr,"frame %u zone %u,%u %ux%u text %s at %u,%u %ux%u\n",frame_no,whole.x,whole.y,whole.w,whole.h,s,x,top,sx,sy);issues++;}
  }
 }
@@ -65,8 +76,11 @@ static void check_spacing(void){
   for(const unsigned char*p=(const unsigned char*)a->text;*p;p++)if((*p&0xc0)!=0x80)na++;
   for(const unsigned char*p=(const unsigned char*)b->text;*p;p++)if((*p&0xc0)!=0x80)nb++;
   if(!na||!nb)continue;
-  unsigned wa=a->sx?(na*6u-1u)*a->sx:na*11u-1u,wb=b->sx?(nb*6u-1u)*b->sx:nb*11u-1u;
+  unsigned wa=text_width(a->zone,a->x,a->sx,a->text),wb=text_width(b->zone,b->x,b->sx,b->text);
   unsigned gap=card&&a->top!=b->top?2u:status&&a->zone.y==0u&&b->zone.y==0u&&a->zone.x==0u&&b->zone.x==0u?6u:2u;
+#ifdef RT_AIS_MONO
+  if(a->zone.y==16u&&b->zone.y==16u&&a->zone.x==0u&&b->zone.x==0u)gap=4u;
+#endif
   assert(a->x+wa+gap<=b->x||b->x+wb+gap<=a->x||a->top+7u*a->sy+gap<=b->top||b->top+7u*b->sy+gap<=a->top);
  }
 #endif
@@ -103,6 +117,10 @@ static void guarded_render(void *ctx,unsigned id,const uint8_t *m,lcdq_rect r,un
   if(ink[lx]&&ink_color[lx]!=(uint16_t)((b[2+2*x]<<8)|b[3+2*x])){
    if(issues++<12)fprintf(stderr,"glyph overwritten frame %u zone %u at %u,%u\n",frame_no,id,lx,y-RT_UI_INSET);
   }
+#ifdef RT_AIS_MONO
+  if((id==22u&&lx>=188u)||(id==30u&&((lx>=36u&&lx<40u)||(lx>=50u&&lx<54u)||(lx>=86u&&lx<90u)||(lx>=127u&&lx<131u)||lx>=185u)))
+   assert((uint16_t)((b[2+2*x]<<8)|b[3+2*x])==0x10c4u);
+#endif
  }
 #endif
  assert(b[0]==0x5a&&b[1]==0x5a&&b[2+2*r.w]==0x5a&&b[3+2*r.w]==0x5a);
@@ -361,7 +379,13 @@ int main(int argc,char **argv){
   case_name=mode==1?"NAV1":mode==2?"NAV2":"NAV3";transition(&u,&v);snapshot();case_name=0;
   assert(seen(0,16,mode==1?"1":mode==2?"2":"3")&&seen(0,16,"AIS"));
 #ifdef RT_AIS_MONO
-  for(unsigned y=16;y<32;y++)assert(P(y,36)==0x10c4&&P(y,37)==0x10c4&&P(y,48)==0x10c4&&P(y,49)==0x10c4);
+  for(unsigned y=16;y<32;y++){
+   for(unsigned x=36;x<40;x++)assert(P(y,x)==0x10c4);
+   for(unsigned x=50;x<54;x++)assert(P(y,x)==0x10c4);
+   for(unsigned x=86;x<90;x++)assert(P(y,x)==0x10c4);
+   for(unsigned x=127;x<131;x++)assert(P(y,x)==0x10c4);
+   for(unsigned x=185;x<188;x++)assert(P(y,x)==0x10c4);
+  }
 #else
   for(unsigned y=16;y<32;y++)for(unsigned dx=0;dx<7;dx++)
    assert(P(y,50+dx)==0x10c4&&P(y,67+dx)==0x10c4);

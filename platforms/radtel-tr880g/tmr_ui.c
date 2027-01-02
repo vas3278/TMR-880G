@@ -122,6 +122,19 @@ static void menu_label_step(uint8_t *out,lcdq_rect r,unsigned y,unsigned x,unsig
  static const uint8_t masks[]={16,16,8,8,4,4,2,2,1,1};
  for(;*s;){
   unsigned c=codepoint(&s);if(c==' '){x+=space;continue;}
+#ifdef RT_AIS_MONO
+  /* Rate field: keep full-width digits, but give the decimal point only
+     five columns of advance. The actual dot remains 2x2. */
+  if(!space&&c=='.'){
+   if(y>=top+12u)for(unsigned xx=x+1u;xx<x+3u;xx++){
+#ifdef TMR_UI_VISUAL_TEST
+    rt_tmr_ui_check_pixel(r,xx,y,color);
+#endif
+    if(xx>=r.x&&xx<r.x+r.w)pixel(out,xx-r.x,color);
+   }
+   x+=5u;continue;
+  }
+#endif
   unsigned bits=glyph(c,(y-top)/2u);
   for(unsigned k=0;k<10u;k++)if(bits&masks[k]){
 #ifdef TMR_UI_VISUAL_TEST
@@ -381,23 +394,28 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
   text(out,r,y,42u,top,2,2,m.line1+4,WHITE);
   text(out,r,y,84u,top,2,2,m.line1+9,WHITE);
  }else if(m.kind==UI_NOTICE){
+#ifdef RT_AIS_MONO
+  /* Keep the same glyph height, with a four-pixel break before RX/TX. */
+  unsigned n=chars(m.line1);
+  if(n)menu_label(out,r,y,r.x+r.w-3u-11u*n,top,m.line1,m.fg);
+#else
   text(out,r,y,r.x+r.w+1u-12u*chars(m.line1),top,2,2,m.line1,m.fg);
+#endif
  }else if(m.kind==UI_NAV_STATUS){
   /* 10x14 glyphs. Separate GPS, mode and AIS fields.
      Reserve the last 54 pixels for a full five-character CTCSS/DCS. */
   for(unsigned i=0;i<36u;i++)pixel(out,i,m.fg);
   text(out,r,y,1u,top+2u,2,2,m.line1,(m.fg==TX_RED||!m.fg)?WHITE:BG);
 #ifdef RT_AIS_MONO
-  /* All fields retain 10x14 glyphs, with 1px intra-letter spacing.
-     GPS 0..35, mode 38..47, AIS 50..81, rate 84..126,
-     receiver state 129..132, full CSS 134..187. */
-  if(m.cursor>=1u&&m.cursor<=3u){char mode[2]={(char)('0'+m.cursor),0};menu_label(out,r,y,38u,top+2u,mode,WHITE);}
-  menu_label(out,r,y,50u,top+2u,"AIS",WHITE);
-  menu_label(out,r,y,84u,top+2u,m.line1+4,WHITE);
-  if(m.strength){
-   if(dy>=5u&&dy<11u)for(unsigned i=129u;i<133u;i++)pixel(out,i,m.strength==2u?TX_RED:m.strength==3u?EDIT_EDGE:SELECT_EDGE);
-  }else if(dy>=2u&&dy<14u)for(unsigned i=129u;i<133u;i++)if(i<130u||i>=132u)pixel(out,i,EDIT_EDGE);
-  menu_label(out,r,y,134u,top+2u,m.line2,WHITE);
+  /* Full 10x14 glyphs, four clear pixels between adjacent fields.
+     GPS 0..35, mode 40..49, AIS 54..85, rate 90..126,
+     CSS 131..184, battery begins at 188. Encode AIS state in its
+     label rather than a separate pixel marker crowding the CSS. */
+  if(m.cursor>=1u&&m.cursor<=3u){char mode[2]={(char)('0'+m.cursor),0};menu_label(out,r,y,40u,top+2u,mode,WHITE);}
+  uint16_t ais_color=m.strength==2u?TX_RED:m.strength==3u?EDIT_EDGE:m.strength==1u?SELECT_EDGE:MUTED;
+  menu_label(out,r,y,54u,top+2u,"AIS",ais_color);
+  menu_label_step(out,r,y,90u,top+2u,m.line1+4,WHITE,0u);
+  menu_label(out,r,y,131u,top+2u,m.line2,WHITE);
 #else
 #ifdef RT_AIS_UNIFIED
   if(m.cursor>=1u&&m.cursor<=3u){
