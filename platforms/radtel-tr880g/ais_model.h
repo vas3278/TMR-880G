@@ -18,11 +18,18 @@ typedef struct {uint32_t mmsi,first_ms,last_rx_ms;RtFix fix;char name[21];bool e
     phase and of the eight-entry duplicate history. Cleared on eviction. */
  uint32_t info_at,info_period;
  uint8_t info_tag,info_intervals; /* low 7 type (56 = 24B), high bit channel */
+ uint8_t static_seen; /* fields actually reported (including unavailable zeros) */
 #endif
 } RtAisRecord;
+ #ifdef RT_AIS_UNIFIED
+#define RT_AIS_STATIC_CACHE 8u
+#define RT_AIS_STATIC_TTL_MS 900000u
+typedef struct {uint32_t mmsi,at;char name[21];uint16_t length_m;uint8_t beam_m,ship_type,seen;} RtAisStatic;
+#endif
 typedef struct {RtFix own;RtAisRecord records[RT_NAV_CAP];
 #ifdef RT_AIS_UNIFIED
  uint32_t monitor_at;uint8_t monitor_cursor;
+ RtAisStatic static_cache[RT_AIS_STATIC_CACHE];
 #endif
 } RtAisStore;
 #ifdef RT_AIS_UNIFIED

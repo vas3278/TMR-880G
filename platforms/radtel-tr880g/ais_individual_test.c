@@ -191,6 +191,13 @@ static void information_packet_path(void){
  uint32_t d;unsigned q;
  assert(a->info_intervals==3u&&a->info_period==360000u&&a->info_tag==(128u|5u));
  assert(rt_ais_smart_info_next(a,1440950u,&d,&q)==3u&&d==50u&&q==1u);
+ /* Completed static data still records its actual arrival; it is not
+    eligible for costly information-only visits. */
+ RtAisMessage m={.mmsi=a->mmsi,.type=5,.named=true,.ship_type=70,.length_m=10,.beam_m=3};
+ strcpy(m.name,"ACTUAL");assert(rt_ais_ingest(&store,&m,1441000u));
+ rt_ais_smart_info_observe(a,1,5,1441000u);
+ assert(a->info_at==1441000u&&!rt_ais_smart_info_next(a,1441000u,&d,&q));
+ a->static_seen=0;a->name[0]=0;a->ship_type=a->length_m=a->beam_m=0;
  /* Static part B is distinct from name-bearing A. */
  a->info_tag=0;a->info_intervals=0;
  memset(packet,0,sizeof packet);packet_bits(packet,0,6,24);packet_bits(packet,8,30,a->mmsi);packet_bits(packet,38,2,1);
@@ -287,12 +294,21 @@ static void named_retention(void){
   else{m.named=false;m.name[0]=0;m.ship_type=0;m.length_m=m.beam_m=0;}
   assert(rt_ais_ingest(&s,&m,1000+i));
  }
- /* The oldest named contact is not selected over the newer incomplete one. */
+ /* Oldest contact is displaced, not the sole newly discovered MMSI. */
  m.mmsi=200000001u;m.fix.ms=2000;
  assert(rt_ais_ingest(&s,&m,2000));
- assert(s.records[RT_NAV_CAP-1u].mmsi==m.mmsi);
- for(unsigned i=0;i<RT_NAV_CAP-1u;i++)assert(s.records[i].name[0]);
- puts("PASS saturated database retains more complete records at equal safety/freshness");
+ assert(s.records[0].mmsi==m.mmsi&&s.records[RT_NAV_CAP-1u].mmsi==100000000u+RT_NAV_CAP-1u);
+ /* Static A/B arrive before coordinates while all positions are live. */
+ RtAisMessage name={.mmsi=300000001u,.type=24,.named=true};strcpy(name.name,"CACHE");
+ assert(rt_ais_ingest(&s,&name,2001));
+ RtAisMessage fields={.mmsi=name.mmsi,.type=24,.ship_type=70,.length_m=30,.beam_m=8};
+ assert(rt_ais_ingest(&s,&fields,2002));
+ m.mmsi=name.mmsi;m.fix.ms=2003;assert(rt_ais_ingest(&s,&m,2003));
+ bool found=false;for(unsigned i=0;i<RT_NAV_CAP;i++)if(s.records[i].mmsi==m.mmsi){
+  RtAisRecord*a=&s.records[i];assert(!strcmp(a->name,"CACHE")&&a->length_m==30&&a->beam_m==8&&a->static_seen==3u);found=true;
+ }
+ assert(found&&s.records[RT_NAV_CAP-1u].mmsi==100000000u+RT_NAV_CAP-1u);
+ puts("PASS saturated database admission age, static A/B cache and new contact retention");
 }
 static void preventive_lease(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;

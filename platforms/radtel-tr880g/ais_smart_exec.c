@@ -194,7 +194,7 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
  uint32_t normal,uint32_t lead,uint32_t voice_slot,bool protect,unsigned prefer_info){
  if(!s->time||!s->store||normal<RT_RX_MIN_AIS_US)return false;
  bool have=base&&base->normal_us!=0;
- if((r&&rt_rx_scan_chasing(r))||(have&&(protect||(r&&r->grants%3u!=0u))))return false;
+ bool restricted=(r&&rt_rx_scan_chasing(r))||(have&&(protect||(r&&r->grants%3u!=0u)));
  unsigned best=0;uint32_t best_due=UINT32_MAX;
  uint32_t now=(uint32_t)(s->time->raw/1000u);
  uint64_t raw_floor=s->time->raw-s->time->raw%1000u;
@@ -202,14 +202,30 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
  for(unsigned i=0;i<RT_NAV_CAP;i++){
   const RtAisRecord*a=&s->store->records[i];uint32_t delta;unsigned q;
   unsigned v=rt_ais_smart_info_next(a,now,&delta,&q);
-  if(!v||delta>1000u)continue;
+  if(!v||delta>1000u||(v==1u&&have&&base->has_hole))continue;
   uint64_t at=rt_time_at(s->time,raw_floor+(uint64_t)delta*1000u);
   if(at<s->time->mono)continue;
   uint32_t d=(uint32_t)(at-s->time->mono);
   if(d<lead+guard||d>=lead+guard+voice_slot)continue;
   uint32_t end=d+RT_RX_ZONE_US+guard;
   if(end>normal)continue;
-  if(have&&base->channel==q&&end<=base->hard_us)continue; /* already listening */
+  bool same=have&&base->channel==q;
+  if(same&&end<=base->hard_us)continue; /* already listening */
+  if(restricted){
+   /* Preserve the productive base visit. Only extend when the additional
+      interval is productive and the deferred turnover skips no holes. */
+   if(!r||!same||!base->has_hole||rt_rx_scan_chasing(r))continue;
+   uint64_t first=base->scan_end_slot;
+   uint64_t finish=rt_rx_clock_slot(s->time->mono+end-RT_SCAN_EDGE_US,0);
+   bool fresh=false,safe=true;
+   if(!first||finish<=first||finish-first>12u)continue;
+   for(uint64_t k=first;k<finish;k++)if(!rt_rx_scan_known(r,q,k))fresh=true;
+   uint64_t old_return=rt_rx_clock_slot(s->time->mono+base->hard_us+3u*voice_slot+lead,0);
+   uint64_t new_return=rt_rx_clock_slot(s->time->mono+end+3u*voice_slot+lead,0)+1u;
+   if(new_return-old_return>12u)continue;
+   for(uint64_t k=old_return;k<new_return;k++)if(!rt_rx_scan_known(r,q^1u,k)||!rt_rx_scan_known(r,q,k)){safe=false;break;}
+   if(!fresh||!safe)continue;
+  }
   if(v<best)continue;
   if(v==best){
    /* AIS-only: a tie favours the opposite band, which otherwise gets no
@@ -221,7 +237,8 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
   if(have&&base->channel==q&&end<base->hard_us)end=base->hard_us;
   best=v;best_due=d;
   *out=(RtAisLease){.normal_us=end,.hard_us=end,.channel=(uint8_t)q,.continuous=true,
-   .zones=(uint8_t)((end-lead+RT_RX_ZONE_US-1u)/RT_RX_ZONE_US),.due_us=d-guard};
+   .zones=(uint8_t)((end-lead+RT_RX_ZONE_US-1u)/RT_RX_ZONE_US),.due_us=d-guard,
+   .has_hole=same&&base->has_hole};
  }
  return best;
 }
@@ -624,14 +641,25 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
    /* Only launch an ordinary information visit while the decoder is idle.
       Do not queue a stale switch behind the busy-frame timeout. A blocked
       opportunity can be reconsidered while it is still reachable. */
-   if(!nav_due&&!busy&&!x->seen&&!x->info_used&&x->sweep<2u&&s->time&&s->store&&ms-x->info_check>=8u){
+   if(!nav_due&&!busy&&!x->seen&&s->time&&s->store&&ms-x->info_check>=8u){
     x->info_check=ms;
     uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
     RtAisLease candidate;
     if(information_lease(s,NULL,&candidate,NULL,lead+2u*RT_RX_AIS_SLOT_US+RT_RX_ZONE_US+12000u,
                          lead,12000u,false,base^1u)>=2u&&candidate.channel!=base){
-     q=candidate.channel;x->seen=x->info_pending=true;x->excursion=(uint8_t)q;
-     x->slot=time+candidate.hard_us;
+     bool affordable=!x->info_used&&x->sweep<2u;
+     if(!affordable){
+      /* Further information or repair excursions may not sacrifice new
+         cells on the primary band. Include conservative return time. */
+      uint64_t first=rt_rx_clock_slot(time,0);
+      uint64_t last=rt_rx_clock_slot(time+candidate.hard_us+lead+1000u*a->config.max_frame_ms+RT_RX_AIS_SLOT_US,0)+1u;
+      affordable=last-first<=32u;
+      for(uint64_t k=first;affordable&&k<last;k++)if(!rt_rx_scan_known(coverage,base,k))affordable=false;
+     }
+     if(affordable){
+      q=candidate.channel;x->seen=x->info_pending=true;x->excursion=(uint8_t)q;
+      x->slot=time+candidate.hard_us;
+     }
     }
    }
    if(a->capture&&q!=a->schedule.channel&&busy){

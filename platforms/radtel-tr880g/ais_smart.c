@@ -183,8 +183,8 @@ save:r[idx]=val;set_misses(a,idx,0);s->generation++;
 }
 __attribute__((noinline,noclone)) unsigned rt_ais_smart_info_value(const RtAisRecord*a,unsigned type){
  if(!a->mmsi||a->emergency||a->base)return 0;
- bool name=!a->name[0];
- bool fields=!a->ship_type||(!a->virtual_aid&&a->mmsi/10000000u!=98u&&(!a->length_m||!a->beam_m));
+ bool name=!a->name[0]&&!(a->static_seen&1u);
+ bool fields=!(a->static_seen&2u)&&(!a->ship_type||(!a->virtual_aid&&a->mmsi/10000000u!=98u&&(!a->length_m||!a->beam_m)));
  if(type==5u||type==19u||type==21u)return name?3u:fields?2u:0u;
  if(type==24u)return name?3u:0u;
  if(type==56u)return fields?2u:0u;
@@ -193,9 +193,16 @@ __attribute__((noinline,noclone)) unsigned rt_ais_smart_info_value(const RtAisRe
  return 0;
 }
 void rt_ais_smart_info_observe(RtAisRecord*a,unsigned q,unsigned type,uint32_t ms){
- unsigned value=rt_ais_smart_info_value(a,type);
- if(!value||q>1u)return;
+ unsigned useful=rt_ais_smart_info_value(a,type);
+ unsigned value=useful;
+ if(!a->mmsi||a->emergency||a->base||q>1u)return;
+ if(!value&&(type==5u||type==19u||type==21u||type==24u||type==56u))value=1u;
+ if(!value)return;
  unsigned tag=type|(q<<7),old_value=rt_ais_smart_info_value(a,a->info_tag&127u);
+ if(!old_value&&a->info_tag)old_value=1u;
+ /* A completed stream may be measured but cannot displace one that can
+    still fill a missing field. */
+ if(!useful&&old_value>1u)return;
  uint32_t gap=ms-a->info_at;
  /* A delayed rescue can be of another type/band. Reject before changing
     the tag, not only before updating the matching stream. */
