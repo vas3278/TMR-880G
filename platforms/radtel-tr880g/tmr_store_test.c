@@ -176,7 +176,7 @@ static void rx_gain(void){
  puts("PASS: voice DAC gain 0..15 persisted, old journal defaults to 8");
 }
 static void ais_settings(void){
- blank();start();assert(s.ais.wide&&!s.ais.band[1].filter&&s.ais.band[1].noise_limit==75&&s.ais.sql==3&&s.ais.rx_mode==TR_AIS_RX_SMART&&s.ais.range==TR_AIS_RANGE_AUTO&&s.ais.gain==TR_AIS_GAIN_18);s.ais.gain=TR_AIS_GAIN_24;s.ais.sql=9;s.ais.rx_mode=TR_AIS_RX_B;s.ais.range=5;
+ blank();start();assert(s.ais.wide&&!s.ais.band[1].filter&&s.ais.band[1].noise_limit==75&&s.ais.sql==3&&s.ais.rx_mode==TR_AIS_RX_DEFAULT&&s.ais.range==TR_AIS_RANGE_AUTO&&s.ais.gain==TR_AIS_GAIN_18);s.ais.gain=TR_AIS_GAIN_24;s.ais.sql=9;s.ais.rx_mode=TR_AIS_RX_B;s.ais.range=5;
  assert(tr_ais_set(&s.ais,TR_AIS_MENU_BAND,0)&&tr_ais_set(&s.ais,TR_AIS_MENU_NOISE,70));
  assert(tr_ais_set(&s.ais,TR_AIS_MENU_TAP0,-210)&&tr_ais_set(&s.ais,TR_AIS_MENU_FILTER,1));
  assert(!tr_ais_set(&s.ais,TR_AIS_MENU_TAP2,-1000));save(false);restart();
@@ -188,11 +188,18 @@ static void ais_settings(void){
  uint8_t raw[RT_NV_FIXED];
  for(unsigned i=0;i<sizeof raw;i+=4)tr_store_put(raw+i,4,flash.words[(n.active+i)/4]);
  raw[80+57]=raw[80+58]=0;
+#ifdef RT_AIS_MONO
+ raw[80+54]=TR_AIS_RX_SMART; /* valid older firmware, not corrupt storage */
+#endif
  tr_store_put(raw+80+60,4,tr_store_crc(raw+80));
  uint32_t crc=tr_user_crc_add(~0u,raw+4,8);
  crc=tr_user_crc_add(crc,raw+16,60);crc=~tr_user_crc_add(crc,raw+80,60);tr_store_put(raw+12,4,crc);
  for(unsigned i=0;i<sizeof raw;i+=4)flash.words[(n.active+i)/4]=tr_store_get(raw+i,4);
  restart();assert(boot.have&&restored.ais.gain==TR_AIS_GAIN_18&&restored.ais.sql==0&&restored.ais.range==0);
+ #ifdef RT_AIS_MONO
+ assert(restored.ais.rx_mode==TR_AIS_RX_A&&restored.ais.band[0].tap[0]==-208);
+ puts("PASS: legacy SMART journal migrates only channel to A");
+#endif
  puts("PASS: AIS bandwidth, filter, gain persisted and old journal defaults to +18 dB");
 }
 int main(void){
@@ -205,3 +212,4 @@ int main(void){
 #endif
  basic();rx_gain();ais_settings();light_duration();users();legacy_names();cut_test();rotation();
 }
+

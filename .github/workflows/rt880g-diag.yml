@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, optimized]
+    branches: [main, optimized, simpled_mono]
     paths:
       - 'platforms/radtel-tr880g/**'
       - 'triple/**'
@@ -222,7 +222,7 @@ jobs:
       - name: TMR internal journal persistence and power-loss regression
         run: cc -std=c11 -O2 -Wall -Wextra -Werror -DTR_USER_NAME_MAX=6u platforms/radtel-tr880g/{tmr_store,tmr_store_test}.c triple/{triple,plans}.c -o /tmp/tmr_store_test && /tmp/tmr_store_test
       - name: Unified common SETTLE journal migration
-        run: cc -std=c11 -O2 -Wall -Wextra -Werror -DTR_USER_NAME_MAX=6u -DRT_AIS_UNIFIED=1 platforms/radtel-tr880g/{tmr_store,tmr_store_test}.c triple/{triple,plans}.c -o /tmp/tmr_store_unified_test && /tmp/tmr_store_unified_test
+        run: cc -std=c11 -O2 -Wall -Wextra -Werror $(cat platforms/radtel-tr880g/production-defines.txt) platforms/radtel-tr880g/{tmr_store,tmr_store_test}.c triple/{triple,plans}.c -o /tmp/tmr_store_unified_test && /tmp/tmr_store_unified_test
       - name: Native TFT pixel rendering, overlap and dirty zone regression
         if: ${{ !((github.event_name == 'workflow_dispatch' && (inputs.preview || inputs.firmware)) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[firmware]'))) }}
         run: bash platforms/radtel-tr880g/ui-preview.sh --check-only
@@ -245,4 +245,5 @@ jobs:
           name: TMR-880G-RX-TX-${{ github.sha }}
           path: build/rt880g/package/
           if-no-files-found: error
+
 

@@ -496,7 +496,13 @@ int main(int argc,char **argv){
  v.light_time=300;named(&u,&v,"DISPLAY-LIGHT300");assert(seen(104,92,"300 s"));
  v.menu_edit=true;v.menu_value=300;named(&u,&v,"DISPLAY-LIGHT300-EDIT");assert(seen(104,92,"300 s")&&P(92,104)==0xffe0);
  v.menu_edit=false;
- v.menu=TR_MENU_AIS;v.submenu=1;v.ais=tr_ais_defaults();named(&u,&v,"AIS-SETTINGS");assert(seen(104,64,"SMART")
+ v.menu=TR_MENU_AIS;v.submenu=1;v.ais=tr_ais_defaults();named(&u,&v,"AIS-SETTINGS");assert(seen(104,64,
+#ifdef RT_AIS_MONO
+ "A"
+#else
+ "SMART"
+#endif
+ )
 #ifdef RT_AIS_UNIFIED
  &&seen(104,92,"AUTO")
 #else
@@ -636,4 +642,5 @@ int main(int argc,char **argv){
  puts("PASS: production TMR/AIS common menu, complete 224x304 safe-area coverage");
  printf("PASS: native TFT selection, 16-row bounded DMA geometry, menu/editor states and coverage: %u cases\n",cases);
 }
+
 

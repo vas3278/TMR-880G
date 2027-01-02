@@ -751,9 +751,13 @@ else if(sub&&m==TR_MENU_LED){n=sub==1?v->led_mode:sub==2?v->led_pulse:v->led_cyc
  if(edit)n=v->menu_value;
 #ifdef RT_AIS_LIVE
  if(m==TR_MENU_AIS&&sub){
-  static const char *const modes[]={"A","B","SMART"};
+  static const char *const modes[]={"A","B"
+#ifndef RT_AIS_MONO
+  ,"SMART"
+#endif
+  };
   static const char *const ranges[]={"0.25 NM","0.5 NM","1 NM","2 NM","3 NM","4 NM","5 NM","10 NM","20 NM","AUTO"};
-  if(sub==TR_AIS_LIVE_MENU_RX)word=modes[(unsigned)n<=TR_AIS_RX_SMART?(unsigned)n:TR_AIS_RX_SMART];
+  if(sub==TR_AIS_LIVE_MENU_RX)word=modes[tr_ais_rx_normalize((unsigned)n)];
   else if(sub==TR_AIS_LIVE_MENU_GAIN){static const char *const gain[]={"+0 dB","+6 dB","+12 dB","+18 dB","+24 dB"};word=gain[(unsigned)n<=TR_AIS_GAIN_24?(unsigned)n:TR_AIS_GAIN_DEFAULT];}
   else if(sub==TR_AIS_LIVE_MENU_RANGE)word=ranges[(unsigned)n<=TR_AIS_RANGE_AUTO?(unsigned)n:TR_AIS_RANGE_AUTO];
  }
@@ -1021,7 +1025,7 @@ static int status_rows(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_availa
 #ifdef RT_AIS_LIVE
  if((ais_page||ais_only)&&u->ais_store){
   const RtTmrAis*a=u->ais_store;
-  const char*rx=a->settings.rx_mode==TR_AIS_RX_A?"A":a->settings.rx_mode==TR_AIS_RX_B?"B":a->smart.active?"SM":"SM?";
+  const char*rx=tr_ais_rx_normalize(a->settings.rx_mode)==TR_AIS_RX_A?"A":tr_ais_rx_normalize(a->settings.rx_mode)==TR_AIS_RX_B?"B":a->smart.active?"SM":"SM?";
   m.cursor=1;m.fg=WHITE;
   #ifdef RT_AIS_UNIFIED
   if(u->ais_rx_off)snprintf(m.line1,24,"AIS RX OFF");

@@ -34,7 +34,7 @@ static bool decode(const uint8_t *b,TrState *s){
   s->ais.wide=a[27];
   if(a[53]==0x53u){if(a[52]>9u)return false;s->ais.sql=a[52];}
   if(a[58]==0x47u){if(a[57]>TR_AIS_GAIN_24)return false;s->ais.gain=a[57];}
-  if(a[56]==0xacu){if(a[54]>TR_AIS_RX_SMART||a[55]>TR_AIS_RANGE_AUTO)return false;s->ais.rx_mode=a[54];s->ais.range=a[55];}
+  if(a[56]==0xacu){if(a[54]>TR_AIS_RX_SMART||a[55]>TR_AIS_RANGE_AUTO)return false;s->ais.rx_mode=(uint8_t)tr_ais_rx_normalize(a[54]);s->ais.range=a[55];}
   for(unsigned j=0;j<2;j++){
    const uint8_t *p=a+28+12*j;TrAisBandSettings *b=&s->ais.band[j];
    if(p[0]>127u||p[1]>1u)return false;
@@ -69,7 +69,7 @@ bool rt_nv_snapshot(RtNv *n,const TrState *s){
   for(unsigned i=0;i<5;i++)tr_store_put(p+2+2*i,2,(unsigned)(b->tap[i]+1000));
  }
  a[52]=s->ais.sql<=9u?s->ais.sql:TR_AIS_SQL_DEFAULT;a[53]=0x53u;
- a[54]=s->ais.rx_mode<=TR_AIS_RX_SMART?s->ais.rx_mode:TR_AIS_RX_SMART;
+ a[54]=(uint8_t)tr_ais_rx_normalize(s->ais.rx_mode);
  a[55]=s->ais.range<=TR_AIS_RANGE_AUTO?s->ais.range:TR_AIS_RANGE_AUTO;a[56]=0xacu;
  a[57]=s->ais.gain<=TR_AIS_GAIN_24?s->ais.gain:TR_AIS_GAIN_DEFAULT;a[58]=0x47u;
  a[59]=(uint8_t)(0xa0u|(s->rx_dac_gain<=TR_RX_DAC_MAX?s->rx_dac_gain:TR_RX_DAC_DEFAULT));
@@ -165,3 +165,4 @@ int rt_nv_step(RtNv *n){
  n->seq++;n->active=n->destination;n->saved_hash=n->hash;
  n->have=true;n->writing=false;return 1;
 }
+

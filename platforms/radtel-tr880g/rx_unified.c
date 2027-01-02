@@ -183,9 +183,17 @@ static void measure(RtRxUnified*r,unsigned i,uint32_t now){
  if(age>r->max_age_us)r->max_age_us=age;
  if(age>RT_RX_TARGET_US&&!(r->missed&b)){inc(&r->deadline_misses);r->missed|=(uint8_t)b;}
 }
-void rt_rx_unified_init(RtRxUnified*r,uint32_t now){memset(r,0,sizeof *r);r->since=r->stat_at=now;r->mode=RT_RX_MODE_SHARED;}
+void rt_rx_unified_init(RtRxUnified*r,uint32_t now){memset(r,0,sizeof *r);r->since=r->stat_at=now;r->mode=RT_RX_MODE_SHARED;
+#ifdef RT_AIS_MONO
+ r->scan_band=1u;
+#endif
+}
 void rt_rx_unified_scan_select(RtRxUnified*r,unsigned mode,uint32_t now){
+ #ifdef RT_AIS_MONO
+ unsigned band=mode==1u?2u:1u;
+#else
  unsigned band=mode<2u?1u<<mode:0u;
+#endif
  if(r->scan_band==band)return;
  r->scan_band=(uint8_t)band;stats_reset(r,now);r->age_valid=false;
 }

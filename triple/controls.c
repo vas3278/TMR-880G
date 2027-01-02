@@ -162,7 +162,7 @@ static TrEvent action(TrControls *c,TrState *s,TrKey k,bool longpress){
     else if(!c->menu_edit){c->menu_value=tr_ais_live_setting(&s->ais,j);c->menu_edit=true;}
     else{if(!tr_ais_live_set(&s->ais,j,c->menu_value))return EV_ERROR;c->menu_edit=false;return EV_SAVE;}
    }else if(k==KUP||k==KDOWN){
-    if(c->menu_edit){int hi=j==TR_AIS_LIVE_MENU_RX?TR_AIS_RX_SMART:j==TR_AIS_LIVE_MENU_SQL?9:j==TR_AIS_LIVE_MENU_GAIN?TR_AIS_GAIN_24:TR_AIS_RANGE_AUTO;
+    if(c->menu_edit){int hi=j==TR_AIS_LIVE_MENU_RX?TR_AIS_RX_MAX:j==TR_AIS_LIVE_MENU_SQL?9:j==TR_AIS_LIVE_MENU_GAIN?TR_AIS_GAIN_24:TR_AIS_RANGE_AUTO;
      int n=c->menu_value+(k==KUP?1:-1);c->menu_value=n>hi?0:n<0?hi:n;
     }else if(j){unsigned n=tr_menu_children_context(c->menu,c->engineering);c->submenu=(uint8_t)((c->submenu-1u+n+(k==KUP?-1:1))%n+1u);}
     else c->menu=tr_menu_move(c->menu,k==KUP?-1:1,c->engineering);
@@ -354,3 +354,4 @@ TrEvent tr_controls_tick(TrControls *c,TrState *s,TrKey key,uint32_t now){
  if(!c->fired && now-c->since>=600 && (!c->edit||key==KM) && !(c->station_control&&key<=K9)){c->fired=true;c->repeat=now;TrEvent ev=action(c,s,key,true);menu_scroll(c);if(c->station_control||c->edit)c->station_since=now;return ev;}
  if(c->fired&&repeats(key)&&now-c->repeat>=120){c->repeat=now;TrEvent ev=action(c,s,key,true);menu_scroll(c);return ev;}return EV_NONE;
 }
+

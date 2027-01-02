@@ -3,7 +3,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 enum { TR_AIS_MENU_BAND=1,TR_AIS_MENU_NOISE,TR_AIS_MENU_FILTER,TR_AIS_MENU_TAP0,TR_AIS_MENU_TAP1,TR_AIS_MENU_TAP2,TR_AIS_MENU_TAP3,TR_AIS_MENU_TAP4,TR_AIS_MENU_RESET };
-enum {TR_AIS_RX_A,TR_AIS_RX_B,TR_AIS_RX_SMART};
+enum {TR_AIS_RX_A,TR_AIS_RX_B,TR_AIS_RX_SMART}; /* SMART=2 retained solely for old journal/profile compatibility. */
+#ifdef RT_AIS_MONO
+#define TR_AIS_RX_MAX TR_AIS_RX_B
+#define TR_AIS_RX_DEFAULT TR_AIS_RX_A
+#else
+#define TR_AIS_RX_MAX TR_AIS_RX_SMART
+#define TR_AIS_RX_DEFAULT TR_AIS_RX_SMART
+#endif
+static inline unsigned tr_ais_rx_normalize(unsigned mode){return mode<=TR_AIS_RX_MAX?mode:TR_AIS_RX_DEFAULT;}
 enum {TR_AIS_RANGE_COUNT=9,TR_AIS_RANGE_AUTO=9,TR_AIS_RANGE_DEFAULT=3};
 enum {TR_AIS_LIVE_MENU_RX=1,TR_AIS_LIVE_MENU_SQL,TR_AIS_LIVE_MENU_RANGE,TR_AIS_LIVE_MENU_GAIN};
 enum {TR_AIS_GAIN_0,TR_AIS_GAIN_6,TR_AIS_GAIN_12,TR_AIS_GAIN_18,TR_AIS_GAIN_24};
@@ -16,14 +24,14 @@ typedef struct { TrAisBandSettings band[2]; bool wide; uint8_t sql,rx_mode,range
 static inline TrAisSettings tr_ais_defaults(void){
  return (TrAisSettings){.band={
   {.tap={-208,107,382,127,-171},.noise_limit=TR_AIS_NOISE_NARROW,.filter=false},
-  {.tap={-209,112,379,124,-172},.noise_limit=TR_AIS_NOISE_DEFAULT,.filter=false}},.wide=true,.sql=TR_AIS_SQL_DEFAULT,.rx_mode=TR_AIS_RX_SMART,.range=TR_AIS_RANGE_AUTO,.gain=TR_AIS_GAIN_DEFAULT};
+  {.tap={-209,112,379,124,-172},.noise_limit=TR_AIS_NOISE_DEFAULT,.filter=false}},.wide=true,.sql=TR_AIS_SQL_DEFAULT,.rx_mode=TR_AIS_RX_DEFAULT,.range=TR_AIS_RANGE_AUTO,.gain=TR_AIS_GAIN_DEFAULT};
 }
 static inline int tr_ais_live_setting(const TrAisSettings*a,unsigned j){
- return j==TR_AIS_LIVE_MENU_RX?a->rx_mode:j==TR_AIS_LIVE_MENU_SQL?a->sql:j==TR_AIS_LIVE_MENU_GAIN?a->gain:a->range;
+ return j==TR_AIS_LIVE_MENU_RX?(int)tr_ais_rx_normalize(a->rx_mode):j==TR_AIS_LIVE_MENU_SQL?a->sql:j==TR_AIS_LIVE_MENU_GAIN?a->gain:a->range;
 }
 static inline bool tr_ais_live_set(TrAisSettings*a,unsigned j,int v){
  if(v<0)return false;
- if(j==TR_AIS_LIVE_MENU_RX&&v<=TR_AIS_RX_SMART)a->rx_mode=(uint8_t)v;
+ if(j==TR_AIS_LIVE_MENU_RX&&v<=TR_AIS_RX_MAX)a->rx_mode=(uint8_t)v;
  else if(j==TR_AIS_LIVE_MENU_SQL&&v<=9)a->sql=(uint8_t)v;
  else if(j==TR_AIS_LIVE_MENU_RANGE&&v<=TR_AIS_RANGE_AUTO)a->range=(uint8_t)v;
  else if(j==TR_AIS_LIVE_MENU_GAIN&&v<=TR_AIS_GAIN_24)a->gain=(uint8_t)v;
@@ -60,3 +68,4 @@ static inline bool tr_ais_set(TrAisSettings *a,unsigned j,int v){
  return true;
 }
 #endif
+

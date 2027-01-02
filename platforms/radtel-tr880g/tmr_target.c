@@ -92,7 +92,14 @@ static bool air_active,air_return_view,air_return_diag;
 #endif
 #ifdef RT_AIS_LIVE
 static bool ais_settings_open,ais_save_pause,ais_quick_dirty;
+#ifdef RT_AIS_MONO
+#define AIS_PLAN_PTR NULL
+#define AIS_PLAN_RESET() ((void)0)
+#else
 static RtAisPlanExec ais_plan;
+#define AIS_PLAN_PTR (&ais_plan)
+#define AIS_PLAN_RESET() (ais_plan=(RtAisPlanExec){0})
+#endif
 #ifndef RT_AIS_UNIFIED
 static uint32_t ais_quick_at;
 #endif
@@ -803,7 +810,7 @@ static void __attribute__((unused)) enter_ais(void){
 #ifdef RT_AIS_UNIFIED
  status_deferred_save=false;
 #endif
- ais_recovery_count=0;ais_plan=(RtAisPlanExec){0};ais.pump=ais_pump;ais_pump_at=0;ais_dma_retries=0;ais_front_ready=false;ais_ui_priority=false;ui.ais_drawn=false;ais_deferred_key=KNONE;ais_led_hw=bsp_panel_ais_led_init()==0;
+ ais_recovery_count=0;AIS_PLAN_RESET();ais.pump=ais_pump;ais_pump_at=0;ais_dma_retries=0;ais_front_ready=false;ais_ui_priority=false;ui.ais_drawn=false;ais_deferred_key=KNONE;ais_led_hw=bsp_panel_ais_led_init()==0;
  #else
  ais_rssi_at=0;cal_csv.active=false;
  #endif
@@ -831,7 +838,7 @@ static bool leave_ais(void){
  ais_mode=false;transmitter.inhibited=false;
  #ifdef RT_AIS_UNIFIED
  set_rx_mode(RT_RX_MODE_SHARED);
- ais.settings.rx_mode=gTriple.ais.rx_mode;
+ ais.settings.rx_mode=(uint8_t)tr_ais_rx_normalize(gTriple.ais.rx_mode);
  draw_at=loop.ms-100u;
  #endif
  return true;
@@ -1289,7 +1296,7 @@ static void ais_settings_resume(void){
  #else
  if(old_rx!=gTriple.ais.rx_mode)rt_ais_smart_reset(&ais.smart);
  #endif
- ais.smart.active=false;ais_plan=(RtAisPlanExec){0};
+ ais.smart.active=false;AIS_PLAN_RESET();
  #ifdef RT_AIS_UNIFIED
  ui_ais_settings();
  #else
@@ -1466,7 +1473,7 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
   #ifndef RT_AIS_UNIFIED
   if(click==K4){
    gTriple.ais.rx_mode=ais.settings.rx_mode=(uint8_t)((ais.settings.rx_mode+1u)%3u);
-   rt_ais_smart_reset(&ais.smart);ais_plan=(RtAisPlanExec){0};
+   rt_ais_smart_reset(&ais.smart);AIS_PLAN_RESET();
    rt_tmr_ais_mode(&ais,ais.settings.rx_mode==TR_AIS_RX_A?RT_AIS_CH1:ais.settings.rx_mode==TR_AIS_RX_B?RT_AIS_CH2:RT_AIS_ALTERNATE);
    ais_quick_dirty=true;ais_quick_at=loop.ms;
   }
@@ -1508,16 +1515,16 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
   #ifdef RT_AIS_UNIFIED
   if(ais.schedule.phase==RT_AIS_SETTLE&&(int32_t)(t-ais_rf_ready_at)>=0)timing_ais_ready(t);
   if(ais.schedule.phase!=RT_AIS_SETTLE||(int32_t)(t-ais_rf_ready_at)>=0)
-  rt_tmr_ais_smart_step_coverage(&ais,&ais_io,&ais_plan,loop.ms,t,&unified);
+  rt_tmr_ais_smart_step_coverage(&ais,&ais_io,AIS_PLAN_PTR,loop.ms,t,&unified);
   #else
-  rt_tmr_ais_smart_step(&ais,&ais_io,&ais_plan,loop.ms,t);
+  rt_tmr_ais_smart_step(&ais,&ais_io,AIS_PLAN_PTR,loop.ms,t);
   #endif
  }
  if(!ais.fault&&loop.ms-ais_recovery_at>=60000u)ais_recovery_count=0;
  if(ais.fault&&ais_adc&&!radio.fault&&ais.fault_code>=4&&ais.fault_code<=6&&ais_recovery_count<3){
   ais_recovery_count++;ais_recovery_at=loop.ms;progress(4);rt_tmr_ais_leave(&ais,&ais_io);
   rt_tmr_radio_off(&radio);ais.fault=false;ais.fault_code=0;ais.tune_ok=ais.tune_error=false;
-  ais_dma_retries=0;rt_tmr_ais_gap(&ais);rt_ais_smart_reset(&ais.smart);ais_plan=(RtAisPlanExec){0};
+  ais_dma_retries=0;rt_tmr_ais_gap(&ais);rt_ais_smart_reset(&ais.smart);AIS_PLAN_RESET();
   #ifdef RT_AIS_UNIFIED
   ui_ais_settings();
   #else
@@ -2069,12 +2076,12 @@ int bsp_target_service(void){
 #endif
  #ifdef RT_AIS_UNIFIED
  /* Apply menu changes only with ADC in voice ownership and no decode. */
- if(ais.settings.rx_mode!=gTriple.ais.rx_mode){rt_ais_smart_watch_reset(&ais.smart);rt_rx_unified_scan_select(&unified,gTriple.ais.rx_mode,update_time());}
+ if(ais.settings.rx_mode!=tr_ais_rx_normalize(gTriple.ais.rx_mode)){rt_ais_smart_watch_reset(&ais.smart);rt_rx_unified_scan_select(&unified,tr_ais_rx_normalize(gTriple.ais.rx_mode),update_time());}
  /* Combined mode uses automatic PHY admission; the saved AIS SQL is
     still used in exclusive mode. Do not clear the live counters per lease. */
  ais.settings.sql=0;
  ais.settings.gain=gTriple.ais.gain;
- ais.settings.rx_mode=gTriple.ais.rx_mode;ais.settings.range=gTriple.ais.range;
+ ais.settings.rx_mode=(uint8_t)tr_ais_rx_normalize(gTriple.ais.rx_mode);ais.settings.range=gTriple.ais.range;
  if(ais_default_range!=gTriple.ais.range){ais_default_range=gTriple.ais.range;ais.scale=gTriple.ais.range;}
  if(unified.mode==RT_RX_MODE_SHARED&&!raw&&!transmitter.active&&!transmitter.dirty)
   rt_ais_monitor_tick(&ais.store,loop.ms);

@@ -21,7 +21,7 @@ static void capacity_test(void){
  }
  printf("PASS %u individual targets x %u distinct reservations (%u)\n",RT_NAV_CAP,RT_AIS_TARGET_RES,RT_NAV_CAP*RT_AIS_TARGET_RES);
 }
-static void lease_test(void){
+static __attribute__((unused)) void lease_test(void){
  static RtTmrAis a;static RtTimeSync ts;
  rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
@@ -50,14 +50,14 @@ static void lease_test(void){
  assert(!rt_ais_smart_lease(&a,60000,60000000,170000,14000,25000,0,0,&lease));
  puts("PASS individual lease freshness, whole-slot discovery and bounded voice protection");
 }
-static void discovery_batch(void){
+static __attribute__((unused)) void discovery_batch(void){
  static RtTmrAis a;rt_tmr_ais_enter(&a);a.settings.rx_mode=TR_AIS_RX_SMART;
  RtAisLease lease;assert(rt_ais_smart_lease_with_restore(&a,1000,1000000,172000,18000,26000,13000,3,0,&lease));
  assert(lease.continuous&&!lease.predicted&&lease.normal_us==160667u&&lease.hard_us<=167000u);
  assert(rt_ais_smart_lease_with_restore(&a,1000,1000000,60000,18000,26000,13000,3,0,&lease));
  assert(!lease.continuous&&lease.normal_us==60000u&&lease.hard_us==60000u);
 }
-static void directed_test(void){
+static __attribute__((unused)) void directed_test(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
@@ -76,7 +76,7 @@ static void directed_test(void){
  assert(!rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
  puts("PASS directed exploration prefers remaining holes, never credits a plan");
 }
-static void directed_full_scan(void){
+static __attribute__((unused)) void directed_full_scan(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
@@ -232,7 +232,7 @@ static void indexed_packet_equivalence(void){
  assert(db[0].records[idx].last_zone&&s[0].cursor_valid);
  puts("PASS indexed packet equals independent lookup for reserved, wrong-index and unknown MMSI");
 }
-static void information_test(void){
+static __attribute__((unused)) void information_test(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
@@ -342,7 +342,7 @@ static void named_retention(void){
  assert(found==1u&&s.records[1].mmsi==m.mmsi);
  puts("PASS saturated database admission age, direct static A/B merge and new contact retention");
 }
-static void preventive_lease(void){
+static __attribute__((unused)) void preventive_lease(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
@@ -377,7 +377,7 @@ static void preventive_lease(void){
  assert(lease.continuous&&!lease.predicted&&lease.normal_us<=70000u); /* unfit appointment cannot block useful discovery */
  puts("PASS danger beyond next voice quantum, two monitoring grants, one reconnaissance, emergency and conflicting owners");
 }
-static void priority_dp_test(void){
+static __attribute__((unused)) void priority_dp_test(void){
  RtAisPlan p;RtAisRewardEvent ev[39];
  for(unsigned i=0;i<39;i++)ev[i]=(RtAisRewardEvent){.offset=(uint16_t)i,.a=(4u<<6)|63u};
  ev[1].b=6u<<6;
@@ -391,7 +391,7 @@ static void priority_dp_test(void){
  assert(rt_ais_dp_switch(&p,0,1,1,0,true,true,false)); /* protected exploration beats danger */
  puts("PASS lexicographic 39-slot emergency, protected exploration and preventive priority");
 }
-static void zone_grid_test(void){
+static __attribute__((unused)) void zone_grid_test(void){
  assert(!rt_rx_scan_tail_ready(0,0,100)&&!rt_rx_scan_tail_ready(100,98,100)&&!rt_rx_scan_tail_ready(100,99,99)&&rt_rx_scan_tail_ready(100,99,100));
  static unsigned char seen[2][RT_RX_ZONES_PER_MIN];
  for(unsigned pass=0;pass<4;pass++){
@@ -409,13 +409,13 @@ static void zone_model(unsigned scenario){
     3: 97% pre-covered with scattered holes on both bands,
     4: field-like 2% loss and cold PAD, 5: final two coincident holes,
     6: ten consecutive field-PAD 9 ms rounds (no injected loss),
-    7/8: fixed A/B ordinary shared coverage. */
+    7/8: fixed A/B ordinary shared coverage, 9/10: fixed A/B with DMA losses and varying voice windows. */
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
- bool fixed=scenario>=7u;unsigned qfixed=fixed?scenario-7u:2u;
+ bool fixed=scenario>=7u;unsigned qfixed=fixed?(scenario-7u)%2u:2u;
  TrAisSettings cfg=tr_ais_defaults();if(fixed)cfg.rx_mode=(uint8_t)qfixed;rt_tmr_ais_settings(&a,&cfg);
  rt_rx_unified_init(&r,0);rt_rx_unified_scan_select(&r,qfixed,0);
- bool long_run=scenario==6,intermittent=scenario==1,stress=scenario>=2&&!long_run&&!fixed;
+ bool long_run=scenario==6,intermittent=scenario==1,stress=scenario>=2&&!long_run&&(!fixed||scenario>=9u);
  uint16_t unc=stress?2000:45;
  ts.uncertainty_ppm=unc;ts.gps_uncertainty_ppm=unc;ts.gps_trained=ts.gps_rate=!stress;
  uint32_t us=0;unsigned steps=0,grants=0,productive=0,partial=0,repeat=0,missed=0,chased=0;
@@ -498,7 +498,7 @@ static void info_due(RtAisRecord*a,unsigned q,unsigned due,unsigned type){
   .info_period=360000u,.info_tag=(uint8_t)(type|(q<<7)),.info_intervals=3u};
  if(type==56u)a->name[0]='N'; /* useful fields, weight 2 */
 }
-static void mode2_info_admission(void){
+static __attribute__((unused)) void mode2_info_admission(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  RtTmrAisIO io={.tune=mode2_tune,.capture=mode2_capture,.pause=mode2_pause};
  for(unsigned scenario=0;scenario<5u;scenario++){
@@ -538,7 +538,7 @@ static void mode2_info_admission(void){
  }
  puts("PASS AIS-only equal-weight opposite-band choice, higher base value, busy retry, real ADC admission and late readiness");
 }
-static void zone_mode2_model(unsigned scenario){
+static __attribute__((unused)) void zone_mode2_model(unsigned scenario){
  bool priority=scenario==1u||scenario==2u,emergency=scenario==2u,gap=scenario==3u,long_run=scenario==4u,both=scenario==5u,busy=scenario==6u,info=scenario==7u;
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;RtAisPlanExec x={0};
  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
@@ -617,7 +617,7 @@ static void hole_chase_test(void){
  assert(!rt_rx_unified_chase_budget(&r,now,per,back,0,true)); /* voice deadline wins */
  puts("PASS impending hole, real voice work ahead, partial round, normal cap and overdue VRS protection");
 }
-static void zone_age_priority_test(void){
+static __attribute__((unused)) void zone_age_priority_test(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
@@ -635,7 +635,7 @@ static void zone_age_priority_test(void){
  assert(rt_ais_zone_chase_due(&r,&l,20000u,26300u));
  puts("PASS old zone outranks fresh even when covered this round, partial VRS chase");
 }
-static void zone_priority_test(void){
+static __attribute__((unused)) void zone_priority_test(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
  TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
@@ -709,6 +709,16 @@ static void single_band_test(void){
   assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l));
   info_due(&a.store.records[2],q,us/1000u+50u,5u);
   assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l)&&l.channel==q&&!l.priority);
+#ifdef RT_AIS_MONO
+  assert(l.appointment);
+  memset(r.scan_map,0,sizeof r.scan_map);r.scan_slots[q]=0;r.grants=2;
+  assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l)&&l.channel==q&&l.appointment);
+  r.enabled=r.seen=r.served=7u;RtAisLease future=l;future.due_us=100000u;
+  assert(rt_ais_zone_wait_voice(&r,&future,20000u,26300u));
+  future.due_us=25000u;assert(!rt_ais_zone_wait_voice(&r,&future,20000u,26300u));
+  r.served=3u;assert(rt_ais_zone_chase_due(&r,&future,20000u,26300u));
+  rt_tmr_ais_mode(&a,RT_AIS_ALTERNATE);assert(a.config.mode==(q?RT_AIS_CH2:RT_AIS_CH1));
+#endif
   assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,us));RtAisPlanExec x={0};
   uint32_t epoch=0;uint64_t next=0;
   for(unsigned ms=us/1000u;ms<us/1000u+65000u;ms++){
@@ -734,7 +744,11 @@ static void single_band_test(void){
  }
  puts("PASS fixed A/B: selected discovery, danger/static forecasts, one physical tune, real one-band round and fresh mode change");
 }
+#ifdef RT_AIS_MONO
+int main(void){single_band_test();ingest_index_test();indexed_packet_equivalence();zone_budget_test();hole_chase_test();zone_model(7);zone_model(8);zone_model(9);zone_model(10);preventive_monitor();saturated_store();information_packet_path();information_missed_and_late();named_retention();prediction_misses();
+#else
 int main(void){single_band_test();ingest_index_test();indexed_packet_equivalence();zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_model(7);zone_model(8);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);zone_mode2_model(5);zone_mode2_model(6);zone_mode2_model(7);preventive_monitor();saturated_store();information_packet_path();information_test();information_missed_and_late();mode2_info_admission();named_retention();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+#endif
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;
@@ -758,7 +772,10 @@ int main(void){single_band_test();ingest_index_test();indexed_packet_equivalence
  rt_ais_smart_project(&s,7016,owner);assert(!owner[0][0]);
  rt_ais_smart_reset(&s);assert(s.store==&store&&!s.cursor_valid);
  puts("PASS individual SOTDMA occurrences, expiry, new slot, record eviction and reset");
- capacity_test();lease_test();
+ capacity_test();
+#ifndef RT_AIS_MONO
+ lease_test();
+#endif
 }
 
 

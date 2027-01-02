@@ -30,5 +30,15 @@ int main(void){
  c.menu=TR_MENU_ENGINEERING;click(&c,&s,KM,&t);
  for(unsigned i=0;i<TR_MENU_ENGINEERING_COUNT;i++)if(c.menu!=TR_MENU_AIR)click(&c,&s,KDOWN,&t);
  assert(c.menu==TR_MENU_AIR);
+#ifdef RT_AIS_MONO
+ assert(s.ais.rx_mode==TR_AIS_RX_A&&!tr_ais_live_set(&s.ais,TR_AIS_LIVE_MENU_RX,TR_AIS_RX_SMART));
+ c.menu=TR_MENU_AIS;c.submenu=1;c.engineering=0;c.menu_edit=false;
+ click(&c,&s,KM,&t);assert(c.menu_edit&&c.menu_value==TR_AIS_RX_A);
+ click(&c,&s,KUP,&t);assert(c.menu_value==TR_AIS_RX_B);
+ click(&c,&s,KUP,&t);assert(c.menu_value==TR_AIS_RX_A);
+ click(&c,&s,KDOWN,&t);assert(c.menu_value==TR_AIS_RX_B);
+ assert(click(&c,&s,KM,&t)==EV_SAVE&&s.ais.rx_mode==TR_AIS_RX_B);
+#endif
  puts("PASS: production AIS navigation keys, orientation, lock, TMR SQL, AIR REC and no W83 menu");
 }
+

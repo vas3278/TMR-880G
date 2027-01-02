@@ -53,13 +53,20 @@ void rt_tmr_ais_enter(RtTmrAis*a){
 void rt_tmr_ais_leave(RtTmrAis*a,const RtTmrAisIO*io){io->pause(io->ctx);a->capture=false;a->schedule.phase=RT_AIS_STOP;a->led=RT_AIS_LED_OFF;reset_epoch(a);}
 void rt_tmr_ais_settings(RtTmrAis*a,const TrAisSettings*s){if(!a->capture){
  a->settings=*s;a->settings.wide=true;if(a->settings.sql>9)a->settings.sql=3;
- if(a->settings.rx_mode>TR_AIS_RX_SMART)a->settings.rx_mode=TR_AIS_RX_SMART;
+ a->settings.rx_mode=(uint8_t)tr_ais_rx_normalize(a->settings.rx_mode);
  if(a->settings.gain>TR_AIS_GAIN_24)a->settings.gain=TR_AIS_GAIN_DEFAULT;
  if(a->settings.range>TR_AIS_RANGE_AUTO)a->settings.range=TR_AIS_RANGE_AUTO;
  a->scale=a->settings.range;
  a->config.mode=a->settings.rx_mode==TR_AIS_RX_A?RT_AIS_CH1:a->settings.rx_mode==TR_AIS_RX_B?RT_AIS_CH2:RT_AIS_ALTERNATE;
 }}
-void rt_tmr_ais_mode(RtTmrAis*a,RtAisMode m){if(m<=RT_AIS_ALTERNATE)a->config.mode=m;}
+void rt_tmr_ais_mode(RtTmrAis*a,RtAisMode m){
+#ifdef RT_AIS_MONO
+ (void)m; /* A/B may change only through the saved channel setting. */
+ a->config.mode=a->settings.rx_mode==TR_AIS_RX_B?RT_AIS_CH2:RT_AIS_CH1;
+#else
+ if(m<=RT_AIS_ALTERNATE)a->config.mode=m;
+#endif
+}
 void rt_tmr_ais_sql(RtTmrAis*a,unsigned level){if(level<=9&&level!=a->settings.sql){a->settings.sql=(uint8_t)level;a->sql_ok=a->sql_bad=a->sql_skip=a->sql_unknown=a->crc_bad=0;a->pending=false;}}
 bool rt_tmr_ais_sql_accept(unsigned level,unsigned noise,unsigned bg,bool valid,unsigned corr){
  return !level||noise>127||noise<=rt_tmr_ais_sql_noise(level)||(valid&&bg>=noise&&bg-noise>=rt_tmr_ais_sql_delta(level))||(level<=3&&corr>=900);
