@@ -14,8 +14,9 @@ typedef struct {
  int8_t polarity;
  bool strong; /* priority, not a veto on weak coherent candidates */
 } RtMlCandidate;
-/* Shared exact coarse scorer. One transient cache per DMA push; no
- * second acquisition ring. minimum>1000 updates history without a dot. */
+/* Shared exact coarse scorer. May retain its window across DMA pushes
+ * while the caller owns scratch. No second acquisition ring.
+ * minimum>1000 updates history without a dot. */
 typedef struct {
  _Alignas(4) int16_t v[2u*(RT_ML_PRE_N+1u)];
  unsigned pos,offset;int32_t sum,xx,tt;bool valid;

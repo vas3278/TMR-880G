@@ -30,33 +30,42 @@ static bool finish_peak(RtPreBlock*s,const RtMlInput*in,uint32_t base,RtPbEmit e
  }
  return service(in);
 }
-bool rt_pre_block_push(RtPreBlock*s,const RtMlInput*in,uint32_t base,bool final,RtPbEmit emit,void*ctx){
- if(!s||!in||!in->sample||in->count>32000u)return false;
+bool rt_pre_block_push_cached(RtPreBlock*s,RtPreCoarse*cache,const RtMlInput*in,uint32_t base,bool final,RtPbEmit emit,void*ctx){
+ if(!s||!cache||!in||!in->sample||in->count>32000u)return false;
  uint32_t head=base+in->count;
  if(s->initialized&&(before(head,s->last_head)||before(rt_pre_block_retain_from(s),base)||before(s->next_train,base)||
     (s->peak_valid&&before(s->peak,base)))){
   s->gaps++;s->initialized=false;
  }
- if(!s->initialized){s->epoch_base=s->next_train=base;s->peak_valid=false;s->initialized=true;}
- s->last_head=head;RtPreCoarse cache={0};
+ if(!s->initialized){s->epoch_base=s->next_train=base;s->peak_valid=false;s->initialized=true;s->cache_live=false;}
+ s->last_head=head;
+ if(!s->cache_live||s->next_train!=s->cache_base+cache->pos+STRIDE)cache->valid=false;
+ else cache->pos=s->cache_base+cache->pos-base;
+ s->cache_base=base;
  /* The opening flag is always required. One rolling window evaluates
     the original 96-sample gate and exact 129-sample score without
     re-reading PA5 via an independent training correlator. */
  for(uint32_t p=s->next_train;have(p,head,RT_PB_FULL);p+=STRIDE){
   if((s->positions&63u)==0&&!service(in))goto cancel;
   if(s->peak_valid&&p-s->peak>=NMS&&!finish_peak(s,in,base,emit,ctx))goto cancel;
-  unsigned hint=1,score=rt_pre_coarse_gated(&cache,in,p-base,COARSE_MIN,s->strict?0:&hint);
+  unsigned hint=1,score=rt_pre_coarse_gated(cache,in,p-base,COARSE_MIN,s->strict?0:&hint);
   s->positions++;if(hint)s->hints++;
   if(hint&&score<COARSE_MIN)s->flag_absent++;
   if(score>=COARSE_MIN&&(!s->peak_valid||score>s->peak_score)){s->peak_valid=true;s->peak=p;s->peak_score=score;}
-  s->next_train=p+STRIDE;
+  s->next_train=p+STRIDE;s->cache_live=true;
  }
  if(final){
   if(!finish_peak(s,in,base,emit,ctx))goto cancel;
-  s->initialized=false;
+  s->initialized=s->cache_live=false;
  }
  return true;
 cancel:
- s->initialized=s->peak_valid=false;
+ s->initialized=s->peak_valid=s->cache_live=false;
  return false;
+}
+
+bool rt_pre_block_push(RtPreBlock*s,const RtMlInput*in,uint32_t base,bool final,RtPbEmit emit,void*ctx){
+ RtPreCoarse cache;if(!s)return false;s->cache_live=false;
+ bool ok=rt_pre_block_push_cached(s,&cache,in,base,final,emit,ctx);
+ s->cache_live=false;return ok;
 }

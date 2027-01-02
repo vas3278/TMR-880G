@@ -259,7 +259,10 @@ int main(int argc,char **argv){
  for(unsigned i=0;i<3;i++)memset(&a.store.records[i],0,sizeof a.store.records[i]);
  page_at(&u,1,false,2);assert_selection(0,0,0);snapshot(dir,"list-empty");
  memcpy(a.store.records,saved,sizeof saved);
- a.fast_ok=123;a.fast_rescued=45;a.legacy_ok=67;u.gps_state=3;
+ a.fast_ok=123;a.fast_rescued=45;u.gps_state=3;
+#ifndef RT_AIS_MONO
+ a.legacy_ok=67;
+#endif
 #ifndef RT_AIS_UNIFIED
  page(&u,0,true);check_palette();assert(P(33,0)==0x31aau);
  #ifdef RT_AIS_UNIFIED

@@ -19,6 +19,7 @@ void rt_as_init(RtAisDmaStream*);
  * until callback returns. The callback must pin fallback ranges immediately;
  * never perform slow decoding from within this callback. */
 bool rt_as_push(RtAisDmaStream*,const RtMlInput*,uint32_t base,bool final,RtAsEvent,void*);
+bool rt_as_push_cached(RtAisDmaStream*,RtPreCoarse*,const RtMlInput*,uint32_t,bool,RtAsEvent,void*);
 uint32_t rt_as_retain_from(const RtAisDmaStream*);
 /* First sample to keep for a candidate's full-record fallback, clipped
  * to its RF epoch. A completed callback may use the same helper. */

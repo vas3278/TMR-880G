@@ -14,7 +14,7 @@ int main(int argc,char**argv){
  RtAirRecord r={0};TrAirSettings c=tr_air_defaults();c.count=2;
  uint16_t regs[RT_AIR_REGS]={0x740,0,0x7e28,0xb2e8,0x7120,0x1236,0x9009,0x31a9,0xf50b,0x6140,0xbef1,0x10};
  a.store.records[0].mmsi=123456789u;
- a.noise[0].sample=0x12345678u;
+ a.noise_sample[0]=0x12345678u;
  for(unsigned sps=1;sps<=5;sps++){
   memset(&r,0,sizeof r);c.rate=sps;c.hz=161975000u+sps*10000u;
   unsigned div=(75000000u+4800u*sps)/(9600u*sps);
@@ -35,7 +35,7 @@ int main(int argc,char**argv){
    rt_air_seal(&r,packet?AIR_STOP:0);
    while(r.state==AIR_EXPORT)rt_air_drain(&r,a.record_mem,write_some,f);
    assert(r.state==(packet?AIR_DONE:AIR_WAIT)&&r.sent==packet+1u);
-   assert(a.store.records[0].mmsi==123456789u&&a.noise[0].sample==0x12345678u);
+   assert(a.store.records[0].mmsi==123456789u&&a.noise_sample[0]==0x12345678u);
   }
  }
  assert(!fclose(f));puts("PASS: maximum packed records, all ADC rates, partial UART writes, overlay preserves targets");

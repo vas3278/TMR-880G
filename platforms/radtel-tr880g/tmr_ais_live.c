@@ -14,6 +14,9 @@ _Static_assert(RT_AIS_RING%RT_AIS_DMA_BLOCK==0 && RT_AIS_RING>WINDOW+PRE+LOOK+4u
 #else
 _Static_assert((RT_AIS_RING&(RT_AIS_RING-1))==0 && RT_AIS_RING>WINDOW+PRE+LOOK,"ring budget");
 #endif
+#if defined(RT_AIS_MONO) && RT_ML_SPS==4
+_Static_assert(sizeof(RtAisView)+sizeof(RtPreCoarse)<=sizeof(RtMlPacketWork),"coarse/UI must fit existing MLSE overlay");
+#endif
 static bool earlier(uint32_t a,uint32_t b){return (int32_t)(a-b)<0;}
 static void inc(uint32_t *p){if(*p!=UINT32_MAX)++*p;}
 static void add(uint32_t *p,unsigned n){*p=UINT32_MAX-*p<n?UINT32_MAX:*p+n;}
@@ -25,13 +28,20 @@ static void reset_phy(RtTmrAis*a){
 #endif
 }
 static void reset_epoch(RtTmrAis*a){
- a->samples=a->head=a->tail=a->scan=0;a->pending=a->checked=a->protected=a->pressure=false;a->incomplete=false;
- a->noise_write=a->noise_have=0;a->search_initialized=a->quick_tried=false;
+ a->samples=a->head=a->tail=a->scan=0;a->pending=a->protected=a->pressure=false;a->incomplete=false;
+ a->noise_write=a->noise_have=0;
+#ifndef RT_AIS_MONO
+ a->checked=a->search_initialized=a->quick_tried=false;
+#endif
  reset_phy(a);a->fast_last_valid=a->fast_last_stamped=false;a->fast_early_done=false;
 }
 static void discard_backlog(RtTmrAis*a){
- a->pending=a->checked=false;a->head=a->tail=a->scan=a->samples;
- a->pressure=false;a->noise_have=0;a->search_initialized=a->quick_tried=false;reset_phy(a);a->fast_last_valid=a->fast_last_stamped=false;inc(&a->gaps);
+ a->pending=false;a->head=a->tail=a->scan=a->samples;
+ a->pressure=false;a->noise_have=0;
+#ifndef RT_AIS_MONO
+ a->checked=a->search_initialized=a->quick_tried=false;
+#endif
+ reset_phy(a);a->fast_last_valid=a->fast_last_stamped=false;inc(&a->gaps);
 }
 void rt_tmr_ais_enter(RtTmrAis*a){
  /* Keep the acquired vessel store and GPS fix across mode changes. */
@@ -43,11 +53,14 @@ void rt_tmr_ais_enter(RtTmrAis*a){
  a->capture=a->fault=a->tune_ok=a->tune_error=a->stats_page=false;
  a->cancel=false;a->fault_code=0;if(!a->epoch){a->scale=RT_AIS_RANGE_AUTO;a->range=(RtAisRange){.effective=RT_AIS_RANGE_DEFAULT,.down_to=RT_AIS_RANGE_AUTO};}else a->range.down_to=RT_AIS_RANGE_AUTO;a->page=a->list_top=a->list_count=0;a->detail_mmsi=0;a->led=RT_AIS_LED_OFF;a->pump=0;a->pump_ctx=0;
  a->frames[0]=a->frames[1]=a->sql_ok=a->sql_bad=a->sql_skip=a->sql_unknown=a->crc_bad=a->gaps=a->lost_samples=a->overflow=a->decode_max_us=a->decode_abort=0;
- a->fast_ok=a->fast_sync=a->fast_gates=a->fast_bad=a->fast_attempts=a->fast_rescued=a->legacy_ok=a->fast_max_us=a->fast_samples=0;
+ a->fast_ok=a->fast_sync=a->fast_bad=a->fast_attempts=a->fast_rescued=0;
+#ifndef RT_AIS_MONO
+ a->fast_gates=a->legacy_ok=a->fast_max_us=a->fast_samples=0;
+ a->fast_work_us=0;a->fast_short_attempts=a->fast_short_ok=0;
+#endif
 #if RT_ML_SPS==4
  a->fast_queue_drop=a->rescue_timeout=0;a->rescuing=false;
 #endif
- a->fast_work_us=0;a->fast_short_attempts=a->fast_short_ok=0;
  reset_epoch(a);
 }
 void rt_tmr_ais_leave(RtTmrAis*a,const RtTmrAisIO*io){io->pause(io->ctx);a->capture=false;a->schedule.phase=RT_AIS_STOP;a->led=RT_AIS_LED_OFF;reset_epoch(a);}
@@ -102,18 +115,30 @@ void rt_tmr_ais_block(RtTmrAis*a,const uint16_t*p,unsigned n,uint32_t now){
   if(!a->pressure)inc(&a->overflow);
   a->pressure=true;add(&a->lost_samples,n);return;
  }
- for(unsigned i=0;i<n;i++)put(a,a->head++,p[i]);
+ /* ADC blocks are even, but preserve arbitrary starting parity and tails. */
+ if(n&&(ring_index(a,a->head)&1u)){put(a,a->head++,*p++);--n;}
+ unsigned pairs=n/2u;
+ if(pairs){
+  unsigned j=ring_index(a,a->head)/2u*3u;
+  for(unsigned k=0;k<pairs;k++,p+=2){
+   unsigned x=p[0],y=p[1];
+   a->ring[j]=(uint8_t)x;a->ring[j+1]=(uint8_t)((x>>8)|(y<<4));a->ring[j+2]=(uint8_t)(y>>4);
+   j+=3u;if(j==sizeof a->ring)j=0;
+  }
+  a->head+=2u*pairs;
+ }
+ if(n&1u)put(a,a->head++,*p);
 }
 void rt_tmr_ais_noise_read(RtTmrAis*a,uint32_t sample,uint8_t value){
  if(!a->capture||a->fault||a->pressure||value>127||sample-a->samples>511)return;
- a->noise[a->noise_write]=(RtAisNoisePoint){sample,value};a->noise_write=(a->noise_write+1)%RT_AIS_NOISE_HISTORY;
+ a->noise_sample[a->noise_write]=sample;a->noise_value[a->noise_write]=value;a->noise_write=(a->noise_write+1)%RT_AIS_NOISE_HISTORY;
  if(a->noise_have<RT_AIS_NOISE_HISTORY)a->noise_have++;
 }
 static bool median(const RtTmrAis*a,int lo,int hi,unsigned min,unsigned*out){
  uint8_t v[RT_AIS_NOISE_HISTORY];unsigned n=0;
  for(unsigned i=0;i<a->noise_have;i++){
-  int32_t d=(int32_t)(a->noise[i].sample-a->anchor);if(d<lo||d>=hi)continue;
-  unsigned j=n++;while(j&&v[j-1]>a->noise[i].value){v[j]=v[j-1];j--;}v[j]=a->noise[i].value;
+  int32_t d=(int32_t)(a->noise_sample[i]-a->anchor);if(d<lo||d>=hi)continue;
+  unsigned j=n++;while(j&&v[j-1]>a->noise_value[i]){v[j]=v[j-1];j--;}v[j]=a->noise_value[i];
  }
  if(n<min)return false;
  *out=(v[(n-1)/2]+v[n/2])/2;return true;
@@ -373,8 +398,12 @@ static void admit(RtTmrAis*a,const uint8_t*raw,unsigned bytes,uint32_t start,uin
   REPLAY_ACCEPT(raw,bytes);inc(&a->sql_ok);inc(&a->frames[a->schedule.channel]);pulse(a,RT_AIS_LED_OK);
   RtAisMessage m;if(bytes>=7u&&bytes<=128u&&rt_ais_decode(raw,(bytes-2u)*8u,a->now,&m)>0)(void)rt_ais_ingest(&a->store,&m,a->now);
  }
- if(rescued){inc(&a->fast_rescued);inc(&a->legacy_ok);}else inc(&a->fast_ok);
- a->fast_last_start=start;a->fast_last_frac=frac;a->fast_last_end=a->scan;
+ if(rescued){inc(&a->fast_rescued);}else inc(&a->fast_ok);
+ a->fast_last_start=start;a->fast_last_frac=frac;
+#ifndef RT_AIS_MONO
+ if(rescued)inc(&a->legacy_ok);
+ a->fast_last_end=a->scan;
+#endif
  a->fast_last_valid=true;a->fast_last_stamped=stamp;
  if(fast_stop(a,start,frac,stamp,raw,bytes))a->fast_early_done=true;
  for(unsigned i=0;i<RT_AIS_FALLBACK_JOBS;i++)
@@ -429,6 +458,10 @@ static bool rescue(RtTmrAis*a,bool final){
  RtMlInput in={.sample=sample,.ctx=&s,.count=a->scan-a->tail,.cancel=input_cancel,.service=input_service};
  RtMlPacket out={0};inc(&a->fast_attempts);a->protected=true;
  a->rescuing=true;
+#if defined(RT_AIS_MONO)
+ /* Rescue overwrites the shared scratch, unlike the UI snapshot. */
+ a->stream.pre.cache_live=false;
+#endif
  bool ok=rt_ml_packet_budget(&a->ml,&in,(int32_t)st,f.polarity,a->economical,&out);
  a->rescuing=false;
  a->protected=false;
@@ -451,10 +484,21 @@ static void block_work(RtTmrAis*a,uint32_t now,bool final){
  if(end!=a->scan||final){
   Input s={a,a->tail,0};
   RtMlInput in={.sample=sample,.ctx=&s,.count=end-a->tail,.cancel=input_cancel,.service=input_service,.coarse_phase=true,.pre_fast=true};
-  uint32_t old=a->stream.candidates,start=a->scan;
+  uint32_t old=a->stream.candidates;
+#ifndef RT_AIS_MONO
+  uint32_t start=a->scan;
+#endif
   a->protected=true;a->scan=end;
+#ifdef RT_AIS_MONO
+  bool ok=rt_as_push_cached(&a->stream,&a->coarse,&in,s.base,final,stream_event,a);
+#else
   bool ok=rt_as_push(&a->stream,&in,s.base,final,stream_event,a);
-  a->protected=false;add(&a->fast_samples,end-start);add(&a->fast_sync,a->stream.candidates-old);
+#endif
+  a->protected=false;
+#ifndef RT_AIS_MONO
+  add(&a->fast_samples,end-start);
+#endif
+  add(&a->fast_sync,a->stream.candidates-old);
   if(a->pressure){discard_backlog(a);return;}
   if(!ok||a->cancel||a->fault)return;
  }

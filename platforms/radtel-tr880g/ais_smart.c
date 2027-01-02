@@ -57,7 +57,7 @@ void rt_ais_smart_quality(RtAisSmart*s){
  }
  if(!good){s->locked=s->active=false;
 #ifdef RT_AIS_UNIFIED
-  rt_ais_smart_watch_reset(s);
+  if(s->watch_valid)rt_ais_smart_watch_reset(s);
 #endif
  }
  if(good&&!s->locked){s->locked=true;if(!s->lock_us)s->lock_us=s->time->mono;}
@@ -300,9 +300,30 @@ void rt_ais_smart_watch(RtAisSmart*s,unsigned q,uint32_t slot){
  if(s->watch_valid&&s->watch_channel==q&&s->watch_slot==slot)return;
  if(!s->watch_valid||s->watch_channel!=q){rt_ais_smart_watch_reset(s);s->watch_channel=(uint8_t)q;s->watch_valid=true;}
  s->watch_slot=slot;
+#ifdef RT_AIS_MONO
+ uint8_t owner[5]={0};advance(s,slot);
+ unsigned origin=s->cursor%2250u;
+ for(unsigned i=0;i<RT_NAV_CAP;i++){
+  const RtAisRecord*a=&s->store->records[i];if(!a->mmsi)continue;
+  for(unsigned j=0;j<RT_AIS_TARGET_RES;j++){
+   uint16_t r=a->reservations[j];if(!r||((r&RF_CHANNEL)!=0)!=q)continue;
+   unsigned d=distance(r,origin)+(s->cursor-slot);
+   if(d<1u||d>5u)continue;
+   unsigned old=owner[d-1u],rank=rt_ais_monitor_class(a);
+   unsigned previous=old?rt_ais_monitor_class(&s->store->records[old-1u]):0u;
+   if(!old||rank>previous||(rank==previous&&(int32_t)(a->fix.ms-s->store->records[old-1u].fix.ms)<0))owner[d-1u]=(uint8_t)(i+1u);
+  }
+ }
+#else
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];rt_ais_smart_project(s,slot,owner);
+#endif
  for(unsigned k=1;k<=5;k++){
-  unsigned id=owner[q][k];if(!id||id==RT_AIS_HINT)continue;
+#ifdef RT_AIS_MONO
+  unsigned id=owner[k-1u];
+#else
+  unsigned id=owner[q][k];
+#endif
+  if(!id||id==RT_AIS_HINT)continue;
   RtAisRecord*a=&s->store->records[id-1u];unsigned free=RT_AIS_WATCH;
   for(unsigned j=0;j<RT_AIS_WATCH;j++){
    if(s->watch[j].mmsi&&s->watch[j].slot==slot+k){free=RT_AIS_WATCH;break;}

@@ -50,7 +50,7 @@ static bool advance(Context*c,const RtMlInput*in,uint32_t base,bool final){
  }
  return true;
 }
-bool rt_as_push(RtAisDmaStream*s,const RtMlInput*in,uint32_t base,bool final,RtAsEvent emit,void*ctx){
+bool rt_as_push_cached(RtAisDmaStream*s,RtPreCoarse*cache,const RtMlInput*in,uint32_t base,bool final,RtAsEvent emit,void*ctx){
  if(!s||!in||!in->sample||in->count>32000u)return false;
  Context c={s,emit,ctx};uint32_t head=base+in->count;
  if(s->active&&(before(head,s->last_head)||before(rt_as_retain_from(s),base))){
@@ -61,10 +61,15 @@ bool rt_as_push(RtAisDmaStream*s,const RtMlInput*in,uint32_t base,bool final,RtA
  /* First finish old work, then find new candidates. Decoder scratch is
   * not nested inside the detector's fractional-fit stack. */
  if(!advance(&c,in,base,final))goto cancel;
- if(!rt_pre_block_push(&s->pre,in,base,final,candidate,&c))goto cancel;
+ if(cache){if(!rt_pre_block_push_cached(&s->pre,cache,in,base,final,candidate,&c))goto cancel;}
+ else if(!rt_pre_block_push(&s->pre,in,base,final,candidate,&c))goto cancel;
  if(!advance(&c,in,base,final))goto cancel;
  if(final)s->active=false;
  return true;
 cancel:
  abort_lanes(&c,RT_PS_CANCELED);rt_pre_block_init(&s->pre,false,true);s->active=false;return false;
+}
+
+bool rt_as_push(RtAisDmaStream*s,const RtMlInput*in,uint32_t base,bool final,RtAsEvent emit,void*ctx){
+ return rt_as_push_cached(s,0,in,base,final,emit,ctx);
 }

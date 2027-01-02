@@ -10,6 +10,7 @@ typedef struct {
  uint32_t next_train,peak,last_head,epoch_base;
  uint16_t peak_score;
  bool initialized,peak_valid,strict,quality;
+ bool cache_live;uint32_t cache_base;
  uint32_t positions,hints,waits,flag_absent,peaks,fits,quality_reject,confirmed,expired,gaps;
 } RtPreBlock;
 /* Pass the previous retained samples plus the newly completed DMA block
@@ -22,5 +23,8 @@ void rt_pre_block_init(RtPreBlock*,bool strict,bool quality);
  * payload decoder/archive may require an older index. */
 uint32_t rt_pre_block_retain_from(const RtPreBlock*);
 bool rt_pre_block_push(RtPreBlock*,const RtMlInput*,uint32_t base,bool final,RtPbEmit,void*);
+/* The caller may reuse scratch across pushes; invalidate cache_live before
+ * borrowing that memory for other work. No assumption of initial scratch contents. */
+bool rt_pre_block_push_cached(RtPreBlock*,RtPreCoarse*,const RtMlInput*,uint32_t,bool,RtPbEmit,void*);
 bool rt_pre_block_quality(const RtMlInput*,const RtMlCandidate*);
 #endif

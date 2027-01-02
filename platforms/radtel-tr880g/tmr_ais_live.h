@@ -25,14 +25,20 @@ typedef struct {uint32_t start;uint16_t frac,correlation,wait;int8_t polarity;bo
 #define RT_AIS_NOISE_HISTORY 32u
 typedef enum {RT_AIS_RAW=1,RT_AIS_DISC=2} RtAisProfile;
 typedef enum {RT_AIS_LED_OFF,RT_AIS_LED_OK,RT_AIS_LED_CRC} RtAisLed;
-typedef struct {uint32_t sample;uint8_t value;} RtAisNoisePoint;
 typedef struct {
  TrAisSettings settings;
  /* Recorder exclusively borrows both large work areas after an RF gap.
   * Keep the target store and smart scheduler outside the overlay. */
  union {
   struct {
-   union {RtMlPacketWork ml;RtAisView analysis;RtAisPlan plan;};
+   union {
+    RtMlPacketWork ml;RtAisPlan plan;
+#if defined(RT_AIS_MONO) && RT_ML_SPS==4
+    struct {RtAisView analysis;RtPreCoarse coarse;};
+#else
+    RtAisView analysis;
+#endif
+   };
    uint8_t ring[RT_AIS_RING*3u/2u];
   };
   uint8_t record_mem[sizeof(RtMlPacketWork)+RT_AIS_RING*3u/2u];
@@ -45,7 +51,8 @@ typedef struct {
 #if RT_ML_SPS==4
  uint16_t ring_offset; /* physical index corresponding to tail */
 #endif
- RtAisNoisePoint noise[RT_AIS_NOISE_HISTORY];
+ uint32_t noise_sample[RT_AIS_NOISE_HISTORY];
+ uint8_t noise_value[RT_AIS_NOISE_HISTORY];
  RtAisSchedule schedule;RtAisScheduleConfig config;
  RtAisRange range;
  RtAisSmart smart;
@@ -57,20 +64,27 @@ typedef struct {
 #else
  RtFastRx fast; /* archival 5 SPS */
 #endif
- uint32_t fast_ok,fast_sync,fast_gates,fast_bad,fast_attempts,fast_rescued,fast_last_start,fast_last_end;
- uint32_t legacy_ok,fast_max_us,fast_samples;
- uint32_t search,fast_short_attempts,fast_short_ok;
+ uint32_t fast_ok,fast_sync,fast_bad,fast_attempts,fast_rescued,fast_last_start;
+#ifndef RT_AIS_MONO
+ uint32_t fast_last_end,legacy_ok,fast_max_us,fast_samples;
+ uint32_t fast_gates,search,fast_short_attempts,fast_short_ok;
  bool search_initialized,quick_tried;
  uint64_t fast_work_us; /* elapsed service incl. pump, not exclusive CPU time */
+#endif
  bool fast_last_valid,fast_last_stamped;uint16_t fast_last_frac;
  /* Optional shared-RF appointment: stop scanning immediately on accepted target. */
  uint64_t fast_stop_slot;uint32_t fast_stop_mmsi;bool fast_stop_on_valid,fast_stop_predicted,fast_early_done;
- uint32_t samples,head,tail,scan,anchor,ready_at,epoch,last_block_ms;
+ uint32_t samples,head,tail,scan,anchor,epoch,last_block_ms;
+#ifndef RT_AIS_MONO
+ uint32_t ready_at;
+#endif
  uint32_t frames[2],sql_ok,sql_bad,sql_skip,sql_unknown,crc_bad,gaps,lost_samples,overflow;
  uint32_t led_at,led_serial,now,decode_max_us,detail_mmsi,decode_abort;
- uint16_t frac,correlation;int8_t polarity;
+ #ifndef RT_AIS_MONO
+ uint16_t frac,correlation;int8_t polarity;bool checked;
+ #endif
  uint8_t noise_write,noise_have,fault_code,scale,page,list_count,list_top;
- bool pending,checked,protected,pressure,incomplete,capture,fault,tune_ok,tune_error,stats_page,cancel,north_up;
+ bool pending,protected,pressure,incomplete,capture,fault,tune_ok,tune_error,stats_page,cancel,north_up;
  RtAisLed led;
  void (*pump)(void *);void *pump_ctx;
 } RtTmrAis;

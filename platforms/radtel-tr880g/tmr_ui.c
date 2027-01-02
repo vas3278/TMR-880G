@@ -237,7 +237,7 @@ static void render_plot(uint8_t*out,lcdq_rect r,unsigned y){
  /* Draw the own ship's path below contacts but its marker above them. */
  if(plot.count&&plot.m[0].path)rowline(out,r,y,plot.m[0].x,plot.m[0].y,plot.m[0].ex,plot.m[0].ey,WHITE);
  for(unsigned j=0;j<plot.count;j++){
-  unsigned i=(j+1u)%plot.count;
+  unsigned i=j+1u==plot.count?0u:j+1u;
   const PlotMark*m=&plot.m[i];uint16_t c=i==0?WHITE:((m->marker&7)==3&&!(m->flags&RT_AIS_ALARM)?0x6fff:ais_color(m->flags));
   if(i&&m->path)rowline(out,r,y,m->x,m->y,m->ex,m->ey,c);
   if(!m->marker)continue;

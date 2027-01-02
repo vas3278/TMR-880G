@@ -99,6 +99,10 @@ jobs:
           python3 ais_preamble_regression.py /tmp/ais_pre4 --rate 4
           host_cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums -DRT_ML_SPS=4 -DRT_AIS_REPLAY_TEST -fsanitize=undefined -fno-sanitize-recover=all ais_integrated_replay.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_integrated_replay
           python3 ais_integrated_regression.py /tmp/ais_integrated_replay
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums $(cat production-defines.txt) -DRT_AIS_REPLAY_TEST -fsanitize=undefined -fno-sanitize-recover=all ais_integrated_replay.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/ais_integrated_mono
+          python3 ais_integrated_regression.py /tmp/ais_integrated_mono
+          host_cc -std=c11 -O2 -Wall -Wextra -Werror -fshort-enums $(cat production-defines.txt) -fsanitize=undefined -fno-sanitize-recover=all mono_optimization_test.c tmr_ais_live.c ais_dma_stream.c ais_payload_stream.c ais_preamble_block.c time_sync.c ais_smart.c ais_mlse.c ais_mlse_packet.c ais_preamble.c ais_scheduler.c ais_decode.c ais_model.c navigation.c -lm -o /tmp/mono_optimization_test
+          /tmp/mono_optimization_test
           for f in ais_mlse ais_mlse_packet ais_preamble; do
             arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -std=c2x -O3 -fshort-enums -ffunction-sections -fdata-sections -fstack-usage -Wall -Wextra -Werror -c "$f.c" -o "/tmp/$f.o"
           done
