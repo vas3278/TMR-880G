@@ -31,24 +31,36 @@ typedef struct {uint64_t total;uint32_t count,max;} RtRxSwitchStats;
 typedef struct {
  uint32_t last[3],since,until,finish,explored[2],started,voice_visit_us,ready_us;
  uint32_t warm_us,restore_us; /* learned planning envelopes, not delays */
+#ifndef RT_AIS_MONO
  RtRxSwitchStats switch_stats[RT_RX_SW_COUNT];
+#endif
  uint32_t grants,deadline_misses,preemptions,max_age_us,scan_new_grants,chase_grants;
  uint32_t pred_ok,pred_empty,pred_abort,soft_grants,cool_decisions;
  /* Completed inter-visit gaps: rolling 55–60 s; reset on mode/VRS change. */
  uint32_t stat_at,stat_sum_ms[RT_RX_STATS_BINS],stat_max_ms[RT_RX_STATS_BINS];
  uint16_t stat_count[RT_RX_STATS_BINS];
  /* Coverage of local recurring 60-second timer cells, independent of AIS phase. */
- uint64_t scan_total_ms,scan_grid_raw,scan_grid_error_scaled;
+ uint64_t scan_total_ms;
+#ifndef RT_AIS_MONO
+ uint64_t scan_grid_raw,scan_grid_error_scaled;
  int32_t scan_grid_phase3,scan_grid_ppm;
  uint16_t scan_grid_unc,scan_bias;
  bool scan_grid_valid;
+#endif
  uint32_t scan_at_ms,scan_clock_ms,scan_epoch,scan_last_ms,scan_max_ms,scan_rounds;
  uint32_t scan_clock_error_us; /* current time-service envelope; independent of coverage */
- uint16_t scan_count[RT_RX_STATS_BINS],scan_slots[2];
- uint8_t scan_map[2][RT_RX_SCAN_BYTES],scan_seen,stat_index;
- /* Independent historical zone timestamps, low A/high B. Current
-    nibble derives directly from corrected monotonic microseconds. */
- uint8_t scan_age[RT_RX_ZONES_PER_MIN],age_run[2]; /* low A, high B */
+ #ifndef RT_AIS_MONO
+ uint16_t scan_count[RT_RX_STATS_BINS];
+#endif
+ uint16_t scan_slots[2];
+#ifdef RT_AIS_MONO
+ uint8_t scan_map[1][RT_RX_SCAN_BYTES];
+ uint8_t scan_age[(RT_RX_ZONES_PER_MIN+1u)/2u]; /* two local zones per byte */
+#else
+ uint8_t scan_map[2][RT_RX_SCAN_BYTES];
+ uint8_t scan_age[RT_RX_ZONES_PER_MIN]; /* low A, high B */
+#endif
+ uint8_t scan_seen,stat_index,age_run[2];
  uint64_t age_next[2];
  uint8_t age_tick;bool age_valid;
  bool scan_active,scan_qualified;
@@ -65,7 +77,11 @@ static inline bool rt_rx_unified_stats(const RtRxUnified*r,uint32_t*avg,uint32_t
  *avg=(uint32_t)((sum+count/2u)/count);return true;
 }
 static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg,uint32_t*max){
+#ifdef RT_AIS_MONO
+ uint32_t count=r->scan_rounds;
+#else
  uint32_t count=0;for(unsigned i=0;i<RT_RX_STATS_BINS;i++)count+=r->scan_count[i];
+#endif
  *avg=r->scan_rounds?(uint32_t)((r->scan_total_ms+r->scan_rounds/2u)/r->scan_rounds):0;
  *max=r->scan_max_ms;return count;
 }
@@ -73,16 +89,46 @@ static inline uint32_t rt_rx_unified_scan_stats(const RtRxUnified*r,uint32_t*avg
 /* Local slot is in [0,2249]; absolute time remains 64 bit. */
 static inline unsigned rt_rx_scan_local(uint64_t slot){return (unsigned)(slot%RT_RX_SCAN_SLOTS);}
 static inline unsigned rt_rx_scan_next(unsigned slot){return slot+1u==RT_RX_SCAN_SLOTS?0u:slot+1u;}
+static inline unsigned rt_rx_scan_bank(unsigned channel){
+#ifdef RT_AIS_MONO
+ (void)channel;return 0;
+#else
+ return channel;
+#endif
+}
+static inline unsigned rt_rx_scan_selected(const RtRxUnified*r){return r&&r->scan_band==2u?1u:0u;}
 static inline bool rt_rx_scan_known_local(const RtRxUnified*r,unsigned channel,unsigned slot){
+#ifdef RT_AIS_MONO
+ unsigned k=slot;
+#else
  unsigned k=(slot+r->scan_bias)%RT_RX_SCAN_SLOTS;
- return channel<2&&(r->scan_map[channel][k>>3]&(1u<<(k&7u)))!=0;
+#endif
+ #ifdef RT_AIS_MONO
+ if(channel!=rt_rx_scan_selected(r))return false;
+#endif
+ return channel<2&&(r->scan_map[rt_rx_scan_bank(channel)][k>>3]&(1u<<(k&7u)))!=0;
 }
 static inline bool rt_rx_scan_known(const RtRxUnified*r,unsigned channel,uint64_t slot){
  return rt_rx_scan_known_local(r,channel,rt_rx_scan_local(slot));
 }
+static inline void rt_rx_zone_stamp(RtRxUnified*r,unsigned channel,unsigned zone,unsigned stamp){
+#ifdef RT_AIS_MONO
+ if(channel!=rt_rx_scan_selected(r))return;
+ unsigned index=zone>>1,shift=4u*(zone&1u);
+#else
+ unsigned index=zone,shift=4u*channel;
+#endif
+ r->scan_age[index]=(uint8_t)((r->scan_age[index]&~(15u<<shift))|((stamp&15u)<<shift));
+}
 static inline unsigned rt_rx_zone_age_local(const RtRxUnified*r,unsigned channel,unsigned slot){
  if(!r||!r->age_valid||channel>1u)return 0;
- unsigned stamp=(r->scan_age[slot/RT_RX_ZONE_SLOTS]>>(4u*channel))&15u;
+ unsigned zone=slot/RT_RX_ZONE_SLOTS;
+#ifdef RT_AIS_MONO
+ if(channel!=rt_rx_scan_selected(r))return 8u;
+ unsigned stamp=(r->scan_age[zone>>1]>>(4u*(zone&1u)))&15u;
+#else
+ unsigned stamp=(r->scan_age[zone]>>(4u*channel))&15u;
+#endif
  return (r->age_tick-stamp)&15u;
 }
 static inline unsigned rt_rx_zone_age(const RtRxUnified*r,unsigned channel,uint64_t slot){
@@ -106,7 +152,13 @@ static inline unsigned rt_rx_zone_rank(const RtRxUnified*r,unsigned channel,uint
  unsigned local=rt_rx_scan_local(slot);
  return rt_rx_zone_rank_local(r,channel,local,rt_rx_zone_age_local(r,channel,local));
 }
-static inline unsigned rt_rx_scan_bands(const RtRxUnified*r){return r&&r->scan_band?r->scan_band:3u;}
+static inline unsigned rt_rx_scan_bands(const RtRxUnified*r){
+#ifdef RT_AIS_MONO
+ return 1u<<rt_rx_scan_selected(r);
+#else
+ return r&&r->scan_band?r->scan_band:3u;
+#endif
+}
 static inline unsigned rt_rx_scan_permille(const RtRxUnified*r,unsigned channel){
  if(channel<2)return 1000u*(unsigned)r->scan_slots[channel]/RT_RX_SCAN_SLOTS;
  unsigned bands=rt_rx_scan_bands(r),n=0,v=0;
@@ -153,8 +205,10 @@ void rt_rx_unified_visit(RtRxUnified*,uint32_t);
 void rt_rx_unified_scan_phase(RtRxUnified*,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified);
 /* Preserve proven coverage across a new phase epoch only when a bounded
  * old/new grid correspondence can be established. */
+#ifndef RT_AIS_MONO
 void rt_rx_unified_scan_grid(RtRxUnified*,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified,
  uint64_t raw,int32_t phase3,int32_t ppm,uint16_t uncertainty,uint32_t error);
+#endif
 /* Timer cells have the nominal AIS slot duration but no AIS phase origin. */
 static inline uint64_t rt_rx_clock_slot(uint64_t mono,uint32_t*elapsed){
  uint64_t cell=mono/RT_RX_ZONE_US;uint32_t t=(uint32_t)(mono%RT_RX_ZONE_US)*3u;
@@ -163,7 +217,11 @@ static inline uint64_t rt_rx_clock_slot(uint64_t mono,uint32_t*elapsed){
 }
 void rt_rx_unified_scan_clock(RtRxUnified*,uint32_t now,uint64_t mono,uint32_t error_us);
 static inline uint32_t rt_rx_scan_error_us(const RtRxUnified*r){
+#ifdef RT_AIS_MONO
+ return r?r->scan_clock_error_us:0u;
+#else
  return r?(r->scan_grid_valid?(uint32_t)((r->scan_grid_error_scaled+999999u)/1000000u):r->scan_clock_error_us):0u;
+#endif
 }
 static inline uint32_t rt_rx_scan_padding(const RtRxUnified*r){
  uint32_t e=rt_rx_scan_error_us(r);return e>RT_RX_SCAN_PAD_CAP_US?RT_RX_SCAN_PAD_CAP_US:e;

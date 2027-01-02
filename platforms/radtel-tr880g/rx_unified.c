@@ -3,13 +3,20 @@
 static void inc(uint32_t *p){if(*p!=UINT32_MAX)++*p;}
 static bool reached(uint32_t now,uint32_t t){return (int32_t)(now-t)>=0;}
 static void stats_clear_bins(RtRxUnified*r){
+#ifndef RT_AIS_MONO
  memset(r->scan_count,0,sizeof r->scan_count);
+#else
+ (void)r;
+#endif
 }
 static void scan_clear(RtRxUnified*r){
- memset(r->scan_map,0,sizeof r->scan_map);r->scan_slots[0]=r->scan_slots[1]=0;r->scan_seen=0;r->scan_bias=0;r->scan_grid_valid=false;r->scan_grid_error_scaled=0;
+ memset(r->scan_map,0,sizeof r->scan_map);r->scan_slots[0]=r->scan_slots[1]=0;r->scan_seen=0;
+#ifndef RT_AIS_MONO
+ r->scan_bias=0;r->scan_grid_valid=false;r->scan_grid_error_scaled=0;
+#endif
 }
 static void stats_reset(RtRxUnified*r,uint32_t now){
- stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=r->scan_grid_valid=false;
+ stats_clear_bins(r);scan_clear(r);r->scan_active=r->scan_qualified=false;
  r->scan_total_ms=r->scan_last_ms=r->scan_max_ms=r->scan_rounds=0;r->scan_clock_error_us=0;
  r->age_run[0]=r->age_run[1]=0;
  memset(r->stat_sum_ms,0,sizeof r->stat_sum_ms);
@@ -31,7 +38,9 @@ static void stats_roll(RtRxUnified*r,uint32_t now){
  while(steps--){
   unsigned i=(r->stat_index+1u)%RT_RX_STATS_BINS;r->stat_index=(uint8_t)i;
   r->stat_sum_ms[i]=r->stat_max_ms[i]=r->stat_count[i]=0;
+#ifndef RT_AIS_MONO
   r->scan_count[i]=0;
+#endif
  }
  r->stat_at=at;
 }
@@ -50,7 +59,9 @@ static void scan_complete(RtRxUnified*r,uint32_t now){
  stats_roll(r,now);uint32_t ms=r->scan_clock_ms-r->scan_at_ms;
  r->scan_last_ms=ms;if(ms>r->scan_max_ms)r->scan_max_ms=ms;
  if(r->scan_rounds!=UINT32_MAX){r->scan_total_ms+=ms;++r->scan_rounds;}
+#ifndef RT_AIS_MONO
  if(r->scan_count[r->stat_index]!=UINT16_MAX)++r->scan_count[r->stat_index];
+#endif
  scan_clear(r);r->scan_at_ms=r->scan_clock_ms;
 }
 void rt_rx_unified_scan_phase(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t epoch,bool qualified){
@@ -62,6 +73,7 @@ void rt_rx_unified_scan_phase(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t ep
  if(qualified&&!r->scan_active){r->scan_epoch=epoch;r->scan_active=true;r->scan_at_ms=ms;}
  scan_complete(r,now);
 }
+#ifndef RT_AIS_MONO
 static unsigned wrap_scan(int64_t n){
  int64_t k=n%RT_RX_SCAN_SLOTS;return (unsigned)(k<0?k+RT_RX_SCAN_SLOTS:k);
 }
@@ -82,16 +94,17 @@ static bool scan_remap(RtRxUnified*r,int32_t phase3,uint32_t error){
  uint8_t tmp[RT_RX_SCAN_BYTES];unsigned offsets[5],n=(unsigned)(hi-lo+1);
  for(unsigned j=0;j<n;j++)offsets[j]=wrap_scan((int64_t)r->scan_bias-lo-j);
  for(unsigned q=0;q<2;q++){
+  if(!(rt_rx_scan_bands(r)&(1u<<q)))continue;
   memset(tmp,0,sizeof tmp);unsigned count=0;
   for(unsigned k=0;k<RT_RX_SCAN_SLOTS;k++){
    bool known=true;
    for(unsigned j=0;j<n;j++){
     unsigned old=k+offsets[j];if(old>=RT_RX_SCAN_SLOTS)old-=RT_RX_SCAN_SLOTS;
-    if(!(r->scan_map[q][old>>3]&(1u<<(old&7u)))){known=false;break;}
+    if(!(r->scan_map[rt_rx_scan_bank(q)][old>>3]&(1u<<(old&7u)))){known=false;break;}
    }
    if(known){tmp[k>>3]|=(uint8_t)(1u<<(k&7u));count++;}
   }
-  memcpy(r->scan_map[q],tmp,sizeof tmp);r->scan_slots[q]=(uint16_t)count;
+  memcpy(r->scan_map[rt_rx_scan_bank(q)],tmp,sizeof tmp);r->scan_slots[q]=(uint16_t)count;
  }
  r->scan_bias=0;return true;
 }
@@ -124,6 +137,7 @@ void rt_rx_unified_scan_grid(RtRxUnified*r,uint32_t now,uint32_t ms,uint32_t epo
   r->scan_grid_unc=uncertainty;r->scan_grid_error_scaled=(uint64_t)error*1000000u;
  }
 }
+#endif
 void rt_rx_unified_scan_clock(RtRxUnified*r,uint32_t now,uint64_t mono,uint32_t error_us){
  /* Permanent local grid: only the time service estimates clock error.
     Neither a reference update nor completion of a round changes that
@@ -140,7 +154,10 @@ void rt_rx_unified_scan_clock(RtRxUnified*r,uint32_t now,uint64_t mono,uint32_t 
 }
 void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64_t first,unsigned count){
  if(channel>1||!(rt_rx_scan_bands(r)&(1u<<channel))||!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive))return;
- unsigned slot=((unsigned)(first%RT_RX_SCAN_SLOTS)+r->scan_bias)%RT_RX_SCAN_SLOTS;
+ unsigned slot=rt_rx_scan_local(first);
+#ifndef RT_AIS_MONO
+ slot=(slot+r->scan_bias)%RT_RX_SCAN_SLOTS;
+#endif
  /* Bound work even on invalid input; continuous AIS may span many slots. */
  if(count>RT_RX_SCAN_SLOTS)count=RT_RX_SCAN_SLOTS;
  unsigned before=r->scan_slots[channel];
@@ -149,7 +166,11 @@ void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64
     Carry a partial zone only across adjacent absolute cells (mode 2
     reports incrementally). Repeating the same modulo slot next minute
     cannot complete that partial proof. */
- if(r->age_valid&&r->scan_epoch==0&&!r->scan_bias&&!r->scan_grid_valid&&count){
+ if(r->age_valid&&r->scan_epoch==0&&count
+#ifndef RT_AIS_MONO
+    &&!r->scan_bias&&!r->scan_grid_valid
+#endif
+ ){
   unsigned run=r->age_next[channel]==first?r->age_run[channel]:0u;
   unsigned phase=(unsigned)(first%RT_RX_ZONE_SLOTS);
   unsigned z=(unsigned)((first/RT_RX_ZONE_SLOTS)%RT_RX_ZONES_PER_MIN);
@@ -157,8 +178,7 @@ void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64
    if(!phase)run=1u;else if(run==phase)++run;else run=0;
    if(++phase==RT_RX_ZONE_SLOTS){
     if(run==RT_RX_ZONE_SLOTS){
-     unsigned shift=4u*channel;
-     r->scan_age[z]=(uint8_t)((r->scan_age[z]&~(15u<<shift))|((unsigned)r->age_tick<<shift));
+     rt_rx_zone_stamp(r,channel,z,r->age_tick);
     }
     phase=run=0;if(++z==RT_RX_ZONES_PER_MIN)z=0;
    }
@@ -166,7 +186,7 @@ void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64
   r->age_run[channel]=(uint8_t)run;r->age_next[channel]=first+count;
  }
  for(unsigned i=0;i<count;i++){
-  uint8_t b=(uint8_t)(1u<<(slot&7u));uint8_t*cell=&r->scan_map[channel][slot>>3];
+  uint8_t b=(uint8_t)(1u<<(slot&7u));uint8_t*cell=&r->scan_map[rt_rx_scan_bank(channel)][slot>>3];
   if(!(*cell&b)){*cell|=b;++r->scan_slots[channel];}
   if(++slot==RT_RX_SCAN_SLOTS)slot=0;
  }
@@ -232,9 +252,11 @@ static uint32_t learn(uint32_t old,uint32_t elapsed){
 }
 void rt_rx_unified_switch_sample(RtRxUnified*r,RtRxSwitchPath path,uint32_t us){
  if((unsigned)path>=RT_RX_SW_COUNT||!us)return;
+#ifndef RT_AIS_MONO
  RtRxSwitchStats*s=&r->switch_stats[path];
  if(s->count!=UINT32_MAX){s->total+=us;++s->count;}
  if(us>s->max)s->max=us;
+#endif
  if(path==RT_RX_SW_WARM)r->warm_us=learn(r->warm_us,us);
  if(path==RT_RX_SW_AIS_BACK)r->restore_us=learn(r->restore_us,us);
 }

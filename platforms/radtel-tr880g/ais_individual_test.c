@@ -67,7 +67,7 @@ static __attribute__((unused)) void directed_test(void){
  unsigned current=(unsigned)rt_ais_smart_slot(&a.smart,ts.mono,NULL);
  r.mode=RT_RX_MODE_SHARED;r.scan_active=r.scan_qualified=true;r.scan_epoch=ts.epoch;
  memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=2250;r.scan_slots[1]=2248;
- for(unsigned i=3;i<=4;i++){unsigned k=(current+i)%2250u;r.scan_map[1][k>>3]&=(uint8_t)~(1u<<(k&7u));}
+ for(unsigned i=3;i<=4;i++){unsigned k=(current+i)%2250u;r.scan_map[rt_rx_scan_bank(1)][k>>3]&=(uint8_t)~(1u<<(k&7u));}
  RtAisLease lease;
  assert(rt_ais_smart_lease_coverage(&a,60000,60000000,170000,14000,25000,RT_RX_RESTORE_US,0,0,&r,&lease));
  assert(lease.channel==1&&lease.continuous&&lease.slot<=current+3u&&lease.normal_us<=lease.hard_us);
@@ -739,6 +739,9 @@ static void single_band_test(void){
   rt_rx_unified_scan_slots(&r,us+65000000u,q,0,RT_RX_SCAN_SLOTS);
   assert(!r.scan_slots[q]&&!r.scan_rounds);
   rt_rx_unified_scan_slots(&r,us+65000000u,q^1u,0,2100u);
+  assert(rt_rx_scan_known(&r,q^1u,0)&&!rt_rx_scan_known(&r,q,0));
+  rt_rx_zone_stamp(&r,q^1u,0,r.age_tick);rt_rx_zone_stamp(&r,q^1u,1,(r.age_tick+8u)&15u);
+  assert(rt_rx_zone_age(&r,q^1u,0)==0&&rt_rx_zone_age(&r,q^1u,3)==8);
   r.scan_clock_ms=r.scan_at_ms+60000u;
   assert(rt_rx_scan_chasing(&r)&&rt_rx_scan_permille(&r,2u)==933u);
  }

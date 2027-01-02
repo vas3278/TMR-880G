@@ -165,8 +165,13 @@ int main(int argc,char **argv){
  a.store.records[47].fix.lon_e7=310000000;page(&u,0,false);
  assert(a.range.effective>=8);snapshot(dir,"plot-auto-outside");
  a.store.records[47].fix.lon_e7=300470000;
+#ifdef RT_AIS_MONO
+ a.settings.rx_mode=TR_AIS_RX_SMART;a.smart.active=false;page(&u,0,false);assert(model_has(1," A")&&!model_has(1,"SM"));
+ a.settings.rx_mode=TR_AIS_RX_B;a.smart.active=true;page(&u,0,false);assert(model_has(1," B")&&!model_has(1,"SM"));snapshot(dir,"plot-fixed-b");a.smart.active=false;
+#else
  a.settings.rx_mode=TR_AIS_RX_SMART;a.smart.active=false;page(&u,0,false);assert(model_has(1,"SM?"));snapshot(dir,"plot-smart-acquire");
  a.smart.active=true;page(&u,0,false);assert(model_has(1," SM")&&!model_has(1,"SM?"));snapshot(dir,"plot-smart");a.smart.active=false;
+#endif
  a.settings.rx_mode=TR_AIS_RX_A;
  page(&u,1,false);check_palette();assert(P(33,0)==0x07ffu&&P(34,2)==0x2b3au&&P(74,0)==0x8c95u);check_exit(292,114);snapshot(dir,"list");
  v.language=0;page(&u,1,false);check_exit(292,114);snapshot(dir,"list-ru");v.language=1;

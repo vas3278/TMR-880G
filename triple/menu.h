@@ -25,8 +25,13 @@ TR_MENU_AIS,
 #endif
 #endif
 };
+#ifdef RT_AIS_MONO
+#define TR_STATUS_PAGES 7u
+enum { TR_STATUS_DISPATCH=1, TR_STATUS_SCAN, TR_STATUS_AIS, TR_STATUS_GPS, TR_STATUS_TIME, TR_STATUS_SYSTEM, TR_STATUS_HEAT_A };
+#else
 #define TR_STATUS_PAGES 9u
 enum { TR_STATUS_DISPATCH=1, TR_STATUS_SCAN, TR_STATUS_AIS, TR_STATUS_GPS, TR_STATUS_TIME, TR_STATUS_RF, TR_STATUS_SYSTEM, TR_STATUS_HEAT_A, TR_STATUS_HEAT_B };
+#endif
 #define TR_MENU_ROOT_COUNT (sizeof tr_menu_root/sizeof tr_menu_root[0])
 static const uint8_t tr_menu_engineering[]={
 #ifdef RT_AIS_UNIFIED
@@ -120,5 +125,6 @@ static inline unsigned tr_menu_setting_id(unsigned m,unsigned sub,unsigned level
  return sub;
 }
 #endif
+
 
 

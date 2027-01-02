@@ -535,7 +535,11 @@ int main(int argc,char **argv){
  v.channel_list=v.channel_delete=false;v.menu=v.submenu=0;transition(&u,&v);
  v.diagnostic=false;transition(&u,&v);
 #ifdef RT_AIS_UNIFIED
- static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.stat_sum_ms={300},.stat_max_ms={184},.stat_count={2},.deadline_misses=2,.scan_total_ms=900000,.scan_max_ms=600000,.scan_rounds=2,.scan_last_ms=600000,.scan_count={2},.scan_slots={1000,2000},.scan_qualified=true,.scan_active=true,.scan_at_ms=2000,.scan_clock_ms=125000,.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
+ static RtTmrAis ais_sample;RtStatus info={0};RtRxUnified rs={.mode=1,.enabled=7,.max_age_us=184000,.stat_sum_ms={300},.stat_max_ms={184},.stat_count={2},.deadline_misses=2,.scan_total_ms=900000,.scan_max_ms=600000,.scan_rounds=2,.scan_last_ms=600000,
+#ifndef RT_AIS_MONO
+ .scan_count={2},
+#endif
+.scan_slots={1000,2000},.scan_qualified=true,.scan_active=true,.scan_at_ms=2000,.scan_clock_ms=125000,.pred_ok=3,.pred_empty=1,.pred_abort=2,.soft_grants=4,.cool_decisions=5,.grants=10};
  rt_status_mark(&info,0,RT_STATUS_RX);rt_status_mark(&info,420000,RT_STATUS_TX);
  rt_status_mark(&info,450000,RT_STATUS_A);rt_status_mark(&info,700000,RT_STATUS_B);
  rt_status_mark(&info,940000,RT_STATUS_SWITCH);rt_status_mark(&info,1000000,RT_STATUS_IDLE);
@@ -549,15 +553,18 @@ int main(int argc,char **argv){
  ais_sample.store.own=(RtFix){.valid=true,.motion_valid=true,.lat_e7=599000000,.lon_e7=302000000,.ms=1000,.sog_ckn=620,.cog_cdeg=27400};
  ais_sample.store.records[0]=(RtAisRecord){.mmsi=123456789,.last_rx_ms=1000,.fix=ais_sample.store.own,.name="TEST"};
  ais_sample.store.records[0].fix.lat_e7+=1000000;
+#ifndef RT_AIS_MONO
  rs.switch_stats[RT_RX_SW_WARM]=(RtRxSwitchStats){8000,2,5000};
  rs.switch_stats[RT_RX_SW_COLD]=(RtRxSwitchStats){18000,1,18000};
  rs.switch_stats[RT_RX_SW_AIS_READY]=(RtRxSwitchStats){21000,1,21000};
  rs.switch_stats[RT_RX_SW_AIS_BACK]=(RtRxSwitchStats){6000,1,6000};
+#endif
  rs.grants=123;rs.scan_new_grants=87;
  rs.voice_visit_us=23000;rs.ready_us=21000;
  /* Distinct age/coverage samples across both bands and at the final
     cell of the grid. They are actual packed nibbles, not a mock palette. */
  rs.scan_clock_error_us=9000u;rs.age_valid=true;rs.age_tick=10;memset(rs.scan_age,0x22,sizeof rs.scan_age);
+#ifndef RT_AIS_MONO
  rs.scan_age[0]=0x4a; /* A age 0 / B age 6 */
  rs.scan_age[1]=0xa6; /* A age 4 / B age 0 */
  /* Illustrative advancing rounds: different ages on both bands. */
@@ -571,6 +578,7 @@ int main(int argc,char **argv){
  }
  rs.scan_map[0][0]=7u; /* first zone complete A */
  rs.scan_map[1][0]=0x38u; /* second zone complete B */
+#endif
  u.status=&info;u.rx_shared=&rs;u.ais_store=&ais_sample;u.now=1000;u.battery_valid=true;u.battery_dv=76;u.time_qualified=true;
  v.menu=TR_MENU_STATUS;v.menu_edit=false;v.engineering=0;v.menu_value=0;
  u.settle_free[0]=(RtSettleFree){.total=14000u,.min=5000u,.count=2u};
@@ -578,6 +586,20 @@ int main(int argc,char **argv){
  u.timing_valid=true;u.stack_guard_ok=true;u.gps_cap_max_us=35;u.gps_parse_max_us=210;u.gps_fifo_peak=15;u.gps_uart_errors=17;u.gps_stage_overruns=3;u.settle_max_us=10250;u.switch_max_us=5000;
  for(unsigned l=0;l<2;l++)for(unsigned pg=1;pg<=TR_STATUS_PAGES;pg++){
   rs.mode=l&&pg==TR_STATUS_SCAN?RT_RX_MODE_AIS:RT_RX_MODE_SHARED;
+#ifdef RT_AIS_MONO
+  rs.scan_band=(uint8_t)(1u<<l);
+  if(pg==1){
+   memset(rs.scan_map,0,sizeof rs.scan_map);memset(rs.scan_age,0x22,sizeof rs.scan_age);
+   rt_rx_zone_stamp(&rs,l,0,l?4u:10u);rt_rx_zone_stamp(&rs,l,1,l?10u:6u);
+   for(unsigned z=2;z<RT_RX_ZONES_PER_MIN-1u;z++){
+    unsigned age=l?(z/50u+z/13u+2u)%9u:(z/25u+z/7u)%10u;
+    rt_rx_zone_stamp(&rs,l,z,10u-age);
+    unsigned n=l?(z%11u?3u:z%4u):(z/25u<12u?3u:z%4u);
+    for(unsigned k=0;k<n;k++){unsigned slot=z*3u+k;if(slot>=8u)rs.scan_map[0][slot>>3]|=1u<<(slot&7u);}
+   }
+   rs.scan_map[0][0]=l?0x38u:7u;
+  }
+#endif
   if(pg==1&&l){v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;}
   if(pg>=TR_STATUS_HEAT_A){
    ais_sample.store.records[0].last_zone=3u;
@@ -587,7 +609,12 @@ int main(int argc,char **argv){
   v.language=l;v.submenu=pg;transition(&u,&v);
   if(pg>=TR_STATUS_HEAT_A){
    assert(u.scene==17);
+#ifdef RT_AIS_MONO
+   assert(occurrences(l?"AIS B MAP":"КАРТА A")==1);
+   if(!l){
+#else
    if(pg==TR_STATUS_HEAT_A){
+#endif
     assert(P(64,12)==0x07e0&&P(65,18)==0x07e0&&P(64,20)==0x07ff&&P(65,20)==0x07ff);
     assert(P(64,28)==0xf800&&P(68,34)==0xf800);
    }else{
@@ -600,7 +627,11 @@ int main(int argc,char **argv){
    /* Half a 33.55 s tick: an intermediate RGB565 color, while
       confirmed live signals and expired zones remain invariant. */
    phase.mono=UINT64_C(1)<<(RT_RX_AGE_SHIFT-1u);transition(&u,&v);
+#ifdef RT_AIS_MONO
+   if(!l)assert(P(64,12)==0x47e0&&P(64,28)==0xf800);
+#else
    if(pg==TR_STATUS_HEAT_A)assert(P(64,12)==0x47e0&&P(64,28)==0xf800);
+#endif
    else assert(P(64,20)==0x47e0&&P(64,36)==0xf800);
    assert(P(238,204)==0x0000&&P(239,204)==0x0000);
    phase.mono=0;
@@ -617,23 +648,43 @@ int main(int argc,char **argv){
   }
   if(pg==TR_STATUS_DISPATCH)assert(seen(0,36,l?"DISP 1s":"ДИСП 1с")&&seen(0,260,l?"PERIOD":"ПЕРИОД"));
   else if(pg==TR_STATUS_SCAN)assert(seen(0,260,"UP/DN"));
+#ifdef RT_AIS_MONO
+  if(pg==TR_STATUS_DISPATCH)assert(occurrences("42/3")==1&&occurrences("49/6")==1&&occurrences("150/184")==1&&occurrences("GRANT/NEW")==1&&occurrences("123/87")==1);
+  if(pg==TR_STATUS_SCAN)assert(occurrences(l?"88.8%":"44.4%")==1&&occurrences(l?"44.4%":"88.8%")==0&&occurrences("123/600")==1&&occurrences("9.0")==1&&occurrences("450/600")==1&&occurrences("PAD MS")==1&&occurrences("NOW/LST S")==1);
+  if(pg==TR_STATUS_AIS)assert(occurrences("94/6")==1&&occurrences("100")==1&&occurrences("NAMED/IMP")==1);
+#else
   if(pg==TR_STATUS_DISPATCH)assert(occurrences("42/3")==1&&occurrences("25/24")==1&&occurrences("6/0")==1&&occurrences("150/184")==1&&occurrences("GRANT/NEW")==1&&occurrences("123/87")==1);
   if(pg==TR_STATUS_SCAN)assert(occurrences("44.4%")==1&&occurrences("88.8%")==1&&occurrences("66.6%")==1&&occurrences("123/600")==1&&occurrences("9.0")==1&&occurrences("450/600")==1&&occurrences("PAD MS")==1&&occurrences("NOW/LST S")==1);
   if(pg==TR_STATUS_AIS)assert(occurrences("94/6")==1&&occurrences("59/41")==1&&occurrences("NAMED/IMP")==1);
+#endif
   if(pg==TR_STATUS_GPS)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1&&occurrences("15/24")==1&&occurrences("14/3")==1);
   if(pg==TR_STATUS_TIME)assert(occurrences("-125/250")==1&&occurrences("750/-35")==1&&occurrences("0/6")==1&&occurrences("-126/80")==1&&occurrences("LOCK")==1&&occurrences("35/210")==1);
+#ifdef RT_AIS_MONO
+  if(pg==TR_STATUS_SYSTEM)assert(occurrences("7.6 V")==1&&occurrences("5.0/10.3")==1&&occurrences("01:23:45")==1&&occurrences("STACK")==1&&occurrences("OK")>=1&&seen(0,204,"7.0/5.0")&&seen(0,232,"10.0/8.0"));
+#else
   if(pg==TR_STATUS_RF)assert(occurrences("4.0/5.0")==1&&occurrences("18.0/18.0")==1&&occurrences("21.0/21.0")==1&&occurrences("6.0/6.0")==1&&occurrences("10.3")==1);
   if(pg==TR_STATUS_SYSTEM)assert(occurrences("7.6 V")==2&&occurrences("01:23:45")==1&&occurrences("STACK")==1&&occurrences("OK")>=1&&seen(0,204,"7.0/5.0")&&seen(0,232,"10.0/8.0"));
+#endif
   char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
   cases++;
  }
  v.language=0;v.submenu=TR_STATUS_DISPATCH;v.menu_value=1;transition(&u,&v);
  assert(seen(0,36,"ДИСП ВСЕ")&&seen(0,260,"ПЕРИОД"));v.menu_value=0;
  v.language=0;v.submenu=TR_STATUS_SCAN;rs.scan_qualified=false;rs.mode=RT_RX_MODE_AIS;transition(&u,&v);
+#ifdef RT_AIS_MONO
+ assert(occurrences("AIS B")==1&&occurrences("88.8%")==1);
+ rs.scan_active=false;rs.scan_slots[0]=rs.scan_slots[1]=0;transition(&u,&v);assert(occurrences("AIS B")==1&&occurrences("0.0%")==0);
+#else
  assert(occurrences("TOTAL CLK")==1&&occurrences("66.6%")==1);
  rs.scan_active=false;rs.scan_slots[0]=rs.scan_slots[1]=0;transition(&u,&v);assert(occurrences("TOTAL --")==1);
+#endif
  v.menu=v.submenu=0;transition(&u,&v);v.menu=TR_MENU_STATUS;v.submenu=TR_STATUS_SCAN;
- rs.mode=RT_RX_MODE_TMR;transition(&u,&v);assert(occurrences("TOTAL")==1&&occurrences("--")==7);
+ rs.mode=RT_RX_MODE_TMR;transition(&u,&v);
+#ifdef RT_AIS_MONO
+ assert(seen(0,64,"AIS"));for(unsigned i=1;i<=5;i++)assert(seen(0,36+28*i,"--"));
+#else
+ assert(occurrences("TOTAL")==1&&occurrences("--")==7);
+#endif
  v.menu=v.submenu=0;transition(&u,&v);
 #endif
 #ifdef TMR_UI_VISUAL_TEST
