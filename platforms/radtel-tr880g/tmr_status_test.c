@@ -38,6 +38,28 @@ int main(void){
  uint64_t exact[RT_STATUS_N];assert(rt_status_times(&q,true,exact)==5000000u);
  assert(rt_status_times(&q,false,v)==5000000u);
  for(unsigned i=0;i<RT_STATUS_N;i++)assert(v[i]>exact[i]?v[i]-exact[i]<RT_STATUS_QUANTUM_US:exact[i]-v[i]<RT_STATUS_QUANTUM_US);
+#ifdef RT_AIS_MONO
+ RtAisRate rate={0};uint32_t tm=UINT32_MAX-2000u,total=0;
+ assert(rt_ais_rate_update(&rate,tm,total)==0u);
+ for(unsigned i=1;i<=100;i++){
+  if(i==2u)total++;
+  uint32_t v=rt_ais_rate_update(&rate,tm+i*1000u,total);
+  if(i==99u)assert(v==1u);
+  if(i==100u)assert(v==0u);
+ }
+ /* Stable 2 frames/s after startup, including first rollover and A/B sum. */
+ rt_ais_rate_reset(&rate);total=10;
+ assert(rt_ais_rate_update(&rate,0,total)==0u);
+ for(unsigned i=1;i<=200u;i++){
+  total+=2u;unsigned v=rt_ais_rate_update(&rate,i*1000u,total);
+  assert(v>=198u&&v<=203u);
+ }
+ assert(rt_ais_rate_update(&rate,201000u,0u)==0u); /* decoder counter restart */
+ assert(rt_ais_rate_update(&rate,302000u,5u)==0u); /* observation gap */
+ const struct{uint32_t n;const char*str;} fmt[]={{0,"0.00"},{1,"0.01"},{99,"0.99"},{123,"1.23"},{999,"9.99"},{1000,"10.0"},{1234,"12.3"},{9994,"99.9"},{9995,"100"},{99900,"999"},{99999,"999"}};
+ for(unsigned i=0;i<sizeof fmt/sizeof fmt[0];i++){char b[5];rt_ais_rate_format(b,fmt[i].n);assert(!strcmp(b,fmt[i].str));}
+ printf("PASS: AIS CRC-valid rate, timer wrap, window expiry, reset, adaptive precision; %zu bytes\n",sizeof(RtAisRate));
+#endif
  printf("Status state: %zu bytes\n",sizeof(RtStatus));
  puts("PASS: status RF occupancy, wrapping time, rolling buckets, exact percentages and GPS GGA/GST");
 }

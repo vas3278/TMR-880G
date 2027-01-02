@@ -70,6 +70,49 @@ static inline void rt_status_percent(const uint64_t t[RT_STATUS_N],uint64_t n,ui
   p[k]++;rem[k]=0;sum++;
  }
 }
+#ifdef RT_AIS_MONO
+/* Wall-clock CRC-valid reception rate. 19 complete 5s buckets plus the
+ * current one: 95..100s after warm-up. No decoder-path work or float math. */
+#define RT_AIS_RATE_BUCKET_MS 5000u
+#define RT_AIS_RATE_BUCKETS 20u
+typedef struct {
+ uint32_t last,at,display_at,sum,value;
+ uint16_t bin[RT_AIS_RATE_BUCKETS];
+ uint8_t head,filled;
+ bool started;
+} RtAisRate;
+_Static_assert(sizeof(RtAisRate)<=64u,"AIS rate SRAM budget");
+static inline void rt_ais_rate_reset(RtAisRate*s){memset(s,0,sizeof *s);}
+static inline uint32_t rt_ais_rate_update(RtAisRate*s,uint32_t now,uint32_t total){
+ if(!s->started||total<s->last||now-s->at>=RT_AIS_RATE_BUCKETS*RT_AIS_RATE_BUCKET_MS){
+  rt_ais_rate_reset(s);s->started=true;s->last=total;s->at=s->display_at=now;return 0;
+ }
+ while(now-s->at>=RT_AIS_RATE_BUCKET_MS){
+  s->at+=RT_AIS_RATE_BUCKET_MS;
+  if(++s->head==RT_AIS_RATE_BUCKETS)s->head=0;
+  s->sum-=s->bin[s->head];s->bin[s->head]=0;
+  if(s->filled<RT_AIS_RATE_BUCKETS-1u)s->filled++;
+ }
+ uint32_t delta=total-s->last;s->last=total;
+ unsigned room=UINT16_MAX-s->bin[s->head];if(delta>room)delta=room;
+ s->bin[s->head]+=(uint16_t)delta;s->sum+=delta;
+ if(now-s->display_at>=1000u){
+  unsigned seconds=(s->filled*RT_AIS_RATE_BUCKET_MS+now-s->at)/1000u;
+  if(!seconds)seconds=1u;
+  s->value=(s->sum*100u+seconds/2u)/seconds;
+  if(s->value>99900u)s->value=99900u;
+  s->display_at=now;
+ }
+ return s->value;
+}
+/* Three digits and at most one decimal point, including leading zero.
+ * The precision changes at 10 and 100; rounding cannot overrun the field. */
+static inline void rt_ais_rate_format(char b[5],uint32_t n){
+ if(n<1000u){b[0]='0'+n/100u;b[1]='.';b[2]='0'+n/10u%10u;b[3]='0'+n%10u;b[4]=0;}
+ else if(n<9995u){n=(n+5u)/10u;b[0]='0'+n/100u;b[1]='0'+n/10u%10u;b[2]='.';b[3]='0'+n%10u;b[4]=0;}
+ else{n=n>=99900u?999u:(n+50u)/100u;b[0]='0'+n/100u;b[1]='0'+n/10u%10u;b[2]='0'+n%10u;b[3]=0;}
+}
+#endif
 /* Decimal NMEA field, bounded, to hundredths; rejects empty/negative. */
 static inline bool rt_status_decimal(const char *p,size_t n,unsigned max,uint16_t *out){
  if(!n||p[0]<'0'||p[0]>'9')return false;

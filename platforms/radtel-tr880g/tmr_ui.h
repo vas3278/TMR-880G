@@ -16,6 +16,9 @@ static inline void rt_settle_free(RtSettleFree*s,uint32_t now,uint32_t until){
 #endif
 typedef struct {
 #ifdef RT_AIS_UNIFIED
+#ifdef RT_AIS_MONO
+ RtAisRate ais_rate;
+#endif
  const RtStatus *status;bool time_qualified,timing_valid,stack_guard_ok;uint8_t gps_fifo_peak;
  RtSettleFree settle_free[2]; /* VRS, AIS; average/minimum remaining us */
  uint32_t gps_cap_max_us,gps_parse_max_us,settle_max_us,switch_max_us;uint32_t gps_uart_errors,gps_stage_overruns; /* aggregate, software subset */void (*work_service)(void);

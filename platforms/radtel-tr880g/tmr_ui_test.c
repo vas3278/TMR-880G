@@ -360,12 +360,30 @@ int main(int argc,char **argv){
   shared.mode=mode;u.ais_rx_off=mode==3;
   case_name=mode==1?"NAV1":mode==2?"NAV2":"NAV3";transition(&u,&v);snapshot();case_name=0;
   assert(seen(0,16,mode==1?"1":mode==2?"2":"3")&&seen(0,16,"AIS"));
+#ifdef RT_AIS_MONO
+  for(unsigned y=16;y<32;y++)assert(P(y,36)==0x10c4&&P(y,37)==0x10c4&&P(y,48)==0x10c4&&P(y,49)==0x10c4);
+#else
   for(unsigned y=16;y<32;y++)for(unsigned dx=0;dx<7;dx++)
    assert(P(y,50+dx)==0x10c4&&P(y,67+dx)==0x10c4);
+#endif
  }
  u.gps_state=3;transition(&u,&v);assert(seen(0,16,"GPS")&&P(16,35)==0x07e0&&P(16,36)==0x10c4);
  u.gps_state=1;u.rx_shared=NULL;u.ais_rx_off=false;v.row[v.selected].received_type=1;
  transition(&u,&v);
+#ifdef RT_AIS_MONO
+ static RtTmrAis rate_ais;
+ u.ais_store=&rate_ais;u.now=1000u;v.row[v.selected].received_type=2;
+ transition(&u,&v);assert(seen(0,16,"0.00"));
+ for(unsigned i=1;i<=99u;i++){u.now=1000u+i*1000u;if(i==2u)rate_ais.frames[0]++;transition(&u,&v);check_spacing();}
+ case_name="AIS-RATE-001";snapshot();case_name=0;
+ assert(u.ais_rate.value==1u);
+ u.now+=1000u;rate_ais.frames[1]+=99900u;transition(&u,&v);check_spacing();
+ u.ais_rx_off=true;transition(&u,&v);assert(seen(0,16,"--"));check_spacing();
+ u.ais_rx_off=false;u.now+=1000u;transition(&u,&v);
+ rate_ais.frames[1]+=999u;u.now+=1000u;transition(&u,&v);assert(seen(0,16,"999"));check_spacing();
+ case_name="AIS-RATE-999";snapshot();case_name=0;
+ u.ais_store=NULL;v.row[v.selected].received_type=1;transition(&u,&v);
+#endif
 #endif
  /* Every battery level, plus an explicitly unknown state. The icon is always
     present; changing it only invalidates its own 36x16 pixel rectangle. */

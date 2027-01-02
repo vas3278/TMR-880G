@@ -387,6 +387,18 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
      Reserve the last 54 pixels for a full five-character CTCSS/DCS. */
   for(unsigned i=0;i<36u;i++)pixel(out,i,m.fg);
   text(out,r,y,1u,top+2u,2,2,m.line1,(m.fg==TX_RED||!m.fg)?WHITE:BG);
+#ifdef RT_AIS_MONO
+  /* All fields retain 10x14 glyphs, with 1px intra-letter spacing.
+     GPS 0..35, mode 38..47, AIS 50..81, rate 84..126,
+     receiver state 129..132, full CSS 134..187. */
+  if(m.cursor>=1u&&m.cursor<=3u){char mode[2]={(char)('0'+m.cursor),0};menu_label(out,r,y,38u,top+2u,mode,WHITE);}
+  menu_label(out,r,y,50u,top+2u,"AIS",WHITE);
+  menu_label(out,r,y,84u,top+2u,m.line1+4,WHITE);
+  if(m.strength){
+   if(dy>=5u&&dy<11u)for(unsigned i=129u;i<133u;i++)pixel(out,i,m.strength==2u?TX_RED:m.strength==3u?EDIT_EDGE:SELECT_EDGE);
+  }else if(dy>=2u&&dy<14u)for(unsigned i=129u;i<133u;i++)if(i<130u||i>=132u)pixel(out,i,EDIT_EDGE);
+  menu_label(out,r,y,134u,top+2u,m.line2,WHITE);
+#else
 #ifdef RT_AIS_UNIFIED
   if(m.cursor>=1u&&m.cursor<=3u){
    char mode[2]={(char)('0'+m.cursor),0};
@@ -403,6 +415,7 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
   if(dy>=2u&&dy<14u)for(unsigned i=114u;i<120u;i++)
    if(i<116u||i>=118u)pixel(out,i,EDIT_EDGE);
   text(out,r,y,126u,top+2u,2,2,m.line2,WHITE);
+#endif
  }else if(m.kind==UI_BATTERY){
   /* Always display a recognizable battery outline. Unknown != empty. */
   uint16_t edge=m.strength==255u?EDIT_EDGE:m.strength==0u?TX_RED:WHITE;
@@ -1072,6 +1085,13 @@ static int status_rows(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_availa
  #ifdef RT_AIS_UNIFIED
  m.cursor=u->rx_shared?u->rx_shared->mode:ais_only?2u:u->ais_rx_off?3u:1u;
  m.strength=u->ais_rx_off?0u:(u->ais_fault||(u->ais_store&&u->ais_store->fault)?2u:u->ais_paused||u->ais_diag?3u:1u);
+ #ifdef RT_AIS_MONO
+ if(u->ais_rx_off||!u->ais_store){rt_ais_rate_reset(&u->ais_rate);memcpy(m.line1+4,"--",3);}
+ else {
+  const RtTmrAis*a=u->ais_store;
+  rt_ais_rate_format(m.line1+4,rt_ais_rate_update(&u->ais_rate,u->now,a->frames[0]+a->frames[1]));
+ }
+ #endif
  #endif
  if(submit(30,(lcdq_rect){0,STATUS_ROW_H,RT_UI_BATT_X,STATUS_ROW_H},&m))return -1;
  memset(&m,0,sizeof m);m.bg=BG;m.kind=UI_BATTERY;
