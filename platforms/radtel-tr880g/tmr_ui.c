@@ -496,17 +496,11 @@ static void render(void *ctx,unsigned id,const uint8_t *data,lcdq_rect r,unsigne
    unsigned cx=right+(m.cursor-1u)*6u*b;
    for(unsigned i=0;i<5u*b;i++)if(cx+i<r.x+r.w-3u)pixel(out,cx+i-r.x,WHITE);
   }
- }else if(m.kind==UI_STATUS_ROW||m.kind==UI_STATUS_BAR){ /* fixed 10x14 table */
+ }else if(m.kind==UI_STATUS_ROW){ /* fixed 10x14 table */
   unsigned t=top+(h<24u?2u:3u);
   const char *label=chars(m.line1)>9u?"?":m.line1,*value=chars(m.line2)>10u?"OVF":m.line2;
   menu_label(out,r,y,r.x+4u,t,label,m.fg);
   menu_label(out,r,y,r.x+r.w-3u-chars(value)*11u,t,value,m.fg);
-  if(m.kind==UI_STATUS_BAR&&dy>=21u&&dy<25u){
-   static const uint16_t colors[]={RX_GREEN,EDIT_EDGE,0x64bf,0x9c9f,MUTED,0x632c};
-   unsigned width=r.w-8u,filled=width*m.strength/100u;
-   uint16_t c=colors[m.cursor<6?m.cursor:5];
-   for(unsigned x=0;x<width;x++)pixel(out,x+4u,x<filled?c:0x2945);
-  }
  }else if(m.kind==8){
   unsigned a=fit(m.line1,r.w/2u-12u,2),b=fit(m.line2,r.w/2u-12u,2);
   text(out,r,y,r.x+4,top+3,a,2,m.line1,m.fg);
@@ -1138,29 +1132,29 @@ static int heat_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_availa
  copy(head.line1,sub_label(v,TR_MENU_STATUS,v->submenu-1u));
  snprintf(head.line2,sizeof head.line2,"%u/%u",v->submenu,TR_STATUS_PAGES);
  if(submit(14,(lcdq_rect){0,MENU_Y,RT_UI_W,MENU_H},&head))return -1;
+ /* Ephemeral 94-byte bitmap, one pass over MMSI records per frame. */
+ uint8_t live[(RT_RX_ZONES_PER_MIN+7u)/8u]={0};
+ bool active=r&&r->mode!=RT_RX_MODE_TMR&&r->scan_active;
+ if(active&&u->ais_store){
+  unsigned first=1u+q*RT_RX_ZONES_PER_MIN;
+  for(unsigned i=0;i<RT_NAV_CAP;i++){
+   const RtAisRecord*a=&u->ais_store->store.records[i];
+   if(!a->mmsi||u->now-a->last_rx_ms>RT_TARGET_AGE_MS||a->last_zone<first)continue;
+   unsigned k=a->last_zone-first;
+   if(k<RT_RX_ZONES_PER_MIN)live[k>>3]|=(uint8_t)(1u<<(k&7u));
+  }
+ }
  for(unsigned row=0;row<HEAT_ROWS;row+=HEAT_GROUP){
   Ui m={0};m.kind=UI_HEAT;m.bg=BG;m.strength=(uint8_t)fraction;uint8_t *packed=(uint8_t*)&m;
   unsigned rows=HEAT_ROWS-row;if(rows>HEAT_GROUP)rows=HEAT_GROUP;
   for(unsigned k=0;k<rows*HEAT_COLS;k++){
-   uint64_t slot=(row*HEAT_COLS+k)*RT_RX_ZONE_SLOTS;
-   unsigned rank=4u;
-   if(r&&r->mode!=RT_RX_MODE_TMR&&r->scan_active&&r->age_valid)
-    rank=rt_rx_zone_rank(r,q,slot);
-   unsigned color=rank>=4u?8u:rt_rx_zone_age(r,q,slot);
-   packed[k>>1]|=(uint8_t)(color<<(4u*(k&1u)));
-  }
-  /* Existing last_zone is measured on the same local timer grid.
-     Fresh decoded targets override age color; never mark speculative
-     reservations or stale records. No extra persistent occupancy map. */
-  if(r&&r->mode!=RT_RX_MODE_TMR&&r->scan_active&&u->ais_store){
-   unsigned first=1u+q*RT_RX_ZONES_PER_MIN+row*HEAT_COLS;
-   for(unsigned i=0;i<RT_NAV_CAP;i++){
-    const RtAisRecord*a=&u->ais_store->store.records[i];
-    if(!a->mmsi||u->now-a->last_rx_ms>RT_TARGET_AGE_MS||a->last_zone<first)continue;
-    unsigned k=a->last_zone-first;if(k>=rows*HEAT_COLS)continue;
-    unsigned shift=4u*(k&1u);
-    packed[k>>1]=(uint8_t)((packed[k>>1]&~(15u<<shift))|(9u<<shift));
+   unsigned zone=row*HEAT_COLS+k,slot=zone*RT_RX_ZONE_SLOTS,color=8u;
+   if(live[zone>>3]&(1u<<(zone&7u)))color=9u;
+   else if(active&&r->age_valid){
+    unsigned age=rt_rx_zone_age_local(r,q,slot);
+    if(rt_rx_zone_rank_local(r,q,slot,age)<4u)color=age;
    }
+   packed[k>>1]|=(uint8_t)(color<<(4u*(k&1u)));
   }
   if(submit(6u+row/HEAT_GROUP,(lcdq_rect){0,(uint16_t)(HEAT_Y+row*HEAT_CH),RT_UI_W,(uint16_t)(rows*HEAT_CH)},&m))return -1;
  }
@@ -1200,7 +1194,13 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
  for(unsigned i=0;i<8;i++){
   Ui m={0};m.kind=UI_STATUS_ROW;m.bg=BG;m.fg=i?WHITE:SELECT_EDGE;
   if(i&&page<=TR_STATUS_RF){copy(m.line1,labels[page-1][i-1]);copy(m.line2,"--");}
-  if(!i){copy(m.line1,sub_label(v,TR_MENU_STATUS,page-1));snprintf(m.line2,sizeof m.line2,"%u/%u",page,TR_STATUS_PAGES);}
+  if(!i){
+   if(page==TR_STATUS_DISPATCH){
+    if(v->menu_value)copy(m.line1,lang(v,"DISP ALL","ДИСП ВСЕ"));
+    else snprintf(m.line1,sizeof m.line1,lang(v,"DISP %us","ДИСП %uс"),(unsigned)(duration/1000000u));
+   }else copy(m.line1,sub_label(v,TR_MENU_STATUS,page-1));
+   snprintf(m.line2,sizeof m.line2,"%u/%u",page,TR_STATUS_PAGES);
+  }
   else if(page==TR_STATUS_DISPATCH){
 
    if(i<=3&&duration)snprintf(m.line2,sizeof m.line2,"%u/%u",pc[2u*(i-1)],pc[2u*(i-1)+1u]);
@@ -1214,7 +1214,6 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
   }else if(page==TR_STATUS_SCAN){
 
    if(r&&r->mode!=RT_RX_MODE_TMR){
-    uint32_t avg,max;rt_rx_unified_scan_stats(r,&avg,&max);
     if(i==1){copy(m.line1,r->scan_active?"TOTAL CLK":"TOTAL --");}
     if(i<=3){unsigned p=rt_rx_scan_permille(r,i==1?2u:i-2u);snprintf(m.line2,sizeof m.line2,"%u.%u%%",p/10u,p%10u);}
     else if(i==4&&r->scan_active){
@@ -1225,7 +1224,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
      status_ms(m.line2,sizeof m.line2,rt_rx_scan_padding(r));
      if(rt_rx_scan_error_us(r)>RT_RX_SCAN_PAD_CAP_US){size_t n=strlen(m.line2);if(n+1u<sizeof m.line2){m.line2[n]='+';m.line2[n+1u]=0;}}
     }
-    else if(i==6&&r->scan_rounds)status_pair(m.line2,sizeof m.line2,avg/1000u,max/1000u);
+    else if(i==6&&r->scan_rounds){uint32_t avg,max;rt_rx_unified_scan_stats(r,&avg,&max);status_pair(m.line2,sizeof m.line2,avg/1000u,max/1000u);}
     else if(i==7)status_count(m.line2,sizeof m.line2,r->scan_rounds);
    }
   }else if(page==TR_STATUS_AIS){
@@ -1296,9 +1295,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
   if(submit(6+i,(lcdq_rect){0,(uint16_t)(MENU_Y+i*MENU_H),RT_UI_W,MENU_H},&m))return -1;
  }
  Ui m={0};m.kind=7;m.bg=BG;m.fg=WHITE;
- if(page==TR_STATUS_DISPATCH){if(v->menu_value)copy(m.line1,lang(v,"M:ALL","M:ВСЕ"));else snprintf(m.line1,sizeof m.line1,"M:%lus",(unsigned long)(duration/1000000u));}
-
- else copy(m.line1,"UP/DN");
+ copy(m.line1,page==TR_STATUS_DISPATCH?lang(v,"PERIOD","ПЕРИОД"):"UP/DN");
  copy(m.line2,lang(v,"BACK","НАЗАД"));
  int e=submit(24,(lcdq_rect){0,RT_UI_MENU_FOOT_Y,RT_UI_W,44},&m);
  if(!e)u->ais_drawn=true;

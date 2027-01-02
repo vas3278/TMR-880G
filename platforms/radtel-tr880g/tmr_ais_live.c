@@ -138,13 +138,22 @@ static void accept(RtTmrAis*a,const uint8_t*raw,unsigned bytes,uint32_t base,int
  REPLAY_ACCEPT(raw,bytes);
  inc(&a->sql_ok);inc(&a->frames[a->schedule.channel]);pulse(a,RT_AIS_LED_OK);
  RtAisMessage m;
+#ifdef RT_AIS_UNIFIED
+ unsigned index=RT_AIS_NONE;
+#endif
 #if RT_ML_SPS==4
  /* Only RT_PS_VALID or successful CRC-checked rescue reaches accept. */
- if(bytes>=7u&&bytes<=128u&&rt_ais_decode(raw,(bytes-2u)*8u,now,&m)>0)(void)rt_ais_ingest(&a->store,&m,now);
+ if(bytes>=7u&&bytes<=128u&&rt_ais_decode(raw,(bytes-2u)*8u,now,&m)>0)
 #else
- if(rt_ais_frame(raw,bytes,now,&m)>0)(void)rt_ais_ingest(&a->store,&m,now);
+ if(rt_ais_frame(raw,bytes,now,&m)>0)
 #endif
+#ifdef RT_AIS_UNIFIED
+  (void)rt_ais_ingest_index(&a->store,&m,now,&index);
+ rt_ais_smart_packet_index(&a->smart,a->schedule.channel,raw,bytes,base,start,index);
+#else
+  (void)rt_ais_ingest(&a->store,&m,now);
  rt_ais_smart_packet(&a->smart,a->schedule.channel,raw,bytes,base,start);
+#endif
 }
 #if RT_ML_SPS==5
 void rt_tmr_ais_work(RtTmrAis*a,uint32_t now){

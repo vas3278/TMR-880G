@@ -306,7 +306,9 @@ static void ui_observation(void){
  #endif
  if(ui.gps_state==1u&&rt_fix_valid(&ais.store.own)&&loop.ms-ais.store.own.ms<=RT_FIX_AGE_MS)ui.gps_state=3;
  #endif
+#ifndef RT_AIS_LIVE
  ui.ais_saved=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(ais.store.records[i].mmsi)ui.ais_saved++;
+#endif
  ui.battery_valid=adc&&battery_hw&&rt_battery_available(&battery,us,transmitter.dirty);
  ui.battery_dv=ui.battery_valid?battery.dv:0;
  view.battery=ui.battery_valid?battery.level:0;

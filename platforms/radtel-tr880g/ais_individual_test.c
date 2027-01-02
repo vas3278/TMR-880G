@@ -186,7 +186,7 @@ static void information_packet_path(void){
  for(unsigned i=0;i<4;i++){
   uint32_t us=1000000u+i*360000000u;
   rt_time_update(&ts,us);rt_ais_smart_capture(&s,1,us);
-  rt_time_update(&ts,us+1000u);rt_ais_smart_packet(&s,1,packet,sizeof packet,0,0);
+  rt_time_update(&ts,us+1000u);rt_ais_smart_packet_index(&s,1,packet,sizeof packet,0,0,i&1u?RT_AIS_NONE:0u);
  }
  uint32_t d;unsigned q;
  assert(a->info_intervals==3u&&a->info_period==360000u&&a->info_tag==(128u|5u));
@@ -205,6 +205,32 @@ static void information_packet_path(void){
  rt_time_update(&ts,1100001000u);rt_ais_smart_packet(&s,0,packet,23,0,0);
  assert(a->info_tag==56u&&rt_ais_smart_info_value(a,56u)==2u);
  puts("PASS accepted packet path records long static recurrence and separates 24A/24B");
+}
+static void indexed_packet_equivalence(void){
+ static RtAisStore db[2];static RtTimeSync ts[2];RtAisSmart s[2]={{0},{0}};
+ const unsigned idx=RT_NAV_CAP-1u;
+ for(unsigned j=0;j<2;j++){
+  db[j].records[idx].mmsi=123456789u;db[j].records[0].mmsi=987654321u;
+  rt_time_init(&ts[j],0);rt_ais_smart_bind(&s[j],&ts[j]);s[j].store=&db[j];
+  rt_time_update(&ts[j],60000000u);ts[j].phase_last=ts[j].raw;
+  ts[j].hits=8;ts[j].locked=ts[j].phase_rate=true;ts[j].uncertainty_ppm=10;
+  s[j].phase_epoch=ts[j].epoch;
+ }
+ uint8_t packet[23]={0};packet_bits(packet,0,6,1);packet_bits(packet,151,3,2);
+ for(unsigned k=0;k<4;k++){
+  packet_bits(packet,8,30,k==3?123456780u:123456789u);
+  uint32_t us=60000000u+k*80000u;
+  for(unsigned j=0;j<2;j++){
+   rt_time_update(&ts[j],us);ts[j].phase_last=ts[j].raw;rt_ais_smart_capture(&s[j],0,us);
+   rt_time_update(&ts[j],us+1000u);
+  }
+  rt_ais_smart_packet(&s[0],0,packet,sizeof packet,0,0);
+  rt_ais_smart_packet_index(&s[1],0,packet,sizeof packet,0,0,k==0?idx:k==1?0u:RT_AIS_NONE);
+  assert(!memcmp(&db[0],&db[1],sizeof db[0]));
+  assert(s[0].generation==s[1].generation&&s[0].cursor==s[1].cursor);
+ }
+ assert(db[0].records[idx].last_zone&&s[0].cursor_valid);
+ puts("PASS indexed packet equals independent lookup for reserved, wrong-index and unknown MMSI");
 }
 static void information_test(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
@@ -638,7 +664,22 @@ static void zone_priority_test(void){
  assert(rt_rx_unified_stop_due(&r,us+1,true)); /* main PTT unconditionally preempts */
  puts("PASS zone priority merge: two, three, four zones; no extra if included, covered-map skip and hard PTT cap");
 }
-int main(void){zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);zone_mode2_model(5);zone_mode2_model(6);zone_mode2_model(7);preventive_monitor();saturated_store();information_packet_path();information_test();information_missed_and_late();mode2_info_admission();named_retention();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+/* A hole before an existing MMSI must not create a duplicate. Rejected
+ * position updates still identify the existing contact for RF metadata. */
+static void ingest_index_test(void){
+ static RtAisStore db;unsigned ix=0;
+ db.records[RT_NAV_CAP-1u].mmsi=123456789u;
+ db.records[RT_NAV_CAP-1u].fix=(RtFix){.valid=true,.ms=1000};
+ RtAisMessage m={.mmsi=123456789u,.type=24,.named=true};strcpy(m.name,"INDEX");
+ assert(rt_ais_ingest_index(&db,&m,1001,&ix)&&ix==RT_NAV_CAP-1u&&!db.records[0].mmsi);
+ m.position=true;m.fix=(RtFix){.valid=true,.ms=999};
+ assert(!rt_ais_ingest_index(&db,&m,1002,&ix)&&ix==RT_NAV_CAP-1u);
+ m.mmsi=0;assert(!rt_ais_ingest_index(&db,&m,1003,&ix)&&ix==RT_AIS_NONE);
+ m.mmsi=123456790u;m.position=false;
+ assert(rt_ais_ingest_index(&db,&m,1004,&ix)&&ix==0u);
+ puts("PASS ingestion index retains one MMSI, reports rejected positions and empty admission");
+}
+int main(void){ingest_index_test();indexed_packet_equivalence();zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);zone_mode2_model(5);zone_mode2_model(6);zone_mode2_model(7);preventive_monitor();saturated_store();information_packet_path();information_test();information_missed_and_late();mode2_info_admission();named_retention();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

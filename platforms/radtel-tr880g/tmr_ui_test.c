@@ -567,6 +567,8 @@ int main(int argc,char **argv){
  rs.scan_map[1][0]=0x38u; /* second zone complete B */
  u.status=&info;u.rx_shared=&rs;u.ais_store=&ais_sample;u.now=1000;u.battery_valid=true;u.battery_dv=76;u.time_qualified=true;
  v.menu=TR_MENU_STATUS;v.menu_edit=false;v.engineering=0;v.menu_value=0;
+ u.settle_free[0]=(RtSettleFree){.total=14000u,.min=5000u,.count=2u};
+ u.settle_free[1]=(RtSettleFree){.total=20000u,.min=8000u,.count=2u};
  u.timing_valid=true;u.stack_guard_ok=true;u.gps_cap_max_us=35;u.gps_parse_max_us=210;u.gps_fifo_peak=15;u.gps_uart_errors=17;u.gps_stage_overruns=3;u.settle_max_us=10250;u.switch_max_us=5000;
  for(unsigned l=0;l<2;l++)for(unsigned pg=1;pg<=TR_STATUS_PAGES;pg++){
   rs.mode=l&&pg==TR_STATUS_SCAN?RT_RX_MODE_AIS:RT_RX_MODE_SHARED;
@@ -607,16 +609,20 @@ int main(int argc,char **argv){
    unsigned n=0;for(const unsigned char *p=(const unsigned char*)t->text;*p;p++)if((*p&0xc0)!=0x80)n++;
    assert(t->x==4u? n<=9u : n<=10u&&t->x+n*11u==221u);
   }
+  if(pg==TR_STATUS_DISPATCH)assert(seen(0,36,l?"DISP 1s":"ДИСП 1с")&&seen(0,260,l?"PERIOD":"ПЕРИОД"));
+  else if(pg==TR_STATUS_SCAN)assert(seen(0,260,"UP/DN"));
   if(pg==TR_STATUS_DISPATCH)assert(occurrences("42/3")==1&&occurrences("25/24")==1&&occurrences("6/0")==1&&occurrences("150/184")==1&&occurrences("GRANT/NEW")==1&&occurrences("123/87")==1);
   if(pg==TR_STATUS_SCAN)assert(occurrences("44.4%")==1&&occurrences("88.8%")==1&&occurrences("66.6%")==1&&occurrences("123/600")==1&&occurrences("9.0")==1&&occurrences("450/600")==1&&occurrences("PAD MS")==1&&occurrences("NOW/LST S")==1);
   if(pg==TR_STATUS_AIS)assert(occurrences("94/6")==1&&occurrences("59/41")==1&&occurrences("NAMED/IMP")==1);
   if(pg==TR_STATUS_GPS)assert(occurrences("12/0.90")==1&&occurrences("5.0 m")==1&&occurrences("15/24")==1&&occurrences("14/3")==1);
   if(pg==TR_STATUS_TIME)assert(occurrences("-125/250")==1&&occurrences("750/-35")==1&&occurrences("0/6")==1&&occurrences("-126/80")==1&&occurrences("LOCK")==1&&occurrences("35/210")==1);
   if(pg==TR_STATUS_RF)assert(occurrences("4.0/5.0")==1&&occurrences("18.0/18.0")==1&&occurrences("21.0/21.0")==1&&occurrences("6.0/6.0")==1&&occurrences("10.3")==1);
-  if(pg==TR_STATUS_SYSTEM)assert(occurrences("7.6 V")==2&&occurrences("01:23:45")==1&&occurrences("STACK")==1&&occurrences("OK")>=1);
+  if(pg==TR_STATUS_SYSTEM)assert(occurrences("7.6 V")==2&&occurrences("01:23:45")==1&&occurrences("STACK")==1&&occurrences("OK")>=1&&seen(0,204,"7.0/5.0")&&seen(0,232,"10.0/8.0"));
   char tag[32];snprintf(tag,sizeof tag,"STATUS-%u-%u",l,pg);case_name=tag;snapshot();case_name=0;
   cases++;
  }
+ v.language=0;v.submenu=TR_STATUS_DISPATCH;v.menu_value=1;transition(&u,&v);
+ assert(seen(0,36,"ДИСП ВСЕ")&&seen(0,260,"ПЕРИОД"));v.menu_value=0;
  v.language=0;v.submenu=TR_STATUS_SCAN;rs.scan_qualified=false;rs.mode=RT_RX_MODE_AIS;transition(&u,&v);
  assert(occurrences("TOTAL CLK")==1&&occurrences("66.6%")==1);
  rs.scan_active=false;rs.scan_slots[0]=rs.scan_slots[1]=0;transition(&u,&v);assert(occurrences("TOTAL --")==1);

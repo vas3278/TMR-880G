@@ -30,10 +30,16 @@ static uint8_t static_seen(const RtAisMessage*m){
  return 0u;
 }
 #endif
-bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
+bool rt_ais_ingest_index(RtAisStore*s,const RtAisMessage*m,uint32_t now,unsigned *index){
+ if(index)*index=RT_AIS_NONE;
  if(!m||!m->mmsi||m->mmsi>999999999u)return false;
- int k=-1;for(unsigned i=0;i<RT_NAV_CAP;i++)if(s->records[i].mmsi==m->mmsi){k=(int)i;break;}
- if(k<0){for(unsigned i=0;i<RT_NAV_CAP;i++)if(!s->records[i].mmsi){k=(int)i;break;}}
+ int k=-1,empty=-1;
+ for(unsigned i=0;i<RT_NAV_CAP;i++){
+  uint32_t id=s->records[i].mmsi;
+  if(id==m->mmsi){k=(int)i;break;}
+  if(!id&&empty<0)empty=(int)i;
+ }
+ if(k<0)k=empty;
  bool usable=m->position&&fresh(&m->fix,now,RT_TARGET_AGE_MS);
  if(k<0){
   uint32_t oldest=0;unsigned victim=4u,victim_info=0u;
@@ -64,6 +70,7 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
   }
  }
  if(k<0)return false;
+ if(index)*index=(unsigned)k;
  RtAisRecord*a=&s->records[k];bool inserted=a->mmsi!=m->mmsi;
  if(inserted){memset(a,0,sizeof *a);a->mmsi=m->mmsi;a->emergency=alarm(m->mmsi);a->first_ms=now;}
 #ifdef RT_AIS_UNIFIED
@@ -106,6 +113,7 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
 #endif
  return true;
 }
+bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){return rt_ais_ingest_index(s,m,now,NULL);}
 static void pos(const RtFix*a,const RtFix*b,float*x,float*y){
  float d,b0;rt_nav_geometry(a,b,&d,&b0);
  float sn,cs;rt_nav_sincos(b0,&sn,&cs);*x=d*sn;*y=d*cs;

@@ -33,6 +33,9 @@ void rt_ais_monitor_refresh(RtAisStore*,unsigned,uint32_t);
 void rt_ais_monitor_tick(RtAisStore*,uint32_t);
 #endif
 bool rt_ais_ingest(RtAisStore *,const RtAisMessage *,uint32_t);
+/* Index identifies the contacted record even if a position update is rejected.
+ * RT_AIS_NONE means no record was admitted. Valid only until store mutation. */
+bool rt_ais_ingest_index(RtAisStore *,const RtAisMessage *,uint32_t,unsigned *index);
 typedef struct {uint32_t mmsi,first_age_ms,distance_m;uint16_t bearing_cdeg,sog_ckn;float x,y,vx,vy,cpa_m,tcpa_min,xing_min;uint8_t flags,slot;bool stale,position,motion,sog_valid,bearing_valid;} RtAisRow;
 typedef struct {float horizon_min,cross_delta_min,cross_cpa_m;} RtAisPolicy;
 typedef struct {RtAisRow rows[RT_NAV_CAP];uint8_t count,order[RT_NAV_CAP],top[2],leaders[4];float own_vx,own_vy;bool own_motion,own_fix;} RtAisView;

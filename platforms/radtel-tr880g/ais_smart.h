@@ -39,7 +39,7 @@ typedef struct {
  bool capture_valid,tune_pending,locked,active,rf_slow;
 } RtAisSmart;
 #ifdef RT_AIS_UNIFIED
-/* owner 0: unknown; 1..48: slot in target store; 255: weak DLM hint. */
+/* owner 0: unknown; 1..RT_NAV_CAP: slot in target store; 255: weak DLM hint. */
 /* Encoded navigation rank (class*2); 1 is weak information activity.
  * Highest class of actual announced occurrences in each nearby 3-slot zone.
  * No global owner map is constructed by the production scheduler. */
@@ -66,6 +66,9 @@ void rt_ais_smart_tune(RtAisSmart*,uint32_t);
 void rt_ais_smart_ready(RtAisSmart*,unsigned,uint32_t); /* RF ready, before intentional slot wait */
 void rt_ais_smart_capture(RtAisSmart*,unsigned,uint32_t);
 void rt_ais_smart_packet(RtAisSmart*,unsigned,const uint8_t*,unsigned,uint32_t,int32_t);
+#ifdef RT_AIS_UNIFIED
+void rt_ais_smart_packet_index(RtAisSmart*,unsigned,const uint8_t*,unsigned,uint32_t,int32_t,unsigned index);
+#endif
 uint16_t rt_ais_smart_reward(const RtAisSmart*,unsigned,uint32_t,unsigned,uint32_t);
 bool rt_ais_smart_cool(const RtAisSmart*,unsigned,uint32_t);
 uint64_t rt_ais_smart_slot(const RtAisSmart*,uint64_t,uint32_t*);
