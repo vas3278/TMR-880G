@@ -44,7 +44,8 @@ typedef struct {
  * Highest class of actual announced occurrences in each nearby 3-slot zone.
  * No global owner map is constructed by the production scheduler. */
 #define RT_AIS_ZONE_LOOK 8u
-void rt_ais_smart_zone_ranks(RtAisSmart*,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info);
+void rt_ais_smart_zone_ranks_mask(RtAisSmart*,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info,unsigned bands);
+static inline void rt_ais_smart_zone_ranks(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info){rt_ais_smart_zone_ranks_mask(s,slot,first_zone,ranks,include_info,3u);}
 /* Value 1 = activity of an incomplete contact; 2/3 = observed message
  * type that can actually carry missing fields/name. No navigation rank. */
 unsigned rt_ais_smart_info_value(const RtAisRecord*,unsigned type);

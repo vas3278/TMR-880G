@@ -228,16 +228,17 @@ void rt_ais_smart_info_observe(RtAisRecord*a,unsigned q,unsigned type,uint32_t m
  a->info_at=ms;
 }
 unsigned rt_ais_smart_info_next(const RtAisRecord*a,uint32_t ms,uint32_t*delta,unsigned*q){
+ if(a->info_intervals<3u||!a->info_period)return 0;
  unsigned value=rt_ais_smart_info_value(a,a->info_tag&127u);
  uint32_t age=ms-a->info_at;
  uint32_t period=a->info_period;
- if(!value||a->info_intervals<3u||!period||age>=2u*period)return 0;
+ if(!value||age>=2u*period)return 0;
  /* At most one unconfirmed repetition: expiry is strict at the second.
     Do not reset the learned phase merely because RF was unavailable. */
  *delta=(age<period?period:2u*period)-age;*q=a->info_tag>>7;
  return value;
 }
-__attribute__((noinline,noclone)) void rt_ais_smart_zone_ranks(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info){
+__attribute__((noinline,noclone)) void rt_ais_smart_zone_ranks_mask(RtAisSmart*s,uint32_t slot,uint32_t first_zone,uint8_t ranks[2][RT_AIS_ZONE_LOOK],bool include_info,unsigned bands){
  memset(ranks,0,2u*RT_AIS_ZONE_LOOK);
  advance(s,slot);
  if(!s->store)return;
@@ -253,15 +254,16 @@ __attribute__((noinline,noclone)) void rt_ais_smart_zone_ranks(RtAisSmart*s,uint
   if(!value)continue;
   for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)if(a->reservations[j]){
    uint16_t r=a->reservations[j];
-   uint32_t z=(s->cursor+distance(r,origin))/3u-first_zone;
    unsigned q=(r&RF_CHANNEL)!=0;
+   if(!(bands&(1u<<q)))continue;
+   uint32_t z=(s->cursor+distance(r,origin))/3u-first_zone;
    if(z<RT_AIS_ZONE_LOOK&&value>ranks[q][z])ranks[q][z]=(uint8_t)value;
   }
   /* Repeatable non-SOTDMA packets: only the immediate next occurrence,
      based on three consistent intervals, never extrapolate a missed one. */
   if(rank&&s->time){
    for(unsigned j=0;j<RT_AIS_HISTORY;j++){
-    const RtAisHistory*h=&s->history[j];if(h->mmsi!=a->mmsi||h->intervals<3||h->type==20||h->channel>1u)continue;
+    const RtAisHistory*h=&s->history[j];if(h->mmsi!=a->mmsi||h->intervals<3||h->type==20||h->channel>1u||!(bands&(1u<<h->channel)))continue;
     uint32_t age=raw_ms-h->last_ms;if(age>=h->period_ms)continue;
     uint64_t raw=s->time->raw+(uint64_t)(h->period_ms-age)*1000u;
     uint32_t z=(uint32_t)(rt_time_packet_slot(s->time,rt_time_at(s->time,raw))/3u)-first_zone;

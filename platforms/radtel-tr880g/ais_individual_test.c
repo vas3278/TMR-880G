@@ -408,12 +408,14 @@ static void zone_model(unsigned scenario){
  /* 0: empty map, 1: phase changes, 2: cold/high PAD and DMA drops,
     3: 97% pre-covered with scattered holes on both bands,
     4: field-like 2% loss and cold PAD, 5: final two coincident holes,
-    6: ten consecutive field-PAD 9 ms rounds (no injected loss). */
+    6: ten consecutive field-PAD 9 ms rounds (no injected loss),
+    7/8: fixed A/B ordinary shared coverage. */
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
- TrAisSettings cfg=tr_ais_defaults();rt_tmr_ais_settings(&a,&cfg);
- rt_rx_unified_init(&r,0);
- bool long_run=scenario==6,intermittent=scenario==1,stress=scenario>=2&&!long_run;
+ bool fixed=scenario>=7u;unsigned qfixed=fixed?scenario-7u:2u;
+ TrAisSettings cfg=tr_ais_defaults();if(fixed)cfg.rx_mode=(uint8_t)qfixed;rt_tmr_ais_settings(&a,&cfg);
+ rt_rx_unified_init(&r,0);rt_rx_unified_scan_select(&r,qfixed,0);
+ bool long_run=scenario==6,intermittent=scenario==1,stress=scenario>=2&&!long_run&&!fixed;
  uint16_t unc=stress?2000:45;
  ts.uncertainty_ppm=unc;ts.gps_uncertainty_ppm=unc;ts.gps_trained=ts.gps_rate=!stress;
  uint32_t us=0;unsigned steps=0,grants=0,productive=0,partial=0,repeat=0,missed=0,chased=0;
@@ -449,6 +451,7 @@ static void zone_model(unsigned scenario){
   if(offer&&rt_ais_zone_wait_voice(&r,&lease,lead,per))offer=false;
   if(offer&&short_round&&!rt_ais_zone_chase_due(&r,&lease,lead,per))offer=false;
   if(offer){
+   if(fixed)assert(lease.channel==qfixed);
    assert(lease.continuous&&!lease.slot_in_us&&!lease.priority&&lease.zones<=2u&&lease.hard_us<=normal);
    assert(short_round?rt_rx_unified_start_chase(&r,us,lease.hard_us,lease.channel,back):rt_rx_unified_start_zone(&r,us,lease.hard_us,lease.channel,back,false));
    if(short_round)chased++;
@@ -461,7 +464,7 @@ static void zone_model(unsigned scenario){
    rt_time_update(&ts,end_us);rt_rx_unified_scan_clock(&r,end_us,ts.mono,long_run?9000u:rt_time_scan_error(&ts));
    if(stress&&scenario!=5&&grants%(scenario==4?46u:11u)==4u)missed++;
    else if(end>first){count=(unsigned)(end-first);rt_rx_unified_scan_slots(&r,end_us,lease.channel,first,count);}
-   unsigned after=r.scan_rounds!=before_round?2u*RT_RX_SCAN_SLOTS:r.scan_slots[0]+r.scan_slots[1];
+   unsigned after=r.scan_rounds!=before_round?(fixed?1u:2u)*RT_RX_SCAN_SLOTS:r.scan_slots[0]+r.scan_slots[1];
    if(long_run&&r.scan_rounds!=before_round)printf("PAD9 round %u: %u ms, max %u ms\n",r.scan_rounds,r.scan_last_ms,r.scan_max_ms);
    if(after>before){productive++;if(after-before<count)repeat+=count-(after-before);
     uint32_t gap=end_us-last_progress;if(gap>max_stall)max_stall=gap;last_progress=end_us;
@@ -481,6 +484,7 @@ static void zone_model(unsigned scenario){
  if(stress&&scenario!=5)assert(missed);
  assert(!r.deadline_misses&&r.chase_grants==chased);
  if(long_run)assert(r.scan_rounds==10u&&r.scan_max_ms<=240000u&&!missed);
+ if(fixed)assert(!r.scan_slots[qfixed^1u]);
  if(scenario==2)assert(chased); /* actual partial-round admission still exercised */
 
 }
@@ -679,7 +683,58 @@ static void ingest_index_test(void){
  assert(rt_ais_ingest_index(&db,&m,1004,&ix)&&ix==0u);
  puts("PASS ingestion index retains one MMSI, reports rejected positions and empty admission");
 }
-int main(void){ingest_index_test();indexed_packet_equivalence();zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);zone_mode2_model(5);zone_mode2_model(6);zone_mode2_model(7);preventive_monitor();saturated_store();information_packet_path();information_test();information_missed_and_late();mode2_info_admission();named_retention();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
+/* A fixed band must retain the shared forecast/coverage policy; exclusive
+ * reception must never retune even for a dangerous opposite-band contact. */
+static void single_band_test(void){
+ static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
+ RtTmrAisIO io={.tune=mode2_tune,.capture=mode2_capture,.pause=mode2_pause};
+ for(unsigned q=0;q<2;q++){
+  memset(&a,0,sizeof a);rt_time_init(&ts,0);rt_ais_smart_bind(&a.smart,&ts);rt_tmr_ais_enter(&a);
+  TrAisSettings cfg=tr_ais_defaults();cfg.rx_mode=(uint8_t)q;rt_tmr_ais_settings(&a,&cfg);
+  uint32_t us=60139000u;rt_time_update(&ts,us);ts.hits=8;ts.locked=ts.phase_rate=true;ts.phase_last=ts.raw;ts.uncertainty_ppm=10;
+  rt_rx_unified_init(&r,0);rt_rx_unified_scan_select(&r,q,us);rt_rx_unified_scan_clock(&r,us,ts.mono,0);
+  RtAisLease l;
+  assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l)&&l.channel==q&&l.has_hole);
+  unsigned cur=(unsigned)rt_ais_smart_slot(&a.smart,ts.mono,NULL);
+  RtAisRecord*b=&a.store.records[0];b->mmsi=1234567;rt_ais_monitor_set(b,RT_MONITOR_DANGER);
+  rt_ais_smart_reserve(&a.smart,b->mmsi,q^1u,cur-10u,0,2256u-(cur-10u));
+  memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[q]=2250;
+  memset(r.scan_age,r.age_tick|(r.age_tick<<4),sizeof r.scan_age);r.scan_rounds=1;
+  assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l));
+  rt_ais_smart_reserve(&a.smart,b->mmsi,q,cur-10u,0,2256u-(cur-10u));
+  assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l)&&l.channel==q&&l.priority==RT_MONITOR_DANGER);
+  /* No phase lock: information forecast remains eligible on the selected band. */
+  memset(&a.store.records[0],0,sizeof a.store.records[0]);ts.locked=false;ts.hits=0;
+  info_due(&a.store.records[1],q^1u,us/1000u+50u,5u);
+  assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l));
+  info_due(&a.store.records[2],q,us/1000u+50u,5u);
+  assert(rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,q^1u,&r,&l)&&l.channel==q&&!l.priority);
+  assert(rt_rx_unified_set_mode(&r,RT_RX_MODE_AIS,us));RtAisPlanExec x={0};
+  uint32_t epoch=0;uint64_t next=0;
+  for(unsigned ms=us/1000u;ms<us/1000u+65000u;ms++){
+   rt_time_update(&ts,ms*1000u);rt_rx_unified_scan_clock(&r,ms*1000u,ts.mono,0);
+   if(a.capture){a.last_block_ms=ms;a.scan=a.head+(ms%1000u<400u);}
+   rt_tmr_ais_smart_step_coverage(&a,&io,&x,ms,ms*1000u,&r);
+   assert(!a.fault&&a.schedule.channel==q&&!x.info_pending);
+   if(!a.capture)continue;
+   if(!epoch){epoch=a.schedule.epoch;next=rt_rx_scan_capture_first(&r,ts.mono);}
+   assert(a.schedule.epoch==epoch);
+   uint64_t end=rt_rx_scan_capture_end(&r,ts.mono);
+   if(end>next){rt_rx_unified_scan_slots(&r,ms*1000u,q,next,(unsigned)(end-next));next=end;}
+  }
+  assert(r.scan_rounds==1u&&r.scan_last_ms>=60000u&&r.scan_last_ms<60200u&&!r.scan_slots[q^1u]&&!a.gaps);
+  rt_rx_unified_scan_select(&r,q^1u,us+65000000u);
+  assert(!r.scan_rounds&&!r.scan_slots[0]&&!r.scan_slots[1]&&!r.age_valid);
+  rt_rx_unified_scan_clock(&r,us+65000000u,ts.mono,0);
+  rt_rx_unified_scan_slots(&r,us+65000000u,q,0,RT_RX_SCAN_SLOTS);
+  assert(!r.scan_slots[q]&&!r.scan_rounds);
+  rt_rx_unified_scan_slots(&r,us+65000000u,q^1u,0,2100u);
+  r.scan_clock_ms=r.scan_at_ms+60000u;
+  assert(rt_rx_scan_chasing(&r)&&rt_rx_scan_permille(&r,2u)==933u);
+ }
+ puts("PASS fixed A/B: selected discovery, danger/static forecasts, one physical tune, real one-band round and fresh mode change");
+}
+int main(void){single_band_test();ingest_index_test();indexed_packet_equivalence();zone_grid_test();zone_budget_test();hole_chase_test();zone_age_priority_test();zone_priority_test();zone_model(0);zone_model(1);zone_model(2);zone_model(3);zone_model(4);zone_model(5);zone_model(6);zone_model(7);zone_model(8);zone_mode2_model(0);zone_mode2_model(1);zone_mode2_model(2);zone_mode2_model(3);zone_mode2_model(4);zone_mode2_model(5);zone_mode2_model(6);zone_mode2_model(7);preventive_monitor();saturated_store();information_packet_path();information_test();information_missed_and_late();mode2_info_admission();named_retention();preventive_lease();priority_dp_test();prediction_misses();discovery_batch();directed_test();directed_full_scan();
  static RtAisStore store;RtAisSmart s={.store=&store};
  uint8_t owner[2][RT_AIS_WINDOW_SLOTS];
  store.records[0].mmsi=1234567;store.records[1].mmsi=9876543;

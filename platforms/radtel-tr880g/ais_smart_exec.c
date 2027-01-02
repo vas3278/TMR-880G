@@ -191,16 +191,19 @@ static bool zone_make(RtAisLease*out,unsigned q,uint64_t z,unsigned n,unsigned r
  * The one-slot allowance covers the accepted interval variation; it is
  * capture time, never an extra sleep/SETTLE. One bounded retry only. */
 static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s,const RtRxUnified*r,RtAisLease*out,const RtAisLease*base,
- uint32_t normal,uint32_t lead,uint32_t voice_slot,bool protect,unsigned prefer_info){
+ uint32_t normal,uint32_t lead,uint32_t voice_slot,bool protect,unsigned prefer_info,unsigned bands){
  if(!s->time||!s->store||normal<RT_RX_MIN_AIS_US)return false;
  bool have=base&&base->normal_us!=0;
- bool restricted=(r&&rt_rx_scan_chasing(r))||(have&&(protect||(r&&r->grants%3u!=0u)));
+ bool chasing=r&&rt_rx_scan_chasing(r);
+ bool restricted=chasing||(have&&(protect||(r&&r->grants%3u!=0u)));
+ if(restricted&&(chasing||!r||!have||!base->has_hole))return false;
  unsigned best=0;uint32_t best_due=UINT32_MAX;
  uint32_t now=(uint32_t)(s->time->raw/1000u);
  uint64_t raw_floor=s->time->raw-s->time->raw%1000u;
  const uint32_t guard=RT_RX_AIS_SLOT_US;
  for(unsigned i=0;i<RT_NAV_CAP;i++){
   const RtAisRecord*a=&s->store->records[i];uint32_t delta;unsigned q;
+  if(!(bands&(1u<<(a->info_tag>>7)))||a->info_intervals<3u)continue;
   unsigned v=rt_ais_smart_info_next(a,now,&delta,&q);
   if(!v||delta>1000u||(v==1u&&have&&base->has_hole))continue;
   uint64_t at=rt_time_at(s->time,raw_floor+(uint64_t)delta*1000u);
@@ -214,7 +217,7 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
   if(restricted){
    /* Preserve the productive base visit. Only extend when the additional
       interval is productive and the deferred turnover skips no holes. */
-   if(!r||!same||!base->has_hole||rt_rx_scan_chasing(r))continue;
+   if(!same)continue;
    uint64_t first=base->scan_end_slot;
    uint64_t finish=rt_rx_clock_slot(s->time->mono+end-RT_SCAN_EDGE_US,0);
    bool fresh=false,safe=true;
@@ -223,7 +226,7 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
    uint64_t old_return=rt_rx_clock_slot(s->time->mono+base->hard_us+3u*voice_slot+lead,0);
    uint64_t new_return=rt_rx_clock_slot(s->time->mono+end+3u*voice_slot+lead,0)+1u;
    if(new_return-old_return>12u)continue;
-   for(uint64_t k=old_return;k<new_return;k++)if(!rt_rx_scan_known(r,q^1u,k)||!rt_rx_scan_known(r,q,k)){safe=false;break;}
+   for(uint64_t k=old_return;k<new_return;k++)if(((bands&(1u<<(q^1u)))&&!rt_rx_scan_known(r,q^1u,k))||!rt_rx_scan_known(r,q,k)){safe=false;break;}
    if(!fresh||!safe)continue;
   }
   if(v<best)continue;
@@ -245,20 +248,14 @@ static __attribute__((noinline,noclone)) unsigned information_lease(RtAisSmart*s
 bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32_t priority,
  uint32_t lead,uint32_t voice_slot,uint32_t restore,unsigned preferred,const RtRxUnified*r,RtAisLease*out){
  (void)ms; /* local discovery is independent of packet recurrence */
- if(!out||preferred>1u||restore>=RT_RX_ZONE_NORMAL_CAP_US)return false;
+ if(!out||preferred>1u||restore>=RT_RX_ZONE_NORMAL_CAP_US||a->settings.rx_mode>TR_AIS_RX_SMART)return false;
  *out=(RtAisLease){0};
  if(normal>RT_RX_ZONE_NORMAL_CAP_US-restore)normal=RT_RX_ZONE_NORMAL_CAP_US-restore;
  if(priority>RT_RX_ZONE_PRIORITY_CAP_US-restore)priority=RT_RX_ZONE_PRIORITY_CAP_US-restore;
  RtAisSmart*s=&a->smart;uint64_t time=rt_ais_smart_clock(s,us);rt_ais_smart_quality(s);
  bool fixed=a->settings.rx_mode!=TR_AIS_RX_SMART;
  if(fixed)preferred=a->settings.rx_mode;
- if(fixed){
-  unsigned n=normal>=lead+2u*RT_RX_ZONE_US?2u:normal>=lead+RT_RX_ZONE_US?1u:0u;
-  if(!n)return false;
-  *out=(RtAisLease){.normal_us=lead+n*RT_RX_ZONE_US,.hard_us=lead+n*RT_RX_ZONE_US,
-   .channel=(uint8_t)preferred,.continuous=true,.zones=(uint8_t)n};
-  s->active=false;return true;
- }
+ unsigned bands=fixed?1u<<preferred:3u;
  /* Work-conserving local discovery. Do not stop refreshing the map
     at 80/90% or after a completed round. Rank by age at all times,
     favour uncovered cells at equal age, then extend the useful block. */
@@ -281,11 +278,12 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
   if(limit>scan_first+24u)limit=scan_first+24u;
   unsigned local=scan_local;
   for(uint64_t k=scan_first;k<limit;k++,local=rt_rx_scan_next(local))
-   if(!rt_rx_scan_known_local(r,0,local)||!rt_rx_scan_known_local(r,1,local)){next_hole=k;break;}
+   if(((bands&1u)&&!rt_rx_scan_known_local(r,0,local))||((bands&2u)&&!rt_rx_scan_known_local(r,1,local))){next_hole=k;break;}
  }
  uint32_t bd=0,be=0;
  RtAisLease base={0};unsigned bn=0,bq=0,best_new=0,best_age=0,best_refresh=0,best_full=0,best_n=0,best_hole=UINT32_MAX;
  for(unsigned q=0;q<2;q++){
+  if(!(bands&(1u<<q)))continue;
   unsigned fresh=0,refresh=0,full_zones=0,age=0,age_first=0,first_new=UINT32_MAX;
   bool age_full=false;
   unsigned local=scan_local;
@@ -342,7 +340,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  }
  bool protect=r&&(chase||best_age>=4u||r->grants%3u==2u);
  if(!s->locked||!s->time||!rt_time_qualified(s->time)){
-  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u))return true;
+  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u,bands))return true;
   if(bn){*out=base;return true;}return false;
  }
  /* Phase appointments keep their own origin; compare candidate time
@@ -353,13 +351,13 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
  while(zone_delta(first,slot,elapsed)<phase_lead)first++;
  uint32_t guard=rt_time_error(s->time)+RT_RX_ALIGN_MARGIN_US+5000u;
  if(guard>8000u){
-  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u))return true;
+  if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u,bands))return true;
   if(bn){*out=base;return true;}return false;
  }
  bool weak=(!bn&&!chase)||(!protect&&(!r||r->grants%3u==0u));
- uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks(s,(uint32_t)slot,(uint32_t)first,ranks,weak);
+ uint8_t ranks[2][RT_AIS_ZONE_LOOK];rt_ais_smart_zone_ranks_mask(s,(uint32_t)slot,(uint32_t)first,ranks,weak,bands);
  RtAisLease best={0};unsigned best_score=0;
- for(unsigned q=0;q<2;q++)for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
+ for(unsigned q=0;q<2;q++)if(bands&(1u<<q))for(unsigned i=0;i<RT_AIS_ZONE_LOOK;i++){
   uint32_t d=zone_delta(first+i,slot,elapsed);
   if(d>phase_lead+voice_slot&&(!bn||d>base.hard_us+restore+voice_slot+phase_lead))break;
   unsigned rank=0,hits=0;
@@ -405,7 +403,7 @@ bool rt_ais_zone_lease(RtTmrAis*a,uint32_t ms,uint32_t us,uint32_t normal,uint32
   }
  }
  if(best_score>=1000u){*out=best;return true;}
- if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u))return true;
+ if(information_lease(s,r,out,&base,normal,lead,voice_slot,protect,2u,bands))return true;
  if(best_score){*out=best;return true;}
  if(bn){*out=base;return true;}
  return false;
@@ -564,7 +562,15 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
  (void)coverage;
 #endif
  if(a->settings.rx_mode!=TR_AIS_RX_SMART){
-  s->active=false;*x=(RtAisPlanExec){0};rt_tmr_ais_step(a,io,ms);return;
+#ifdef RT_AIS_UNIFIED
+  /* On one band every reachable appointment is already being heard.
+     Keep phase/watch learning but never schedule a redundant RF visit. */
+  rt_ais_smart_quality(s);s->active=s->locked;
+  rt_tmr_ais_mode(a,a->settings.rx_mode==TR_AIS_RX_A?RT_AIS_CH1:RT_AIS_CH2);
+#else
+  s->active=false;
+#endif
+  *x=(RtAisPlanExec){0};rt_tmr_ais_step(a,io,ms);return;
  }
  rt_ais_smart_quality(s);
 #ifdef RT_AIS_UNIFIED
@@ -646,7 +652,7 @@ void rt_tmr_ais_smart_step_coverage(RtTmrAis*a,const RtTmrAisIO*io,RtAisPlanExec
     uint32_t lead=(s->worst_ready_us>23000u?s->worst_ready_us:23000u)+3000u;
     RtAisLease candidate;
     if(information_lease(s,NULL,&candidate,NULL,lead+2u*RT_RX_AIS_SLOT_US+RT_RX_ZONE_US+12000u,
-                         lead,12000u,false,base^1u)>=2u&&candidate.channel!=base){
+                         lead,12000u,false,base^1u,3u)>=2u&&candidate.channel!=base){
      bool affordable=!x->info_used&&x->sweep<2u;
      if(!affordable){
       /* Further information or repair excursions may not sacrifice new

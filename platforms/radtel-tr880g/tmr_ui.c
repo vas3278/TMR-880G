@@ -637,13 +637,13 @@ static const char *sub_label(const TrDisplayView *v,unsigned m,unsigned i){
  #ifdef RT_AIS_LIVE
  case TR_MENU_AIS:{static const char *const en[]={
 #ifdef RT_AIS_UNIFIED
- "CH (1)",
+ "CH",
 #else
  "RX MODE",
 #endif
  "SQL (2)","RANGE","AF GAIN"},*const ru[]={
 #ifdef RT_AIS_UNIFIED
- "КАН (1)",
+ "КАНАЛ",
 #else
  "ПРИЁМ",
 #endif
@@ -1215,7 +1215,7 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
 
    if(r&&r->mode!=RT_RX_MODE_TMR){
     if(i==1){copy(m.line1,r->scan_active?"TOTAL CLK":"TOTAL --");}
-    if(i<=3){unsigned p=rt_rx_scan_permille(r,i==1?2u:i-2u);snprintf(m.line2,sizeof m.line2,"%u.%u%%",p/10u,p%10u);}
+    if(i<=3&&(i==1||(rt_rx_scan_bands(r)&(1u<<(i-2u))))){unsigned p=rt_rx_scan_permille(r,i==1?2u:i-2u);snprintf(m.line2,sizeof m.line2,"%u.%u%%",p/10u,p%10u);}
     else if(i==4&&r->scan_active){
      unsigned elapsed=(r->scan_clock_ms-r->scan_at_ms)/1000u;
      if(r->scan_rounds)status_pair(m.line2,sizeof m.line2,elapsed,r->scan_last_ms/1000u);

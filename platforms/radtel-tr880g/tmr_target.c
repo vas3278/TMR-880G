@@ -131,6 +131,10 @@ static void set_rx_mode(RtRxMode mode){
 static void ui_ais_settings(void){
  unsigned scale=ais.scale;
  rt_tmr_ais_settings(&ais,&gTriple.ais);
+ if(rt_rx_scan_bands(&unified)!=(ais.settings.rx_mode<2u?1u<<ais.settings.rx_mode:3u)){
+  rt_rx_unified_scan_select(&unified,ais.settings.rx_mode,update_time());
+  mode2_scan_valid=unified_scan_phase_valid=false;scan_proof_head=0;
+ }
  if(ais.config.settle_ms!=gTriple.settle_ms)unified.ready_us=0;
  ais.config.settle_ms=gTriple.settle_ms;
  if(ais_default_range==gTriple.ais.range)ais.scale=(uint8_t)scale;
@@ -783,7 +787,6 @@ static void __attribute__((unused)) enter_ais(void){
  rt_tmr_ais_leave(&ais,&ais_io);
  ui_ais_settings();
  runtime.keys.ais_view=true;runtime.keys.ais_only=true;ais.fast_stop_on_valid=false;
- ais.settings.rx_mode=TR_AIS_RX_SMART;rt_tmr_ais_mode(&ais,RT_AIS_ALTERNATE);
  ais.fault=false;ais.fault_code=0;ais.cancel=false;ais.page=0;ais.stats_page=false;
  #else
  rt_tmr_ais_enter(&ais);rt_tmr_ais_settings(&ais,&gTriple.ais);
@@ -1282,7 +1285,7 @@ static void ais_settings_pause(void){
 static void ais_settings_resume(void){
  unsigned old_sql=ais.settings.sql,old_rx=ais.settings.rx_mode;
  #ifdef RT_AIS_UNIFIED
- (void)old_rx; /* Mode 2 always uses SMART; do not discard learned reservations. */
+ if(old_rx!=gTriple.ais.rx_mode)rt_ais_smart_watch_reset(&ais.smart);
  #else
  if(old_rx!=gTriple.ais.rx_mode)rt_ais_smart_reset(&ais.smart);
  #endif
@@ -1291,9 +1294,6 @@ static void ais_settings_resume(void){
  ui_ais_settings();
  #else
  rt_tmr_ais_settings(&ais,&gTriple.ais);
- #endif
- #ifdef RT_AIS_UNIFIED
- ais.settings.rx_mode=TR_AIS_RX_SMART;rt_tmr_ais_mode(&ais,RT_AIS_ALTERNATE);
  #endif
  if(old_sql!=ais.settings.sql){ais.sql_ok=ais.sql_bad=ais.sql_skip=ais.sql_unknown=ais.crc_bad=0;}
  ais.range.down_to=RT_AIS_RANGE_AUTO;
@@ -1519,7 +1519,7 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
   rt_tmr_radio_off(&radio);ais.fault=false;ais.fault_code=0;ais.tune_ok=ais.tune_error=false;
   ais_dma_retries=0;rt_tmr_ais_gap(&ais);rt_ais_smart_reset(&ais.smart);ais_plan=(RtAisPlanExec){0};
   #ifdef RT_AIS_UNIFIED
-  ui_ais_settings();ais.settings.rx_mode=TR_AIS_RX_SMART;rt_tmr_ais_mode(&ais,RT_AIS_ALTERNATE);
+  ui_ais_settings();
   #else
   rt_tmr_ais_settings(&ais,&gTriple.ais);
   #endif
@@ -1731,14 +1731,14 @@ static bool unified_offer(uint32_t now,uint8_t raw){
  uint32_t budget=rt_rx_unified_zone_budget(&unified,now,per,back,gTriple.cursor,ordered,false);
  uint32_t priority=rt_rx_unified_zone_budget(&unified,now,per,back,gTriple.cursor,ordered,true);
  bool partial=unified.served!=unified.enabled;
- if(partial&&ordered&&ais.settings.rx_mode==TR_AIS_RX_SMART)budget=rt_rx_unified_chase_budget(&unified,now,per,back,gTriple.cursor,ordered);
+ if(partial&&ordered)budget=rt_rx_unified_chase_budget(&unified,now,per,back,gTriple.cursor,ordered);
  if(budget<RT_RX_MIN_AIS_US&&priority<RT_RX_MIN_AIS_US)return true;
  RtAisLease lease;
  uint32_t lead=rt_rx_unified_lead(&unified,gTriple.settle_ms);
  if(!rt_ais_zone_lease(&ais,loop.ms,now,budget,priority,lead,per,back,
                         rt_rx_unified_oldest(&unified,now),&unified,&lease))return true;
  if(lease.priority&&rt_time_qualified(&timesync))lead+=rt_time_error(&timesync)+RT_RX_ALIGN_MARGIN_US;
- if(ais.settings.rx_mode==TR_AIS_RX_SMART&&ordered&&rt_ais_zone_wait_voice(&unified,&lease,lead,per))return true;
+ if(ordered&&rt_ais_zone_wait_voice(&unified,&lease,lead,per))return true;
  if(partial){if(!rt_ais_zone_chase_due(&unified,&lease,lead,per))return true;lease.chase=true;}
  uint32_t after=update_time();tr_loop_clock(&loop,after);
  uint32_t work=after-now;
@@ -2069,7 +2069,7 @@ int bsp_target_service(void){
 #endif
  #ifdef RT_AIS_UNIFIED
  /* Apply menu changes only with ADC in voice ownership and no decode. */
- if(ais.settings.rx_mode!=gTriple.ais.rx_mode)rt_ais_smart_reset(&ais.smart);
+ if(ais.settings.rx_mode!=gTriple.ais.rx_mode){rt_ais_smart_watch_reset(&ais.smart);rt_rx_unified_scan_select(&unified,gTriple.ais.rx_mode,update_time());}
  /* Combined mode uses automatic PHY admission; the saved AIS SQL is
     still used in exclusive mode. Do not clear the live counters per lease. */
  ais.settings.sql=0;

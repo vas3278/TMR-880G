@@ -468,7 +468,9 @@ void rt_tmr_ais_step(RtTmrAis*a,const RtTmrAisIO*io,uint32_t now){
   .enabled=true,.tune_ok=a->tune_ok,.tune_error=a->tune_error,
   .tune_epoch=a->epoch,.frame_busy=
 #ifdef RT_AIS_UNIFIED
-  (a->config.mode==RT_AIS_ALTERNATE||a->settings.rx_mode!=TR_AIS_RX_SMART)&&
+  /* In unified mode fixed RF ownership is continuous (or externally
+     bounded by the lease); decoder work/timeout handles backlog. */
+  a->config.mode==RT_AIS_ALTERNATE&&
 #endif
   rt_tmr_ais_busy(a)},now);
  if(o.reset_decoder){

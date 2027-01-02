@@ -52,7 +52,7 @@ typedef struct {
  uint64_t age_next[2];
  uint8_t age_tick;bool age_valid;
  bool scan_active,scan_qualified;
- uint8_t enabled,seen,missed,served,explored_mask,mode,channel;
+ uint8_t enabled,seen,missed,served,explored_mask,mode,channel,scan_band; /* 0 both, 1 A, 2 B */
  bool ais,exclusive,grant_new;
 } RtRxUnified;
 static inline bool rt_rx_unified_stats(const RtRxUnified*r,uint32_t*avg,uint32_t*max){
@@ -106,9 +106,11 @@ static inline unsigned rt_rx_zone_rank(const RtRxUnified*r,unsigned channel,uint
  unsigned local=rt_rx_scan_local(slot);
  return rt_rx_zone_rank_local(r,channel,local,rt_rx_zone_age_local(r,channel,local));
 }
+static inline unsigned rt_rx_scan_bands(const RtRxUnified*r){return r&&r->scan_band?r->scan_band:3u;}
 static inline unsigned rt_rx_scan_permille(const RtRxUnified*r,unsigned channel){
  if(channel<2)return 1000u*(unsigned)r->scan_slots[channel]/RT_RX_SCAN_SLOTS;
- unsigned n=2u*RT_RX_SCAN_SLOTS,v=r->scan_slots[0]+r->scan_slots[1];
+ unsigned bands=rt_rx_scan_bands(r),n=0,v=0;
+ for(unsigned q=0;q<2;q++)if(bands&(1u<<q)){n+=RT_RX_SCAN_SLOTS;v+=r->scan_slots[q];}
  if(r->mode==RT_RX_MODE_SHARED)for(unsigned i=0;i<3;i++)if(r->enabled&(1u<<i)){
   n++;if(r->scan_seen&(1u<<i))v++;
  }
@@ -120,6 +122,7 @@ static inline void rt_rx_prediction(RtRxUnified*r,bool hit,bool observed){
  rt_rx_count(hit?&r->pred_ok:observed?&r->pred_empty:&r->pred_abort);
 }
 void rt_rx_unified_init(RtRxUnified*,uint32_t);
+void rt_rx_unified_scan_select(RtRxUnified*,unsigned mode,uint32_t now); /* 0=A, 1=B, 2=both */
 bool rt_rx_unified_set_mode(RtRxUnified*,RtRxMode,uint32_t);
 void rt_rx_unified_observe(RtRxUnified*,uint32_t,uint8_t,uint8_t,const uint32_t[3],bool);
 void rt_rx_unified_switch_sample(RtRxUnified*,RtRxSwitchPath,uint32_t);
@@ -136,11 +139,12 @@ uint32_t rt_rx_unified_chase_budget(const RtRxUnified*,uint32_t now,uint32_t per
 bool rt_rx_unified_start_chase(RtRxUnified*,uint32_t now,uint32_t budget,unsigned channel,uint32_t back);
 static inline bool rt_rx_scan_chasing(const RtRxUnified*r){
  if(!r||!r->scan_active)return false;
- unsigned covered=r->scan_slots[0]+r->scan_slots[1];
+ unsigned bands=rt_rx_scan_bands(r),covered=0,total=0;
+ for(unsigned q=0;q<2;q++)if(bands&(1u<<q)){covered+=r->scan_slots[q];total+=RT_RX_SCAN_SLOTS;}
  /* After a full minute all remaining cells have had a chance to recur;
     increasingly prioritize them as the round becomes sparse/old. */
  uint32_t age=r->scan_clock_ms-r->scan_at_ms;
- return age>=60000u&&(covered>=4050u||(age>=180000u&&covered>=3600u));
+ return age>=60000u&&(covered*10u>=total*9u||(age>=180000u&&covered*5u>=total*4u));
 }
 typedef enum {RT_RX_WAIT_RF,RT_RX_WAIT_SLOT,RT_RX_CAPTURE,RT_RX_MISSED_SLOT} RtRxCaptureGate;
 RtRxCaptureGate rt_rx_unified_capture_gate(uint32_t now,uint32_t ready_at,uint32_t started,uint32_t slot_in_us,uint32_t phase_error_us);

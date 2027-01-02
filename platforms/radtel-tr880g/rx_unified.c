@@ -44,7 +44,8 @@ static void stats_sample(RtRxUnified*r,uint32_t age){
 }
 static void scan_complete(RtRxUnified*r,uint32_t now){
  if(!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive)||
-    r->scan_slots[0]!=RT_RX_SCAN_SLOTS||r->scan_slots[1]!=RT_RX_SCAN_SLOTS||
+    ((rt_rx_scan_bands(r)&1u)&&r->scan_slots[0]!=RT_RX_SCAN_SLOTS)||
+    ((rt_rx_scan_bands(r)&2u)&&r->scan_slots[1]!=RT_RX_SCAN_SLOTS)||
     (r->mode==RT_RX_MODE_SHARED&&(r->scan_seen&r->enabled)!=r->enabled))return;
  stats_roll(r,now);uint32_t ms=r->scan_clock_ms-r->scan_at_ms;
  r->scan_last_ms=ms;if(ms>r->scan_max_ms)r->scan_max_ms=ms;
@@ -138,7 +139,7 @@ void rt_rx_unified_scan_clock(RtRxUnified*r,uint32_t now,uint64_t mono,uint32_t 
  r->scan_clock_error_us=error_us;
 }
 void rt_rx_unified_scan_slots(RtRxUnified*r,uint32_t now,unsigned channel,uint64_t first,unsigned count){
- if(channel>1||!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive))return;
+ if(channel>1||!(rt_rx_scan_bands(r)&(1u<<channel))||!r->scan_active||!r->scan_qualified||r->mode==RT_RX_MODE_TMR||(r->mode==RT_RX_MODE_SHARED&&r->exclusive))return;
  unsigned slot=((unsigned)(first%RT_RX_SCAN_SLOTS)+r->scan_bias)%RT_RX_SCAN_SLOTS;
  /* Bound work even on invalid input; continuous AIS may span many slots. */
  if(count>RT_RX_SCAN_SLOTS)count=RT_RX_SCAN_SLOTS;
@@ -183,6 +184,11 @@ static void measure(RtRxUnified*r,unsigned i,uint32_t now){
  if(age>RT_RX_TARGET_US&&!(r->missed&b)){inc(&r->deadline_misses);r->missed|=(uint8_t)b;}
 }
 void rt_rx_unified_init(RtRxUnified*r,uint32_t now){memset(r,0,sizeof *r);r->since=r->stat_at=now;r->mode=RT_RX_MODE_SHARED;}
+void rt_rx_unified_scan_select(RtRxUnified*r,unsigned mode,uint32_t now){
+ unsigned band=mode<2u?1u<<mode:0u;
+ if(r->scan_band==band)return;
+ r->scan_band=(uint8_t)band;stats_reset(r,now);r->age_valid=false;
+}
 bool rt_rx_unified_set_mode(RtRxUnified*r,RtRxMode mode,uint32_t now){
  if(r->ais||mode<RT_RX_MODE_SHARED||mode>RT_RX_MODE_TMR)return false;
  if(r->mode!=mode){r->mode=(uint8_t)mode;r->seen=r->missed=r->served=0;r->since=now;r->exclusive=true;stats_reset(r,now);}
@@ -278,7 +284,7 @@ uint32_t rt_rx_unified_chase_budget(const RtRxUnified*r,uint32_t now,uint32_t pe
 static bool start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority,bool chase){
  uint32_t cap=priority?RT_RX_ZONE_PRIORITY_CAP_US:RT_RX_ZONE_NORMAL_CAP_US;
  if(r->mode!=RT_RX_MODE_SHARED||r->ais||r->exclusive||r->seen!=r->enabled||(chase?(r->enabled&&!r->served):r->served!=r->enabled)||
-    channel>1||back>=cap||budget<RT_RX_MIN_AIS_US||budget>cap-back)return false;
+    channel>1||!(rt_rx_scan_bands(r)&(1u<<channel))||back>=cap||budget<RT_RX_MIN_AIS_US||budget>cap-back)return false;
  r->ais=true;r->grant_new=false;r->started=now;r->until=r->finish=now+budget;r->channel=(uint8_t)channel;inc(&r->grants);return true;
 }
 bool rt_rx_unified_start_zone(RtRxUnified*r,uint32_t now,uint32_t budget,unsigned channel,uint32_t back,bool priority){
