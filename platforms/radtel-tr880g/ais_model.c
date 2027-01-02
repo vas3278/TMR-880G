@@ -24,38 +24,10 @@ static void pos(const RtFix*,const RtFix*,float*,float*);
 static unsigned monitor_level(const RtFix*,const RtFix*,bool,bool,bool,uint32_t);
 #endif
 #ifdef RT_AIS_UNIFIED
-/* Static fields are useful even when there is no free position record.
- * Bounded, lazy expiry: no periodic cache work, no extra navigation target. */
-static RtAisStatic* static_find(RtAisStore*s,uint32_t mmsi,uint32_t now,bool allocate){
- RtAisStatic*victim=NULL;uint32_t oldest=0;
- for(unsigned i=0;i<RT_AIS_STATIC_CACHE;i++){
-  RtAisStatic*c=&s->static_cache[i];uint32_t age=now-c->at;
-  if(c->mmsi==mmsi&&age<=RT_AIS_STATIC_TTL_MS)return c;
-  if(!c->mmsi||age>RT_AIS_STATIC_TTL_MS){victim=c;oldest=UINT32_MAX;}
-  else if(oldest!=UINT32_MAX&&(!victim||age>oldest)){victim=c;oldest=age;}
- }
- if(!allocate||!victim)return NULL;
- memset(victim,0,sizeof *victim);victim->mmsi=mmsi;victim->at=now;return victim;
-}
 static uint8_t static_seen(const RtAisMessage*m){
  if(m->type==5u||m->type==19u||m->type==21u)return 3u;
  if(m->type==24u)return m->named?1u:2u;
  return 0u;
-}
-static void static_save(RtAisStore*s,uint32_t mmsi,uint32_t now,const char*name,
- uint8_t type,uint16_t length,uint8_t beam,uint8_t seen){
- if(!name[0]&&!type&&!length&&!beam)return;
- RtAisStatic*c=static_find(s,mmsi,now,true);if(!c)return;
- c->at=now;c->seen|=seen;
- if(name[0])memcpy(c->name,name,sizeof c->name);
- if(type)c->ship_type=type;
- if(length)c->length_m=length;
- if(beam)c->beam_m=beam;
-}
-static void static_restore(RtAisStore*s,RtAisRecord*a,uint32_t now){
- RtAisStatic*c=static_find(s,a->mmsi,now,false);if(!c)return;
- memcpy(a->name,c->name,sizeof a->name);a->ship_type=c->ship_type;
- a->length_m=c->length_m;a->beam_m=c->beam_m;a->static_seen=c->seen;c->mmsi=0;
 }
 #endif
 bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
@@ -80,7 +52,7 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
 #endif
    if(level>incoming)continue;
    /* Prefer stale or positionless contacts, then lower risk, then oldest.
-      Do not run geometry 48 times in the decoder's protected path. */
+      Do not run geometry for every record in the decoder's protected path. */
    unsigned rank=live?level+1u:0u;
    uint32_t age=now-a->last_rx_ms;
    /* Age precedes completeness, otherwise every newcomer evicts the sole
@@ -91,26 +63,9 @@ bool rt_ais_ingest(RtAisStore*s,const RtAisMessage*m,uint32_t now){
    }
   }
  }
- if(k<0){
-#ifdef RT_AIS_UNIFIED
-  if(!usable&&(m->type==5u||m->type==19u||m->type==24u)){
-   static_save(s,m->mmsi,now,m->name,m->ship_type,m->length_m,m->beam_m,static_seen(m));
-   return m->name[0]||m->ship_type||m->length_m||m->beam_m;
-  }
-#endif
-  return false;
- }
+ if(k<0)return false;
  RtAisRecord*a=&s->records[k];bool inserted=a->mmsi!=m->mmsi;
- if(inserted){
-#ifdef RT_AIS_UNIFIED
-  if(a->mmsi&&!a->stationary&&!a->emergency&&now-a->last_rx_ms<=RT_AIS_STATIC_TTL_MS)
-   static_save(s,a->mmsi,now,a->name,a->ship_type,a->length_m,a->beam_m,a->static_seen);
-#endif
-  memset(a,0,sizeof *a);a->mmsi=m->mmsi;a->emergency=alarm(m->mmsi);a->first_ms=now;
-#ifdef RT_AIS_UNIFIED
-  if(m->type!=21u&&m->type!=4u)static_restore(s,a,now);
-#endif
- }
+ if(inserted){memset(a,0,sizeof *a);a->mmsi=m->mmsi;a->emergency=alarm(m->mmsi);a->first_ms=now;}
 #ifdef RT_AIS_UNIFIED
  a->static_seen|=static_seen(m);
 #endif
@@ -187,7 +142,7 @@ void rt_ais_monitor_tick(RtAisStore*s,uint32_t now){
  if(now-s->monitor_at<20u)return;
  s->monitor_at=now;
  /* At most one geometry calculation per service step; skip empty records.
-    48 active records are refreshed in ~960 ms of uninterrupted service. */
+    72 active records are refreshed in ~1440 ms of uninterrupted service. */
  for(unsigned n=0;n<RT_NAV_CAP;n++){
   unsigned i=s->monitor_cursor;if(i>=RT_NAV_CAP)i=0;
   s->monitor_cursor=(uint8_t)((i+1u)%RT_NAV_CAP);

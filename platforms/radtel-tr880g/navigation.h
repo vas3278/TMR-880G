@@ -2,7 +2,7 @@
 #define RT880_NAVIGATION_H
 #include <stdbool.h>
 #include <stdint.h>
-#define RT_NAV_CAP 48u
+#define RT_NAV_CAP 72u
 #define RT_FIX_AGE_MS 15000u
 #define RT_TARGET_AGE_MS 180000u
 typedef enum { RT_TARGET_SHIP, RT_TARGET_MOB, RT_TARGET_SART, RT_TARGET_EPIRB } RtTargetKind;

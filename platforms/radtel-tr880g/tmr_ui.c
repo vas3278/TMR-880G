@@ -1282,6 +1282,14 @@ static int status_screen(RtTmrUi*u,const TrDisplayView*v,bool fault,bool tx_avai
       if(sec<3600000u)snprintf(m.line2,sizeof m.line2,"%02u:%02u:%02u",(unsigned)(sec/3600u),(unsigned)(sec/60u%60u),(unsigned)(sec%60u));
       else{char days[12];status_count(days,sizeof days,sec/86400u);snprintf(m.line2,sizeof m.line2,"%s d",days);}}break;
     case 5:copy(m.line1,"STACK");copy(m.line2,u->stack_guard_ok?"OK":"ERR");break;
+     case 6:case 7:{
+      /* avg/min of time remaining at first completed foreground pass. */
+      copy(m.line1,i==6?"V FREE MS":"A FREE MS");
+      const RtSettleFree*f=&u->settle_free[i-6u];
+      if(f->count){char x[12],y[12];status_ms(x,sizeof x,(uint32_t)(f->total/f->count));status_ms(y,sizeof y,f->min);status_join(m.line2,sizeof m.line2,x,"/",y);}
+      else copy(m.line2,"--");
+      break;
+     }
     default:break;
    }
   }

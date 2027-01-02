@@ -80,6 +80,7 @@ static bool mode2_scan_valid,mode2_scan_first;
 static uint32_t unified_scan_epoch,unified_scan_error,unified_scan_gaps,unified_scan_lost,unified_scan_overflow,unified_scan_drops;
 static uint32_t ais_rf_ready_at,ais_settle_at;
 static bool ais_settle_pending;
+static bool settle_free_pending[2];
 static RtAirRecord air;
 static uint16_t air_error;
 static bsp_rf_air_state air_rf;
@@ -704,7 +705,7 @@ static bool ais_tune(void *ctx,uint32_t hz){
  #ifdef RT_AIS_UNIFIED
  ais_settle_at=update_time();ais_rf_ready_at=ais_settle_at+1000u*gTriple.settle_ms;
  uint32_t d=ais_settle_at-switching;if(d>ui.switch_max_us)ui.switch_max_us=d;
- ais_settle_pending=true;
+ ais_settle_pending=true;settle_free_pending[1]=true;
  if(ais_adc&&bsp_panel_ais_prepare_until(update_time,ais_rf_ready_at))return false;
  #endif
  return true;
@@ -1570,6 +1571,12 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
   if(!lcd||(ui.ais_drawn&&!pending))ais_ui_priority=false;
  }
  ais_pump(0);
+#ifdef RT_AIS_UNIFIED
+ if(settle_free_pending[1]){
+  if(!ais.fault)rt_settle_free(&ui.settle_free[1],update_time(),ais_rf_ready_at);
+  settle_free_pending[1]=false;
+ }
+#endif
  return 0;
 }
 #endif
@@ -1577,6 +1584,7 @@ static int __attribute__((unused)) ais_service(uint32_t start,TrKey click){
 /* Release is a hardware transaction, not a change of page. Never permit
    PA until both ADC1 and the saved voice registers have been restored. */
 static bool unified_release(bool urgent){
+ settle_free_pending[1]=false;
  bool accepted=ais.fast_ok+ais.fast_rescued!=unified_frames_at;
  uint32_t at=update_time();
  bool whole=at-unified_capture_at>=RT_RX_AIS_SLOT_US;
@@ -1788,6 +1796,10 @@ static int unified_ais_tick(void){
  /* ADC/DMA are already armed. With a qualified clock, wait until the
     earliest plausible boundary of the next whole slot. */
  if(ais.schedule.phase==RT_AIS_SETTLE){
+  if(settle_free_pending[1]){
+   rt_settle_free(&ui.settle_free[1],t,ais_rf_ready_at);
+   settle_free_pending[1]=false;
+  }
   if((int32_t)(t-ais_rf_ready_at)<0)return 0;
   if(!unified_ready_marked){timing_ais_ready(t);rt_rx_unified_captured(&unified,t);rt_ais_smart_ready(&ais.smart,ais.schedule.channel,t);unified_ready_marked=true;}
   if(unified_lease.slot_in_us&&!rt_time_qualified(&timesync)){
@@ -1945,7 +1957,12 @@ int bsp_target_service(void){
  uint32_t after=update_time();
  /* Shared scheduler's tune API is synchronous. Its settle origin must be
     after actual hardware writes, not before them. */
- if(runtime.rx.phase==TR_SETTLE&&(phase!=TR_SETTLE||radio.tunes!=tunes))runtime.rx.since=after;
+ if(runtime.rx.phase==TR_SETTLE&&(phase!=TR_SETTLE||radio.tunes!=tunes)){
+  runtime.rx.since=after;
+#ifdef RT_AIS_UNIFIED
+  settle_free_pending[0]=true;
+#endif
+ }
 #ifdef RT_AIS_UNIFIED
  if(phase==TR_SETTLE&&runtime.rx.slot==settle_slot&&radio.tunes==tunes&&
     (runtime.rx.phase==TR_PROBE||runtime.rx.phase==TR_MONITOR||runtime.rx.phase==TR_ZERO||runtime.rx.phase==TR_ACTIVE)){
@@ -2060,6 +2077,13 @@ int bsp_target_service(void){
  if(unified.mode==RT_RX_MODE_SHARED&&!raw&&!transmitter.active&&!transmitter.dirty)
   rt_ais_monitor_tick(&ais.store,loop.ms);
  after=update_time();tr_loop_clock(&loop,after);
+ if(settle_free_pending[0]){
+  if(runtime.rx.phase==TR_SETTLE){
+   unsigned guard=runtime.rx.shared_auto?gTriple.settle_ms:gTriple.syl?gTriple.syl_settle_ms:gTriple.settle_ms;
+   rt_settle_free(&ui.settle_free[0],after,runtime.rx.since+1000u*guard);
+  }
+  settle_free_pending[0]=false;
+ }
  if(!unified_offer(after,raw))return -1;
  #endif
  return 0;

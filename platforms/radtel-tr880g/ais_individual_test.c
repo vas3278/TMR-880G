@@ -19,7 +19,7 @@ static void capacity_test(void){
   rt_ais_smart_project(&s,slot,owner);
   for(unsigned j=0;j<RT_AIS_TARGET_RES;j++)assert(owner[j&1u][j]==i+1u);
  }
- puts("PASS 48 individual targets x 6 distinct reservations (288)");
+ printf("PASS %u individual targets x %u distinct reservations (%u)\n",RT_NAV_CAP,RT_AIS_TARGET_RES,RT_NAV_CAP*RT_AIS_TARGET_RES);
 }
 static void lease_test(void){
  static RtTmrAis a;static RtTimeSync ts;
@@ -172,7 +172,7 @@ static void saturated_store(void){
  s.own.valid=true;s.records[RT_NAV_CAP-1u].fix.valid=false;
  assert(rt_ais_ingest(&s,&m,1000)&&s.records[RT_NAV_CAP-1u].mmsi==m.mmsi);
  m.mmsi=970000001u;assert(rt_ais_ingest(&s,&m,1000)&&s.records[RT_NAV_CAP-1u].emergency);
- puts("PASS saturated 48-target database protects danger and emergency, prefers stale");
+ puts("PASS saturated 72-target database protects danger and emergency, prefers stale");
 }
 static void packet_bits(uint8_t*p,unsigned at,unsigned n,uint32_t v){
  for(unsigned i=n;i--;){unsigned k=at+i;if(v&1u)p[k/8]|=(uint8_t)(128u>>(k%8));v>>=1;}
@@ -244,7 +244,7 @@ static void information_test(void){
   uint32_t d;unsigned q;assert(!rt_ais_smart_info_next(b,us/1000u,&d,&q));}
  memset(r.scan_map,255,sizeof r.scan_map);r.scan_slots[0]=r.scan_slots[1]=2250;
  assert(!rt_ais_zone_lease(&a,us/1000u,us,214000u,352000u,20000u,26300u,8000u,0,&r,&x));
- puts("PASS 48 long-period information forecasts, GPS/phase-independent ordinary lease, protected coverage, no stale/complete forecast");
+ puts("PASS 72 long-period information forecasts, GPS/phase-independent ordinary lease, protected coverage, no stale/complete forecast");
 }
 static void information_missed_and_late(void){
  const uint32_t period=360000u;
@@ -298,17 +298,23 @@ static void named_retention(void){
  m.mmsi=200000001u;m.fix.ms=2000;
  assert(rt_ais_ingest(&s,&m,2000));
  assert(s.records[0].mmsi==m.mmsi&&s.records[RT_NAV_CAP-1u].mmsi==100000000u+RT_NAV_CAP-1u);
- /* Static A/B arrive before coordinates while all positions are live. */
- RtAisMessage name={.mmsi=300000001u,.type=24,.named=true};strcpy(name.name,"CACHE");
+ /* Existing MMSI can still be enriched when every position is live. */
+ RtAisMessage name={.mmsi=s.records[RT_NAV_CAP-1u].mmsi,.type=24,.named=true};strcpy(name.name,"MERGED");
  assert(rt_ais_ingest(&s,&name,2001));
+ assert(!strcmp(s.records[RT_NAV_CAP-1u].name,"MERGED")&&s.records[RT_NAV_CAP-1u].fix.ms==1000u);
+ /* No duplicate cache: a static-only stranger cannot evict live positions. */
+ name.mmsi=300000001u;assert(!rt_ais_ingest(&s,&name,2002));
+ /* With one free record, static A/B before position merge by MMSI. */
+ memset(&s.records[1],0,sizeof s.records[1]);
+ assert(rt_ais_ingest(&s,&name,2003));
  RtAisMessage fields={.mmsi=name.mmsi,.type=24,.ship_type=70,.length_m=30,.beam_m=8};
- assert(rt_ais_ingest(&s,&fields,2002));
- m.mmsi=name.mmsi;m.fix.ms=2003;assert(rt_ais_ingest(&s,&m,2003));
- bool found=false;for(unsigned i=0;i<RT_NAV_CAP;i++)if(s.records[i].mmsi==m.mmsi){
-  RtAisRecord*a=&s.records[i];assert(!strcmp(a->name,"CACHE")&&a->length_m==30&&a->beam_m==8&&a->static_seen==3u);found=true;
+ assert(rt_ais_ingest(&s,&fields,2004));
+ m.mmsi=name.mmsi;m.fix.ms=2005;assert(rt_ais_ingest(&s,&m,2005));
+ unsigned found=0;for(unsigned i=0;i<RT_NAV_CAP;i++)if(s.records[i].mmsi==m.mmsi){
+  RtAisRecord*a=&s.records[i];assert(!strcmp(a->name,"MERGED")&&a->length_m==30&&a->beam_m==8&&a->static_seen==3u&&a->fix.valid);found++;
  }
- assert(found&&s.records[RT_NAV_CAP-1u].mmsi==100000000u+RT_NAV_CAP-1u);
- puts("PASS saturated database admission age, static A/B cache and new contact retention");
+ assert(found==1u&&s.records[1].mmsi==m.mmsi);
+ puts("PASS saturated database admission age, direct static A/B merge and new contact retention");
 }
 static void preventive_lease(void){
  static RtTmrAis a;static RtTimeSync ts;static RtRxUnified r;
